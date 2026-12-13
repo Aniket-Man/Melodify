@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="melodify_prefer_lossless">Prefer Lossless</string>
+    <string name="melodify_lossless_preference_off">Use the selected streaming quality without automatic lossless upgrades.</string>
+    <string name="melodify_lossless_preference_no_source">No lossless source enabled. Playback falls back to the regular stream.</string>
+    <string name="melodify_lossless_preference_on">Use a matching lossless recording when available. Data Saver and YouTube-only settings still apply.</string>
+    <string name="melodify_audio_unverified">Audio format unavailable</string>
+    <string name="melodify_audio_unavailable">Audio format unavailable</string>
+    <string name="melodify_audio_reading">Reading audio quality…</string>
+    <string name="melodify_audio_bitrate">%1$d kbps</string>
+    <string name="melodify_audio_cast_unverified">Casting · Receiver audio</string>
+    <string name="melodify_audio_lossy_fallback">%1$s (lossy fallback)</string>
+    <string name="melodify_audio_lossy_format">%1$s (lossy)</string>
+    <string name="melodify_audio_lossless_format">%1$s (lossless)</string>
+    <string name="melodify_audio_bit_depth">%1$d-bit</string>
+    <string name="melodify_audio_sample_rate">%1$s kHz</string>
+</resources>

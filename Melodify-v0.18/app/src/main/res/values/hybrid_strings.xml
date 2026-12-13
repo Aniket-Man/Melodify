@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hybrid_search_youtube">Search on YouTube</string>
+    <string name="hybrid_no_browser">No app available to open YouTube.</string>
+    <string name="hybrid_rewind">Rewind 10 seconds</string>
+    <string name="hybrid_forward">Forward 10 seconds</string>
+    <string name="hybrid_catalog_search">Search songs, artists, albums and playlists</string>
+    <string name="hybrid_search_more_songs">Load more songs</string>
+    <string name="hybrid_search_loading_songs">Loading songs…</string>
+    <string name="hybrid_search_page_error">Couldn’t load more songs.</string>
+</resources>

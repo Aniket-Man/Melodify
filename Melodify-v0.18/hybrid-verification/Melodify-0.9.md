@@ -1,0 +1,2 @@
+# Melodify 0.9 internal visual-test candidate
+This revision directly adapts selected BitChord ZIP Compose source bodies for Explore, Library, the single Home poster and the portrait player. See third_party/HYBRID-SOURCES.md. The media, catalog, lyrics, stats and queue actions continue to use Melodify's engine. Scope excludes a BitChord service swap. No GitHub publication. This source checkpoint does not establish a successful build, device test or pixel-level match.

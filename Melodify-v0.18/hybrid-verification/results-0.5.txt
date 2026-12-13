@@ -1,0 +1,5 @@
+HybridMusic 0.5 source verification
+PASS 12 standalone Kotlin Best Part checks, including repeated lyrics, case/punctuation, Devanagari, offset, short/unknown durations, and estimated fallback.
+PASS Kotlin syntax parsing on all 12 changed Kotlin/Gradle source files.
+PASS Android resource identity checks and source linkage checks for Explore navigation and portrait/landscape player controls.
+NOT DEVICE TESTED: actual playback, network browse, library import, touch layouts, and previous APK upgrade.

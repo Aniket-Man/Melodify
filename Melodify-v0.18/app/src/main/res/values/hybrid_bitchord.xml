@@ -1,0 +1,21 @@
+<resources>
+    <string name="hybrid_explore">Explore</string>
+    <string name="hybrid_explore_search">Search songs, albums, or artists</string>
+    <string name="hybrid_explore_new">New releases</string>
+    <string name="hybrid_explore_discover">Discover mixes</string>
+    <string name="hybrid_explore_failed">Couldn’t load moods and genres. Search still works.</string>
+    <string name="hybrid_explore_empty">No moods or genres are available right now.</string>
+    <string name="hybrid_refresh">Refresh</string>
+    <string name="hybrid_best_part">Best Part</string>
+    <string name="hybrid_best_part_estimated">Best Part · estimate</string>
+    <string name="hybrid_best_part_detail">Jump to the most replayed section or a repeated chorus</string>
+    <string name="hybrid_up_next">Up Next</string>
+    <string name="hybrid_library_playlists">Playlists</string>
+    <string name="hybrid_library_new">New playlist</string>
+    <string name="hybrid_library_links">Quick access</string>
+    <string name="hybrid_library_saved">Saved playlists</string>
+    <string name="hybrid_library_downloads">Downloads</string>
+    <string name="hybrid_library_on_device">On this device</string>
+    <string name="hybrid_previous">Previous track</string>
+    <string name="hybrid_next">Next track</string>
+</resources>

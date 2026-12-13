@@ -1,0 +1,13 @@
+HybridMusic 0.4 source verification
+
+PASS  39 checks across 13 adaptive recommendation sizing cases.
+PASS  18 checks for track matching, cache budget partitioning, and expiry boundaries.
+PASS   6 checks for legacy and current search continuation payloads, terminal pages,
+          blank tokens, and unrelated responses.
+PASS  Kotlin syntax parsing for all 20 changed Kotlin sources and build scripts.
+PASS  Android string XML and all 8 HybridMusic string references in changed sources.
+
+PASS  The three changed GitHub workflow files parse as YAML.
+
+The standalone tests exercise JVM code and response fixtures. A device playback
+session is required to check live provider behavior, seek controls, and layouts.
