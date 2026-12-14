@@ -14,7 +14,7 @@ if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]+\.apk", a.apk.name):
     p.error("Use an APK filename containing only simple letters, numbers and punctuation.")
 badging = subprocess.check_output([a.aapt, "dump", "badging", str(a.apk)], text=True)
 identity = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", badging, re.M)
-minimum = re.search(r"^sdkVersion:'([0-9]+)'", badging, re.M)
+minimum = re.search(r"^(?:minSdkVersion|sdkVersion):'([0-9]+)'", badging, re.M)
 native = re.search(r"^native-code:(.+)$", badging, re.M)
 if not identity or not minimum or not native:
     p.error("APK must have a numeric version, minimum Android SDK and at least one native ABI.")
