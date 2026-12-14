@@ -575,7 +575,11 @@ class MusicPlaybackService : MediaLibraryService() {
             WaveWidgetActionReceiver.EXTRA_WAVE_WIDGET,
             false,
         ) == true
-        val promoted = promoteForPlayback(forceForeground = true)
+        // Media3 starts this service again after posting its foreground media card.
+        // Keep that card intact instead of replacing its notification ID with the bootstrap
+        // notification. Explicit starts still meet the deadline if Media3 isn't foreground.
+        val promoted = (usesMedia3Notification() && isPlaybackOngoing()) ||
+            promoteForPlayback(forceForeground = true)
         if (!promoted && intent?.action == null) return START_NOT_STICKY
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> {
