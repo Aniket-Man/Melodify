@@ -177,7 +177,7 @@ class WearPlaybackService : MediaSessionService() {
 
     private fun createNotificationChannel() {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "LastWave Watch Playback", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "Melodify Watch Playback", NotificationManager.IMPORTANCE_LOW)
                 .apply { description = "Controls for music playing on this watch" },
         )
     }

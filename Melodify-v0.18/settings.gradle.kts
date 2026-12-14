@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LastWave"
+rootProject.name = "Melodify"
 include(":app")
 include(":core")
 include(":wear")

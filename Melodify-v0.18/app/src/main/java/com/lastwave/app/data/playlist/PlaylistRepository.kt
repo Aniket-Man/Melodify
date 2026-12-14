@@ -532,7 +532,7 @@ class PlaylistRepository @Inject constructor(
                 return@withLock persist(
                     entity.copy(
                         title = LIKED_SONGS_TITLE,
-                        subtitle = "Songs you like in LastWave",
+                        subtitle = "Songs you like in Melodify",
                         mode = LIKED_SONGS_MODE,
                         isPinned = true,
                     ),
@@ -541,7 +541,7 @@ class PlaylistRepository @Inject constructor(
         }
         val created = save(
             title = LIKED_SONGS_TITLE,
-            subtitle = "Songs you like in LastWave",
+            subtitle = "Songs you like in Melodify",
             mode = LIKED_SONGS_MODE,
             tracks = emptyList(),
         )

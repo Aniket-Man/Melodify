@@ -1,6 +1,6 @@
 # Melodify
 
-A private Android music player with music recommendations, artwork-led Explore and Library, and an album-art player with lyrics and queue views. Compatible preview builds retain the existing package and signing identity so they can be installed over earlier Melodify previews.
+A private Android music player with music recommendations, artwork-led Explore and Library, and an album-art player with lyrics and queue views. Compatible preview builds retain the existing `com.lastwave.app` package, signing identity, and some internal LastWave identifiers so they can be installed over earlier previews without losing data.
 
 - **Home:** a single recommendation poster above the existing song feed.
 - **Explore:** artwork-backed mood and genre tiles.

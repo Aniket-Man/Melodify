@@ -1,5 +1,9 @@
 # Changelog
 
+> **Naming:** the product is Melodify. The `com.lastwave.app` application ID and
+> some internal identifiers keep the LastWave name so existing installs and data
+> stay compatible. Entries below are historical and left unchanged.
+
 ## Unreleased
 
 * Android 13 and newer use Media3 to publish the playback notification. The app keeps a startup fallback and reports media controller and notification-channel status in diagnostics.

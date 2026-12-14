@@ -1354,7 +1354,7 @@
     <string name="lyshare_mode_lyrics">歌词</string>
     <string name="lyshare_action_share">分享</string>
     <string name="lyshare_action_save">保存</string>
-    <string name="lyshare_saved_to_gallery">已保存至 Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">已保存至 Pictures/Melodify</string>
     <string name="lyshare_save_failed">保存图片失败</string>
     <string name="lyshare_share_failed">分享图片失败</string>
     <string name="lyshare_button_cd">分享歌词</string>

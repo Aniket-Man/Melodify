@@ -9,7 +9,7 @@
     <string name="wave_widget_strip_description">Full-Cover Player mit gleichen, vorher, spielen, als nächstes und gemischt; Größe zwischen 3×1 und 4×1</string>
     <string name="wave_widget_glass_name">Melodify-Glas · 2×2</string>
     <string name="wave_widget_glass_description">Ein fester quadratischer Glasspieler mit Coverfarben, Fortschritts- und Wiedergaberegeln</string>
-    <string name="wave_widget_circular_name">LastWelle Kreislauf · 2×2</string>
+    <string name="wave_widget_circular_name">Melodify Wave Circular · 2×2</string>
     <string name="wave_widget_circular_description">Ein fester Rundbezug mit einem Wellenring und vorher, Spiel und nächster Steuerung</string>
     <string name="wave_widget_library_name">Melodify Library Raster</string>
     <string name="wave_widget_library_description">Jetzt spielen, vier aktuelle Titel und Schnellzugriff; Größe zwischen 3×2 und 4×2</string>
@@ -722,7 +722,7 @@
     <string name="menu_start_mix_short">Mix starten</string>
     <string name="menu_audio_details">Audio-Details</string>
     <string name="menu_cast_short">Cast</string>
-    <string name="settings_jam_title">Lastwellen-Marmelade</string>
+    <string name="settings_jam_title">Melodify Jam</string>
     <string name="settings_jam_sub">Höre zusammen im Echtzeit- \u2022 -Host oder schließe dich dem Code an</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Das Neueste zuerst</string>
@@ -1043,7 +1043,7 @@
     <string name="set_lfm_disc_title">Last.fm trennen?</string>
     <string name="set_lfm_disc_text">Globales Gekritzel pausiert. Ihre Statistiken wechseln zum lokalen Hörverlauf – es wird nichts gelöscht.</string>
     <string name="set_lfm_disc_btn">Trennen</string>
-    <string name="set_about_title">Letzte Welle</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Benutzerdefinierte Farbe</string>
     <string name="set_hue">Farbton</string>
     <string name="set_sat">Sättigung</string>
@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Songtext</string>
     <string name="lyshare_action_share">Teilen</string>
     <string name="lyshare_action_save">Speichern</string>
-    <string name="lyshare_saved_to_gallery">In Bilder/LastWave gespeichert</string>
+    <string name="lyshare_saved_to_gallery">In Bilder/Melodify gespeichert</string>
     <string name="lyshare_save_failed">Bild konnte nicht gespeichert werden</string>
     <string name="lyshare_share_failed">Bild konnte nicht geteilt werden</string>
     <string name="lyshare_button_cd">Songtext teilen</string>

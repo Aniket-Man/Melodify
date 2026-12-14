@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Qo\'shiq matni</string>
     <string name="lyshare_action_share">Ulashish</string>
     <string name="lyshare_action_save">Saqlash</string>
-    <string name="lyshare_saved_to_gallery">Rasmlar/LastWave-ga saqlangan</string>
+    <string name="lyshare_saved_to_gallery">Rasmlar/Melodify-ga saqlangan</string>
     <string name="lyshare_save_failed">Rasm saqlanmadi</string>
     <string name="lyshare_share_failed">Rasmni ulashib bo‘lmadi</string>
     <string name="lyshare_button_cd">Qo\'shiq matnlarini baham ko\'ring</string>

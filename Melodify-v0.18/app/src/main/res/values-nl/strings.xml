@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Songteksten</string>
     <string name="lyshare_action_share">Delen</string>
     <string name="lyshare_action_save">Opslaan</string>
-    <string name="lyshare_saved_to_gallery">Opgeslagen in Afbeeldingen/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Opgeslagen in Afbeeldingen/Melodify</string>
     <string name="lyshare_save_failed">Kan afbeelding niet opslaan</string>
     <string name="lyshare_share_failed">Kan afbeelding niet delen</string>
     <string name="lyshare_button_cd">Songtekst delen</string>

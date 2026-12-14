@@ -15,7 +15,7 @@
     <string name="companion_forget">Unohda työpöytä</string>
     <string name="companion_pair_instructions">Avaa tietokoneessa Melodify Asetukset → Integraatiot → Työpöytäkaukosäädin ja näytä QR-koodi. Yhdistä molemmat laitteet samaan verkkoon.</string>
     <string name="companion_scan">Scan QR code</string>
-    <string name="companion_scan_prompt">Skannaa LastWaven työpöydälle näytettävä QR-koodi</string>
+    <string name="companion_scan_prompt">Skannaa Melodifyn työpöydälle näytettävä QR-koodi</string>
     <string name="companion_manual_pair">Syötä koodi käsin</string>
     <string name="companion_code">Pairing code</string>
     <string name="companion_pair">Pari</string>

@@ -104,12 +104,12 @@
     <string name="app_icon_default">Oletus</string>
     <string name="app_icon_default_sub">Alkuperäinen Electric Lime &amp; Obsidian Teal</string>
     <string name="app_icon_desktop">Työpöytä</string>
-    <string name="app_icon_desktop_sub">LastWaven työpöytäsoittimen painos</string>
+    <string name="app_icon_desktop_sub">Melodifyn työpöytäsoittimen painos</string>
     <string name="app_icon_white">Puhdas Valkoinen</string>
     <string name="app_icon_white_sub">Valkoinen logo mustalla kaistalla</string>
     <string name="app_icon_black">Obsidiaani Musta</string>
     <string name="app_icon_black_sub">Musta logo valkoisilla kaistaleilla</string>
-    <string name="settings_lastwave_theme">Lastwaven Allekirjoitusteema</string>
+    <string name="settings_lastwave_theme">Melodifyn Allekirjoitusteema</string>
     <string name="settings_lastwave_theme_sub">Bespoke logo paletti • Electric Lime &amp; Obsidian Teal</string>
     <string name="settings_amoled">AMOLED-tila</string>
     <string name="settings_amoled_sub">Pelkkä musta tausta (vain arkkitila)</string>
@@ -221,7 +221,7 @@
     <string name="settings_keep_lyrics_screen_awake">Pidä näyttö hereillä sanoituksilla</string>
     <string name="settings_keep_lyrics_screen_awake_desc">Estä näytön sammuminen sanoitusten katselun aikana</string>
     <string name="settings_stop_on_recents">Lopeta Toisto Pyyhkäisemällä Pois</string>
-    <string name="settings_stop_on_recents_on">Poistetaan LastWavea viimeisimmistä soittamisista</string>
+    <string name="settings_stop_on_recents_on">Poistetaan Melodifya viimeisimmistä soittamisista</string>
     <string name="settings_stop_on_recents_off">Toisto jatkuu taustalla poistumisen jälkeen</string>
     <string name="settings_pause_on_zero_volume">Keskeytä soitto äänenvoimakkuudella 0</string>
     <string name="settings_pause_on_zero_volume_desc">Pysäytä soitto automaattisesti, kun median äänenvoimakkuus saavuttaa 0</string>
@@ -1091,7 +1091,7 @@
     <string name="set_usb_on">Suora usbdevfs DAC • Bit-Perfect ottaa tämän automaattisesti</string>
     <string name="set_usb_off">Pois päältä • Tarvitsee USB DAC ja Bit-Perfect (tai tämä vaihtaa)</string>
     <string name="set_yt_hist_on">On • kappaleita kuuntelet Melodify, mukaan lukien häviötön &amp; lataukset, näkyvät YouTube Musiikin historiassa</string>
-    <string name="set_yt_hist_off">Pois • kuunteleminen LastWavessa pysyy pois YouTube-musiikin historiastasi</string>
+    <string name="set_yt_hist_off">Pois • kuunteleminen Melodifyssa pysyy pois YouTube-musiikin historiastasi</string>
     <string name="set_discord_title">Discord Rich Presence</string>
     <string name="set_discord_on">On • raidan, laatu ja kansi näyttää teidän Discord-profiili</string>
     <string name="set_discord_off">Pois päältä • Melodify pysyy pois Discord-profiilistasi</string>
@@ -1123,8 +1123,8 @@
     <string name="toast_sync_fail">Soittolistan synkronointi epäonnistui: %1$s</string>
     <string name="toast_synced">Synkronoitu %1$d soittolistaa paikalliselta JSON:lta</string>
     <string name="toast_restored">Palautettu %1$d soittolistaa%2$s</string>
-    <string name="toast_newer_backup">Tämä varmuuskopio on tehty uudemmalla versiolla LastWavesta</string>
-    <string name="toast_not_backup">Tuo tiedosto ei näytä LastWaven varmuuskopiolta</string>
+    <string name="toast_newer_backup">Tämä varmuuskopio on tehty uudemmalla versiolla Melodifysta</string>
+    <string name="toast_not_backup">Tuo tiedosto ei näytä Melodifyn varmuuskopiolta</string>
     <string name="toast_not_json">Tämä ei ole Melodify varmuuskopio tai soittolista JSON</string>
     <string name="toast_empty_file">Valittu tiedosto on tyhjä tai lukukelvoton</string>
     <string name="toast_restore_fail">Palautus epäonnistui: %1$s</string>
@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Sanoitukset</string>
     <string name="lyshare_action_share">Jaa</string>
     <string name="lyshare_action_save">Tallenna</string>
-    <string name="lyshare_saved_to_gallery">Tallennettu kuville/LastWavelle</string>
+    <string name="lyshare_saved_to_gallery">Tallennettu kuville/Melodifylle</string>
     <string name="lyshare_save_failed">Kuvan tallennus epäonnistui</string>
     <string name="lyshare_share_failed">Kuvaa ei voitu jakaa</string>
     <string name="lyshare_button_cd">Jaa sanoitukset</string>
@@ -1492,7 +1492,7 @@
     <string name="autoeq_gain_label">Vahvistus (dB)</string>
     <string name="autoeq_q_label">K</string>
     <string name="signal_label_autoeq">AutomaattiEQ</string>
-    <string name="signal_detail_autoeq">LastWaven suorittama korjaus (muuttaa näytteitä, Android-mikseri ohjattu)</string>
+    <string name="signal_detail_autoeq">Melodifyn suorittama korjaus (muuttaa näytteitä, Android-mikseri ohjattu)</string>
     <string name="signal_verdict_direct_eq">Android-mikseri ohitettu. Melodify käyttää AutoEQ-korjaustasi, minkä jälkeen näytteet menevät suoraan HAL:iin.</string>
     <string name="signal_direct_eq">SUORA + EQ</string>
     <!-- Recommendations -->
@@ -1518,7 +1518,7 @@
     <string name="recognize_identifying">Tunnistetaan…</string>
     <string name="recognize_cancel">Peruuta</string>
     <string name="recognize_close">Sulje</string>
-    <string name="recognize_search">Etsi LastWavesta</string>
+    <string name="recognize_search">Etsi Melodifysta</string>
     <string name="recognize_error_playback">Tätä kappaletta ei voitu avata. Tarkista yhteytesi ja yritä uudelleen.</string>
     <string name="recognize_retry">Yritä uudelleen</string>
     <string name="recognize_open_settings">Avaa asetukset</string>

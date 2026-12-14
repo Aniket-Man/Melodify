@@ -113,7 +113,7 @@ internal fun TvIntegrationsScreen(onNavigate: (String) -> Unit, viewModel: Setti
                     if (hasKey) item(key = "remove_lastfm_key") { TvButton("Remove Last.fm API credentials", { confirm("Remove Last.fm API credentials?", viewModel::clearApiKey) }) }
                     item(key = "lastfm_create") { TvButton("Create a Last.fm API key", { open("https://www.last.fm/api/account/create") }) }
                     if (authUrl != null || connecting) item(key = "pending_lastfm") {
-                        TvMessage(if (connecting) "Connecting Last.fm…" else "Approve LastWave in the browser, then return here.")
+                        TvMessage(if (connecting) "Connecting Last.fm…" else "Approve Melodify in the browser, then return here.")
                         TvButton("Cancel sign-in", viewModel::cancelLastFmConnect)
                     }
                     item(key = "youtube_account") { TvButton("YouTube Music account", { onNavigate("tv_youtube_account") }) }
@@ -149,7 +149,7 @@ internal fun TvIntegrationsScreen(onNavigate: (String) -> Unit, viewModel: Setti
                 "Backup" -> {
                     item(key = "backup_help") { TvMessage("Backups contain account credentials and app preferences. Choose a private document location.") }
                     item(key = "export") { TvButton("Export backup", {
-                        try { backup.launch("LastWave-backup.json") }
+                        try { backup.launch("Melodify-backup.json") }
                         catch (_: android.content.ActivityNotFoundException) { notice = "No document provider is installed. Install a compatible file manager to export a backup." }
                     }) }
                     item(key = "restore") { TvButton("Restore backup or playlist mirror", {
@@ -195,7 +195,7 @@ internal fun TvIntegrationsScreen(onNavigate: (String) -> Unit, viewModel: Setti
     if (state.showRestoreConfirm) TvPlayerDialog("Restore ${state.pendingRestorePlaylistCount ?: 0} playlists and saved preferences?", viewModel::dismissRestoreConfirm) {
         item { TvButton("Restore", { viewModel.confirmRestore { onNavigate(Screen.MainShell.route) } }) }
     }
-    if (state.showClearAllConfirm) TvPlayerDialog("Clear all LastWave app data?", viewModel::dismissClearAllConfirm) {
+    if (state.showClearAllConfirm) TvPlayerDialog("Clear all Melodify app data?", viewModel::dismissClearAllConfirm) {
         item { TvMessage("This removes local app preferences, accounts and playlists.") }
         item { TvButton("Clear all data", { viewModel.confirmClearAllData { onNavigate(Screen.Login.route) } }) }
     }

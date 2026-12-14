@@ -41,7 +41,7 @@ internal suspend fun shareWrappedCard(
         runCatching {
             val dir = File(context.cacheDir, "shared").apply { mkdirs() }
             // One fixed name: each share replaces the last card instead of piling up files.
-            val file = File(dir, "lastwave-wrapped.png")
+            val file = File(dir, "melodify-wrapped.png")
             file.outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
             FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
         }.getOrNull()

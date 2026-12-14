@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Sangtekster</string>
     <string name="lyshare_action_share">Del</string>
     <string name="lyshare_action_save">Gem</string>
-    <string name="lyshare_saved_to_gallery">Gemt i billeder/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Gemt i billeder/Melodify</string>
     <string name="lyshare_save_failed">Billedet kunne ikke gemmes</string>
     <string name="lyshare_share_failed">Kunne ikke dele billede</string>
     <string name="lyshare_button_cd">Del sangtekster</string>

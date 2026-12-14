@@ -28,17 +28,17 @@ object AndroidAutoPlayback {
             "sign in" in text || "sign-in" in text || "authentication" in text || "login" in text ->
                 Error(PlaybackStateCompat.ERROR_CODE_AUTHENTICATION_EXPIRED, "Sign in on your phone")
             "permission" in text || "securityexception" in text || "access denied" in text ->
-                Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "Allow audio access in LastWave on your phone")
+                Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "Allow audio access in Melodify on your phone")
             offline || "internet" in text || "network" in text || "offline" in text ||
                 "timeout" in text || "timed out" in text || "unknownhost" in text ->
                 Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "No internet. Try Downloads or reconnect on your phone")
             "not available" in text || "unavailable" in text || "not found" in text || "no playable" in text ->
-                Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "No playable tracks. Choose another item or open LastWave on your phone")
-            else -> Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "Open LastWave on your phone and try again")
+                Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "No playable tracks. Choose another item or open Melodify on your phone")
+            else -> Error(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "Open Melodify on your phone and try again")
         }
     }
 
-    fun failure(cause: Throwable?, fallback: String = "Open LastWave on your phone and try again"): Error {
+    fun failure(cause: Throwable?, fallback: String = "Open Melodify on your phone and try again"): Error {
         val causes = generateSequence(cause) { it.cause }.take(12).toList()
         return when {
             causes.any { it is SecurityException } -> error("permission")!!

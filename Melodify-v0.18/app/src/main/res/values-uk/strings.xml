@@ -2,14 +2,14 @@
 <resources>
     <string name="widget_name">Програвач Melodify</string>
     <string name="widget_description">Деталі обкладинки, відстежування та керування відтворенням для кожної програми мультимедіа</string>
-    <string name="widget_obsidian_name">Плодове скло</string>
+    <string name="widget_obsidian_name">Melodify Obsidian Glass</string>
     <string name="widget_obsidian_description">Гравець замороженого обсидіану склом з картонною глибиною і кришталевою дискою</string>
     <!-- Wave home-screen widgets -->
-    <string name="wave_widget_strip_name">Останнім хвилевим ударним розривом · 3×1 - 4×1</string>
+    <string name="wave_widget_strip_name">Melodify Strip · 3×1–4×1</string>
     <string name="wave_widget_strip_description">Повнокрилий гравець з подібним чином, відтворення, наступний і змішаний; зміна розміру між 3×1 і 4×1</string>
-    <string name="wave_widget_glass_name">Останнє скло серця · 2×2</string>
+    <string name="wave_widget_glass_name">Melodify Glass · 2×2</string>
     <string name="wave_widget_glass_description">Фіксований квадратний програвач з покриттям кольорів, прогрес та елементів керування відтворенням</string>
-    <string name="wave_widget_circular_name">Палична хвиля кругла · 2×2</string>
+    <string name="wave_widget_circular_name">Melodify Wave Circular · 2×2</string>
     <string name="wave_widget_circular_description">Фіксована кругла обкладинка з коливанням і попередньою, грою та наступним управлінням</string>
     <string name="wave_widget_library_name">Melodify бібліотека</string>
     <string name="wave_widget_library_description">Відтворюється, чотири останні треки та швидкий доступ; розмір між 3×2 та 4×2</string>
@@ -724,7 +724,7 @@
     <string name="menu_start_mix_short">Запустити мікс</string>
     <string name="menu_audio_details">Деталі звуку</string>
     <string name="menu_cast_short">Транслювати</string>
-    <string name="settings_jam_title">Ластвейв Джам</string>
+    <string name="settings_jam_title">Melodify Jam</string>
     <string name="settings_jam_sub">Listen together in real-time \u2022 Host or join with code</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Спочатку нові</string>
@@ -1045,7 +1045,7 @@
     <string name="set_lfm_disc_title">Відключити Last.fm?</string>
     <string name="set_lfm_disc_text">Глобальне скроблеювання на паузу. Ваш перемикач статистики в локальну історію прослуховування - нічого не видалено.</string>
     <string name="set_lfm_disc_btn">Від\'єднатись</string>
-    <string name="set_about_title">Ластхвив</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Колір за користувачем</string>
     <string name="set_hue">Відтінок</string>
     <string name="set_sat">Насиченість</string>
@@ -1357,7 +1357,7 @@
     <string name="lyshare_mode_lyrics">Тексти пісень</string>
     <string name="lyshare_action_share">Поділитись</string>
     <string name="lyshare_action_save">Зберегти</string>
-    <string name="lyshare_saved_to_gallery">Збережено на зображення/в Останніх рухах</string>
+    <string name="lyshare_saved_to_gallery">Збережено на зображеннях/Melodify</string>
     <string name="lyshare_save_failed">Не вдалося зберегти зображення</string>
     <string name="lyshare_share_failed">Не вдалося поділитись зображенням</string>
     <string name="lyshare_button_cd">Поділитись текстом пісні</string>
@@ -1372,7 +1372,7 @@
     <string name="lyshare_color_white">Білі</string>
     <string name="lyshare_color_black">Чорний колір</string>
     <string name="lyshare_color_accent">Акцент</string>
-    <string name="lyshare_color_brand">Лім Ластвал</string>
+    <string name="lyshare_color_brand">Melodify Lime</string>
     <string name="lyshare_accessibility_line_selected">Обрано, рядок %1$d з %2$d</string>
     <string name="lyshare_accessibility_line_unselected">Рядок %1$d %2$d</string>
     <!-- Remaining screen strings -->

@@ -15,7 +15,7 @@
     <string name="companion_forget">Esquecer área de trabalho</string>
     <string name="companion_pair_instructions">No seu computador, abra as configurações do Melodify → Integrações → Controle remoto do computador e mostre o código QR emparelhando. Conecte ambos os dispositivos à mesma rede.</string>
     <string name="companion_scan">Scan QR code</string>
-    <string name="companion_scan_prompt">Escanear o código QR mostrado na última onda na área de trabalho</string>
+    <string name="companion_scan_prompt">Escaneie o código QR mostrado no Melodify Desktop</string>
     <string name="companion_manual_pair">Digite o código manualmente</string>
     <string name="companion_code">Pairing code</string>
     <string name="companion_pair">Emparelhar</string>

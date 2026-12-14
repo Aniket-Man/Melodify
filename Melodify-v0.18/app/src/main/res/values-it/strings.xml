@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Testi</string>
     <string name="lyshare_action_share">Condividi</string>
     <string name="lyshare_action_save">Salva</string>
-    <string name="lyshare_saved_to_gallery">Salvato in Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Salvato in Pictures/Melodify</string>
     <string name="lyshare_save_failed">Impossibile salvare l\'immagine</string>
     <string name="lyshare_share_failed">Impossibile condividere l\'immagine</string>
     <string name="lyshare_button_cd">Condividi testi</string>

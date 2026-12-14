@@ -197,7 +197,7 @@
     <string name="player_kick_cue_value_ms">"KICK CUE +%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"Last.fm дозволяє лише скробляти через підписані сесії, та єдиний спосіб без браузера має ваш пароль. Воно відправляється один раз, безпосередньо в Last.fm по HTTPS, і ніколи не зберігається."</string>
     <string name="set_sync_retry" formatted="false">"Останній абонемент не вдався — автоматично повториться"</string>
-    <string name="profile_lastwave_discord" formatted="false">"Прозорість хвилі"</string>
+    <string name="profile_lastwave_discord" formatted="false">"Melodify Discord"</string>
     <string name="haptics_vocals_sub" formatted="false">"Ведення голосової фрази · 300–3200 Гц"</string>
     <string name="player_likely_match" formatted="false">" • Ймовірно відповідає"</string>
     <string name="player_linked" formatted="false">"З’єднані"</string>

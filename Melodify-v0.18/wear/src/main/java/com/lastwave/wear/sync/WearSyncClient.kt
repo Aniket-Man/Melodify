@@ -90,7 +90,7 @@ class WearSyncClient(context: Context, private val repository: WearRepository) {
         val sent = requestFullState()
         if (!sent) {
             repository.setSyncingPlaylists(false)
-            repository.setSyncError("Phone app not reachable. Make sure LastWave is installed on your phone.")
+            repository.setSyncError("Phone app not reachable. Make sure Melodify is installed on your phone.")
         } else {
             schedulePlaylistSyncTimeout()
         }
@@ -220,7 +220,7 @@ class WearSyncClient(context: Context, private val repository: WearRepository) {
             if (repository.isSyncingPlaylists.value) {
                 repository.setSyncingPlaylists(false)
                 if (repository.syncedPlaylists.value.isEmpty()) {
-                    repository.setSyncError("Phone didn't respond. Open LastWave on your phone and tap Retry.")
+                    repository.setSyncError("Phone didn't respond. Open Melodify on your phone and tap Retry.")
                 }
             }
         }

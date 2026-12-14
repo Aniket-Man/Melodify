@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Στίχοι</string>
     <string name="lyshare_action_share">Κοινοποίηση</string>
     <string name="lyshare_action_save">Αποθήκευση</string>
-    <string name="lyshare_saved_to_gallery">Αποθηκεύτηκε στις εικόνες/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Αποθηκεύτηκε στις εικόνες/Melodify</string>
     <string name="lyshare_save_failed">Αδυναμία αποθήκευσης εικόνας</string>
     <string name="lyshare_share_failed">Αδυναμία κοινοποίησης εικόνας</string>
     <string name="lyshare_button_cd">Κοινοποίηση στίχων</string>

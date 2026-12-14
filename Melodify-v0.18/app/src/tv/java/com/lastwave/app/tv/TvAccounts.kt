@@ -44,7 +44,7 @@ internal fun TvLoginScreen(onNavigate: (String) -> Unit, viewModel: AuthViewMode
         }
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(16.dp)) {
-        item { TvHeading("Welcome to LastWave") }
+        item { TvHeading("Welcome to Melodify") }
         item { Text("Your music, on the big screen. Use the directional pad to choose and press Select to open.") }
         item { TvButton("Continue as guest", viewModel::continueAsGuest) }
         item { TvButton("Connect YouTube Music", { onNavigate("tv_youtube_account") }) }

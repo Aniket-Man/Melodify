@@ -722,7 +722,7 @@
     <string name="menu_start_mix_short">Inicia un mix</string>
     <string name="menu_audio_details">Detalles del audio</string>
     <string name="menu_cast_short">Emitir</string>
-    <string name="settings_jam_title">Mermelada de la Última Ola</string>
+    <string name="settings_jam_title">Melodify Jam</string>
     <string name="settings_jam_sub">Escucha música con otros en tiempo real • Crea una sesión o únete con un código</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Lo más nuevo primero</string>
@@ -1043,7 +1043,7 @@
     <string name="set_lfm_disc_title">¿Desconectar Last.fm?</string>
     <string name="set_lfm_disc_text">Los scrobbles globales hacen una pausa. Tus estadísticas cambian al historial de escucha local: no se elimina nada.</string>
     <string name="set_lfm_disc_btn">Desconectar</string>
-    <string name="set_about_title">Última Ola</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Color personalizado</string>
     <string name="set_hue">tono</string>
     <string name="set_sat">Saturación</string>
@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Letras</string>
     <string name="lyshare_action_share">Compartir</string>
     <string name="lyshare_action_save">Guardar</string>
-    <string name="lyshare_saved_to_gallery">Guardado en Imágenes/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Guardado en Imágenes/Melodify</string>
     <string name="lyshare_save_failed">No se pudo guardar la imagen</string>
     <string name="lyshare_share_failed">No se pudo compartir la imagen</string>
     <string name="lyshare_button_cd">Compartir letras</string>

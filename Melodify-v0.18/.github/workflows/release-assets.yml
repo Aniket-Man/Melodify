@@ -107,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: LastWave-regression-test-results
+          name: Melodify-regression-test-results
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
@@ -262,13 +262,13 @@ jobs:
           VERSION_CODE=$(grep 'versionCode = ' app/build.gradle.kts | head -n1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
           mkdir -p final_apk
           if [ "$VARIANT" = tv ]; then
-            APK="final_apk/LastWave-tv-v${VERSION}.apk"
+            APK="final_apk/Melodify-tv-v${VERSION}.apk"
           elif [ "$VARIANT" = wear ]; then
-            APK="final_apk/LastWave-wear-v${VERSION}.apk"
+            APK="final_apk/Melodify-wear-v${VERSION}.apk"
           elif [ "$VARIANT" = wear-vivo-origin ]; then
-            APK="final_apk/LastWave-wear-v${VERSION}-vivo-origin.apk"
+            APK="final_apk/Melodify-wear-v${VERSION}-vivo-origin.apk"
           else
-            APK="final_apk/LastWave-v${VERSION}-${VARIANT}.apk"
+            APK="final_apk/Melodify-v${VERSION}-${VARIANT}.apk"
           fi
           cp "$APK_OUTPUT" "$APK"
           SDKROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -292,7 +292,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: LastWave-${{ matrix.variant }}-verified
+          name: Melodify-${{ matrix.variant }}-verified
           path: final_apk/*.apk
           if-no-files-found: error
           compression-level: 0
@@ -306,7 +306,7 @@ jobs:
       - name: Download seven verified APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: LastWave-*-verified
+          pattern: Melodify-*-verified
           merge-multiple: true
           path: final_apk
 
@@ -322,7 +322,7 @@ jobs:
       - name: Upload complete release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: LastWave-release-assets
+          name: Melodify-release-assets
           path: final_apk/*
           if-no-files-found: error
           compression-level: 0

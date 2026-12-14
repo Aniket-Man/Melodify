@@ -1,17 +1,22 @@
-# AGENTS.md — LastWave (Android)
+# AGENTS.md - Melodify (Android)
 
 Rules for every agent working in this repo. Read this before touching code.
 For any UI or visual work, also read [DESIGN.md](DESIGN.md).
 
 ## 0. App overview
 
-LastWave is a native Android YouTube Music client written in Kotlin and Jetpack
+Melodify is a native Android YouTube Music client written in Kotlin and Jetpack
 Compose (`com.lastwave.app`, version `5.2.1` / code `33`). Alongside YouTube
 Music browsing and streaming, it includes offline downloads, local device audio,
 Spotify imports/Canvas, Last.fm scrobbling and stats, podcasts, Listen Together
 (`jam`), Discord Rich Presence, Google Cast, Android Auto, Glance home-screen
 widgets, and a C++/Oboe audiophile audio pipeline (parametric EQ, AutoEQ,
 Automix transitions, lossless addons, and Bit-Perfect USB DAC output).
+
+**Naming:** the product is Melodify. The application ID, Kotlin package
+(`com.lastwave.app`), download folder, database keys and some internal
+class/resource names keep the LastWave name so existing installs and data stay
+compatible. Treat those as stable identifiers, not cosmetic branding.
 
 ### Modules and build
 
@@ -158,7 +163,8 @@ If the user says "don't build", do not run Gradle. Verify by reading the code.
 
 ## 5. Diagnostics
 
-User reports come as `lastwave-diagnostics-*.txt`. Extract with `strings`.
+User reports come as `melodify-diagnostics-*.txt` (older builds used
+`lastwave-diagnostics-*.txt`). Extract with `strings`.
 Native-crash tombstones are decoded by `diagnostics/TombstoneSummary.kt`;
 `LastWaveTraffic`/`LastWaveStream` lines show every network call and its status.
 Find the evidence in the log before writing a fix, and quote it in the summary.

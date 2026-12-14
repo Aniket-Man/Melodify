@@ -1354,7 +1354,7 @@
     <string name="lyshare_mode_lyrics">歌詞</string>
     <string name="lyshare_action_share">共有</string>
     <string name="lyshare_action_save">保存</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave に保存しました</string>
+    <string name="lyshare_saved_to_gallery">Pictures/Melodify に保存しました</string>
     <string name="lyshare_save_failed">画像を保存できませんでした</string>
     <string name="lyshare_share_failed">画像を共有できませんでした</string>
     <string name="lyshare_button_cd">歌詞を共有</string>

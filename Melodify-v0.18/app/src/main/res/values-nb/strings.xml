@@ -1043,7 +1043,7 @@
     <string name="set_lfm_disc_title">Koble fra Last.fm?</string>
     <string name="set_lfm_disc_text">Global scrobbles pause. Din statistikk bytter til lokal lyttehistorikk — ingenting slettes.</string>
     <string name="set_lfm_disc_btn">Frakoblet</string>
-    <string name="set_about_title">Lastbølge</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Egendefinert farge</string>
     <string name="set_hue">Fargetone</string>
     <string name="set_sat">Metning</string>
@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Tekster</string>
     <string name="lyshare_action_share">Del</string>
     <string name="lyshare_action_save">Lagre</string>
-    <string name="lyshare_saved_to_gallery">Lagret i bilder/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Lagret i bilder/Melodify</string>
     <string name="lyshare_save_failed">Kunne ikke lagre bilde</string>
     <string name="lyshare_share_failed">Kunne ikke dele bilde</string>
     <string name="lyshare_button_cd">Del tekster</string>

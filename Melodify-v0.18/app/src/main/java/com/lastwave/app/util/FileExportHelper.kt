@@ -146,7 +146,10 @@ class FileExportHelper @Inject constructor(
     fun shareFile(filename: String, content: String, mimeType: String) {
         // Diagnostics reports carry a timestamp in the name, so each share left a new
         // file in Documents forever. Drop old ones; the share sheet has long since read them.
-        documentsDir().listFiles { f -> f.name.startsWith("lastwave-diagnostics-") && f.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L }
+        documentsDir().listFiles { f ->
+            (f.name.startsWith("melodify-diagnostics-") || f.name.startsWith("lastwave-diagnostics-")) &&
+                f.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        }
             ?.forEach { it.delete() }
         val file = saveToDocuments(filename, content)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
@@ -261,7 +264,7 @@ class FileExportHelper @Inject constructor(
     }
 
     /**
-     * Saves a rendered card bitmap to Pictures/LastWave via MediaStore.Images
+     * Saves a rendered card bitmap to Pictures/Melodify via MediaStore.Images
      * with IS_PENDING handling for API 29+.
      */
     suspend fun saveImageToGallery(
@@ -272,7 +275,7 @@ class FileExportHelper @Inject constructor(
             val resolver = context.contentResolver
             val sanitized = sanitizeFilename(title)
             val filename = "lyrics_${sanitized}_${System.currentTimeMillis()}.png"
-            val relativePath = "${Environment.DIRECTORY_PICTURES}/LastWave"
+            val relativePath = "${Environment.DIRECTORY_PICTURES}/Melodify"
 
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)

@@ -193,7 +193,7 @@
     <string name="set_india" formatted="false">"Intia"</string>
     <string name="player_intensity" formatted="false">"Intensiteetti"</string>
     <string name="profile_join_support" formatted="false">"Liity Tukeen"</string>
-    <string name="set_sync_library_sub" formatted="false">"Pidä YT musiikkikirjastosi synkronoituna LastWaven kanssa"</string>
+    <string name="set_sync_library_sub" formatted="false">"Pidä YT musiikkikirjastosi synkronoituna Melodifyn kanssa"</string>
     <string name="player_kick_cue_value_ms">"KICK CUE +%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"Last.fm sallii scrobblaamisen vain allekirjoitetun istunnon läpi, ja ainoa tapa saada se ilman selainta on salasanasi. Se lähetetään kerran, suoraan Last.fm-palveluun HTTPS:n kautta, eikä koskaan tallennettu."</string>
     <string name="set_sync_retry" formatted="false">"Viimeisin syöte epäonnistui — yritä uudelleen automaattisesti"</string>
@@ -350,7 +350,7 @@
     <string name="stats_import_title">ListenBrainz -&gt; Paikalliset tiedot</string>
     <string name="stats_import_hint">Tuo ListenBrainz kuuntelee suoraan paikallisiin tilastoihin.</string>
     <string name="stats_empty">Seuraava kuuntelemasi aloittaa tarinan</string>
-    <string name="stats_empty_local">Toista musiikkia LastWavessa tai tallenna ListenBrainzin historia Asetuksista -&gt; Scrobblers -&gt; ListenBrainz.</string>
+    <string name="stats_empty_local">Toista musiikkia Melodifyssa tai tallenna ListenBrainzin historia Asetuksista -&gt; Scrobblers -&gt; ListenBrainz.</string>
     <string name="stats_empty_remote">Tällä alueella ei ole päivättyjä kuunteluja. Kokeile Koko aikaa tai valitse toinen lähde.</string>
     <string name="stats_timeline">Kuuntelu aikajanalla</string>
     <string name="stats_bar_hint">Napauta palkkia nähdäksesi sen arvon</string>

@@ -197,7 +197,7 @@
     <string name="player_kick_cue_value_ms">"EXPULSAR%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"Last.fm só permite scrobbling através de uma sessão assinada, e a única maneira de obter um sem um navegador é com sua senha. É enviado uma vez, diretamente para Last.fm sobre HTTPS, e nunca armazenado."</string>
     <string name="set_sync_retry" formatted="false">"Última falha — tentará automaticamente"</string>
-    <string name="profile_lastwave_discord" formatted="false">"Discórdia da última onda"</string>
+    <string name="profile_lastwave_discord" formatted="false">"Discord Melodify"</string>
     <string name="haptics_vocals_sub" formatted="false">"Frase de voz principal · 300-3.200 Hz"</string>
     <string name="player_likely_match" formatted="false">" • provável que corresponda"</string>
     <string name="player_linked" formatted="false">"Relacionado"</string>

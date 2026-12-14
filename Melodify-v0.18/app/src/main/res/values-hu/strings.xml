@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Dalszöveg</string>
     <string name="lyshare_action_share">Megosztás</string>
     <string name="lyshare_action_save">Mentés</string>
-    <string name="lyshare_saved_to_gallery">Mentett a Képek/LastWave mappába</string>
+    <string name="lyshare_saved_to_gallery">Mentett a Képek/Melodify mappába</string>
     <string name="lyshare_save_failed">Nem sikerült menteni a képet</string>
     <string name="lyshare_share_failed">Nem sikerült megosztani a képet</string>
     <string name="lyshare_button_cd">Oszd meg a dalszövegeket</string>

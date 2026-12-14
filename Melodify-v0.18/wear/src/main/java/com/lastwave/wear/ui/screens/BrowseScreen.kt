@@ -25,7 +25,7 @@ import com.lastwave.core.sync.WearPlaylistItem
 @Composable
 fun HomeScreen(connected: Boolean, outputOnWatch: Boolean, onRetry: () -> Unit, onNowPlaying: () -> Unit,
     onToggleOutput: () -> Unit, onPlaylists: () -> Unit, onQueue: () -> Unit) {
-    WatchList("LastWave") {
+    WatchList("Melodify") {
         if (!connected && !outputOnWatch) item { WatchAction("Phone not connected", "Retry connection", onRetry) }
         item { WatchAction("Now Playing", if (outputOnWatch) "Play independently" else "Control playback", onNowPlaying) }
         item { WatchAction(if (outputOnWatch) "Playing on this watch" else "Playing on your phone",
@@ -55,7 +55,7 @@ fun BrowseScreen(
         when {
             playlists.isEmpty() && isSyncing -> item { WatchMessage("Loading playlists from phone...") }
             playlists.isEmpty() && syncError == null ->
-                item { WatchMessage("No playlists synced yet. Choose playlists in LastWave phone settings > Wear OS") }
+                item { WatchMessage("No playlists synced yet. Choose playlists in Melodify phone settings > Wear OS") }
         }
         items(playlists, key = { it.id }) { playlist ->
             FilledTonalButton(onClick = { onOpenPlaylist(playlist) }, modifier = Modifier.fillMaxWidth(),

@@ -5,7 +5,7 @@
     <string name="widget_obsidian_name">Melodify Обсидиановое стекло</string>
     <string name="widget_obsidian_description">Плеер из матового обсидианового стекла с полупрозрачной глубиной и хрустальной оправой.</string>
     <!-- Wave home-screen widgets -->
-    <string name="wave_widget_strip_name">Последняя волна · 3×1–4×1</string>
+    <string name="wave_widget_strip_name">Melodify Strip · 3×1–4×1</string>
     <string name="wave_widget_strip_description">Полноценный проигрыватель со схожим, предыдущим, играющим, следующим, перемешиванием; размер от 3×1 до 4×1</string>
     <string name="wave_widget_glass_name">Melodify стекло · 2×2</string>
     <string name="wave_widget_glass_description">Фиксированный квадратный стеклянный плеер с цветами покрытия, индикаторами прогресса и контроля воспроизведения</string>
@@ -1045,7 +1045,7 @@
     <string name="set_lfm_disc_title">Отключить Last.fm?</string>
     <string name="set_lfm_disc_text">Глобальные скробблы приостанавливаются. Ваша статистика переключается на локальную историю прослушивания — ничего не удаляется.</string>
     <string name="set_lfm_disc_btn">Отключить</string>
-    <string name="set_about_title">Последняя волна</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Пользовательский цвет</string>
     <string name="set_hue">Хюэ</string>
     <string name="set_sat">Насыщенность</string>
@@ -1357,7 +1357,7 @@
     <string name="lyshare_mode_lyrics">Текст</string>
     <string name="lyshare_action_share">Поделиться</string>
     <string name="lyshare_action_save">Сохранить</string>
-    <string name="lyshare_saved_to_gallery">Сохранено в Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Сохранено в Pictures/Melodify</string>
     <string name="lyshare_save_failed">Не удалось сохранить изображение</string>
     <string name="lyshare_share_failed">Не удалось поделиться изображением</string>
     <string name="lyshare_button_cd">Поделиться текстом</string>

@@ -197,7 +197,7 @@
     <string name="player_kick_cue_value_ms">"KICK CUE +%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"Last.fm umožňuje pouze scrobbling přes podepsanou relaci a jediným způsobem, jak se dostat bez prohlížeče, je vaše heslo. Je odesláno jednou, přímo na Last.fm přes HTTPS a nikdy neuloženo."</string>
     <string name="set_sync_retry" formatted="false">"Poslední chyba - zkusí se znovu automaticky"</string>
-    <string name="profile_lastwave_discord" formatted="false">"Discord s trvalou vlnou"</string>
+    <string name="profile_lastwave_discord" formatted="false">"Discord Melodify"</string>
     <string name="haptics_vocals_sub" formatted="false">"Frázování hlavního zpěvu · 300–3 200 Hz"</string>
     <string name="player_likely_match" formatted="false">" • pravděpodobná shoda"</string>
     <string name="player_linked" formatted="false">"Propojeno"</string>

@@ -1356,7 +1356,7 @@
     <string name="lyshare_mode_lyrics">מילים</string>
     <string name="lyshare_action_share">שתף</string>
     <string name="lyshare_action_save">שמור</string>
-    <string name="lyshare_saved_to_gallery">נשמר בתמונות/LastWave</string>
+    <string name="lyshare_saved_to_gallery">נשמר בתמונות/Melodify</string>
     <string name="lyshare_save_failed">לא ניתן לשמור את התמונה</string>
     <string name="lyshare_share_failed">לא ניתן היה לשתף תמונה</string>
     <string name="lyshare_button_cd">שתף מילים</string>

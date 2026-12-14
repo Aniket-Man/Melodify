@@ -89,7 +89,7 @@ internal fun TvPlayerShareLyricsDialog(snapshot: LyricsSnapshot, onDismiss: () -
                     val result = if (save) helper.saveImageToGallery(rendered, snapshot.trackInfo.title).map { Unit }
                     else helper.shareImage(context, rendered, snapshot.trackInfo.title)
                     status = if (result.isSuccess) {
-                        if (save) "Saved to Pictures / LastWave" else "Opened the system share menu"
+                        if (save) "Saved to Pictures / Melodify" else "Opened the system share menu"
                     } else "This TV could not ${if (save) "save" else "share"} the image. You can share the lyrics as text."
                 } catch (_: Exception) {
                     status = "This TV could not export the lyrics card."

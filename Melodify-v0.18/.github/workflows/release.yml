@@ -8,7 +8,7 @@ on:
         required: true
         default: '4.2.3'
       release_name:
-        description: 'Release Title (e.g., LastWave 4.2.3)'
+        description: 'Release Title (e.g., Melodify 4.2.3)'
         required: true
         default: 'Update v4.2.3'
       release_notes:
@@ -162,23 +162,23 @@ jobs:
           }
           case "$VARIANT" in
             universal)
-              cp "$(PICK_RELEASE_APK)" "final_apk/LastWave-v${TAG}-universal.apk"
+              cp "$(PICK_RELEASE_APK)" "final_apk/Melodify-v${TAG}-universal.apk"
               if [ -f "app/build/outputs/apk/rawRelease/app-rawRelease-signed.apk" ]; then
-                cp app/build/outputs/apk/rawRelease/app-rawRelease-signed.apk "final_apk/LastWave-v${TAG}-universal-uncompressed.apk"
+                cp app/build/outputs/apk/rawRelease/app-rawRelease-signed.apk "final_apk/Melodify-v${TAG}-universal-uncompressed.apk"
               else
-                cp app/build/outputs/apk/rawRelease/app-rawRelease.apk "final_apk/LastWave-v${TAG}-universal-uncompressed.apk"
+                cp app/build/outputs/apk/rawRelease/app-rawRelease.apk "final_apk/Melodify-v${TAG}-universal-uncompressed.apk"
               fi
-              cp wear/build/outputs/apk/release/wear-release.apk "final_apk/LastWave-wear-v${TAG}.apk"
+              cp wear/build/outputs/apk/release/wear-release.apk "final_apk/Melodify-wear-v${TAG}.apk"
               ;;
             vivo-origin)
-              cp "$(PICK_RELEASE_APK)" "final_apk/LastWave-v${TAG}-vivo-origin.apk"
-              cp wear/build/outputs/apk/release/wear-release.apk "final_apk/LastWave-wear-v${TAG}-vivo-origin.apk"
+              cp "$(PICK_RELEASE_APK)" "final_apk/Melodify-v${TAG}-vivo-origin.apk"
+              cp wear/build/outputs/apk/release/wear-release.apk "final_apk/Melodify-wear-v${TAG}-vivo-origin.apk"
               ;;
             android7)
-              cp "$(PICK_RELEASE_APK)" "final_apk/LastWave-v${TAG}-android7.apk"
+              cp "$(PICK_RELEASE_APK)" "final_apk/Melodify-v${TAG}-android7.apk"
               ;;
             tv)
-              cp "$(PICK_RELEASE_APK)" "final_apk/LastWave-tv-v${TAG}.apk"
+              cp "$(PICK_RELEASE_APK)" "final_apk/Melodify-tv-v${TAG}.apk"
               ;;
           esac
           ls -lh final_apk/
@@ -248,22 +248,22 @@ jobs:
 
           | Package | Recommended OS | Description |
           | :--- | :--- | :--- |
-          | **`LastWave-v__TAG__-universal.apk`** (~22 MB) | **Android 10+ (Android 10 – 16+)** | **Standard Recommended Release.** R8-optimized with uncompressed page-aligned native libraries for instant memory mapping. |
-          | **`LastWave-v__TAG__-universal-uncompressed.apk`** (~89 MB) | **Android 10+ (Android 10 – 16+)** | **Raw Release.** Unminified debuggable variant with uncompressed native libraries. |
-          | **`LastWave-v__TAG__-android7.apk`** (~17 MB) | **Android 7.0 – 9.0 (Legacy)** | **Legacy Android 7.0+ Variant.** Built with compressed native libraries for older package managers. |
-          | **`LastWave-wear-v__TAG__.apk`** | **Wear OS 3+** | **Watch companion.** Controls playback on the standard phone app; install it on the paired watch. |
-          | **`LastWave-wear-v__TAG__-vivo-origin.apk`** | **Wear OS 3+ with vivo phone variant** | **Watch companion for the vivo Origin build.** Matches its application ID and signing certificate. |
-          | **`LastWave-tv-v__TAG__.apk`** | **Android TV / Google TV (Android 10+)** | **TV release.** Landscape layouts, remote navigation and the same native audio engine. |
-          | **`LastWave-v__TAG__-vivo-origin.apk`** (~22 MB) | **vivo phones (OriginOS)** | **vivo Origin Island & music widget build.** Separate APK so vivo's Origin Island and music widget show LastWave. |
+          | **`Melodify-v__TAG__-universal.apk`** (~22 MB) | **Android 10+ (Android 10 – 16+)** | **Standard Recommended Release.** R8-optimized with uncompressed page-aligned native libraries for instant memory mapping. |
+          | **`Melodify-v__TAG__-universal-uncompressed.apk`** (~89 MB) | **Android 10+ (Android 10 – 16+)** | **Raw Release.** Unminified debuggable variant with uncompressed native libraries. |
+          | **`Melodify-v__TAG__-android7.apk`** (~17 MB) | **Android 7.0 – 9.0 (Legacy)** | **Legacy Android 7.0+ Variant.** Built with compressed native libraries for older package managers. |
+          | **`Melodify-wear-v__TAG__.apk`** | **Wear OS 3+** | **Watch companion.** Controls playback on the standard phone app; install it on the paired watch. |
+          | **`Melodify-wear-v__TAG__-vivo-origin.apk`** | **Wear OS 3+ with vivo phone variant** | **Watch companion for the vivo Origin build.** Matches its application ID and signing certificate. |
+          | **`Melodify-tv-v__TAG__.apk`** | **Android TV / Google TV (Android 10+)** | **TV release.** Landscape layouts, remote navigation and the same native audio engine. |
+          | **`Melodify-v__TAG__-vivo-origin.apk`** (~22 MB) | **vivo phones (OriginOS)** | **vivo Origin Island & music widget build.** Separate APK so vivo's Origin Island and music widget show Melodify. |
 
           > [!NOTE]
-          > **vivo users (`LastWave-v__TAG__-vivo-origin.apk`):** OriginOS only shows apps from vivo's own allowlist in Origin Island and the music widget, so this build uses an allowlisted package name. It installs as a **separate app** next to regular LastWave (data is not shared), it **cannot be installed alongside the real QQ Music app**, and it updates itself from this vivo APK only. If you installed an older vivo build (shown as Spotify), uninstall it first.
+          > **vivo users (`Melodify-v__TAG__-vivo-origin.apk`):** OriginOS only shows apps from vivo's own allowlist in Origin Island and the music widget, so this build uses an allowlisted package name. It installs as a **separate app** next to regular Melodify (data is not shared), it **cannot be installed alongside the real QQ Music app**, and it updates itself from this vivo APK only. If you installed an older vivo build (shown as Spotify), uninstall it first.
 
           > [!WARNING]
-          > **Notice for Android 7.0 – 9.0 Users (`LastWave-v__TAG__-android7.apk`):**
+          > **Notice for Android 7.0 – 9.0 Users (`Melodify-v__TAG__-android7.apk`):**
           > - Hardware GPU glassmorphism / live blur requires Android 12+ and is automatically replaced with translucent dark canvas acrylic styling on older devices.
           > - The media notification uses classic Android media controls rather than Android 13's wavy-progress player.
-          > - For any device running Android 10 or newer, please install the standard **`LastWave-v__TAG__-universal.apk`** for optimal performance and memory efficiency.
+          > - For any device running Android 10 or newer, please install the standard **`Melodify-v__TAG__-universal.apk`** for optimal performance and memory efficiency.
           EOF
 
           sed -i "s/__TAG__/${TAG}/g" notice.md

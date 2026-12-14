@@ -111,14 +111,14 @@ def main():
 
     def healthy():
         if not shell("pidof", args.package, check=False).strip():
-            raise RuntimeError("LastWave process exited")
+            raise RuntimeError("Melodify process exited")
         logs = command("logcat", "-d", "-v", "brief")
         (args.out / "logcat.txt").write_text(logs)
         escaped = re.escape(args.package)
         patterns = [rf"ANR in {escaped}(?:\s|$)", rf"am_anr.*{escaped}",
                     rf"Process: {escaped}(?:,|\s|$)", rf">>> {escaped}(?::[^ ]+)? <<<"]
         if any(re.search(pattern, logs) for pattern in patterns):
-            raise RuntimeError("Crash or ANR for LastWave found in logcat.txt")
+            raise RuntimeError("Crash or ANR for Melodify found in logcat.txt")
 
     def capture(name):
         healthy()
@@ -126,7 +126,7 @@ def main():
         nodes = list(root.iter("node"))
         app_nodes = [node for node in nodes if node.get("package") == args.package]
         if len(app_nodes) < 3:
-            raise RuntimeError(f"{name}: LastWave content is not visible")
+            raise RuntimeError(f"{name}: Melodify content is not visible")
         stem = args.out / f"{profile}-{name}"
         stem.with_suffix(".xml").write_text(raw)
         png = command("exec-out", "screencap", "-p", binary=True)

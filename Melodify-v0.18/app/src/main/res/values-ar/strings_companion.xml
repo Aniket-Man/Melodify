@@ -8,7 +8,7 @@
     <string name="companion_library_too_large">المكتبة كبيرة جدا لهذه المزامنة.</string>
     <string name="companion_library_failed">تعذر مزامنة المكتبة. حاول مرة أخرى عند توصيل كلا التطبيقين.</string>
     <string name="companion_title">جهاز سطح المكتب عن بعد</string>
-    <string name="companion_settings_subtitle">التحكم في سطح مكتب Wave على الشبكة المحلية الخاصة بك</string>
+    <string name="companion_settings_subtitle">التحكم في Melodify Desktop على شبكتك المحلية</string>
     <string name="companion_back">الرجوع</string>
     <string name="companion_connected">متصل بـ %1$s</string>
     <string name="companion_connecting">الاتصال بـ %1$s</string>

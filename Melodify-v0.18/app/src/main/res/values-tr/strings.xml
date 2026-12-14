@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Sözler</string>
     <string name="lyshare_action_share">Paylaş</string>
     <string name="lyshare_action_save">Kaydet</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave klasörüne kaydedildi</string>
+    <string name="lyshare_saved_to_gallery">Pictures/Melodify klasörüne kaydedildi</string>
     <string name="lyshare_save_failed">Görsel kaydedilemedi</string>
     <string name="lyshare_share_failed">Görsel paylaşılamadı</string>
     <string name="lyshare_button_cd">Şarkı sözü paylaş</string>

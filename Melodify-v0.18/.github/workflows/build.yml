@@ -240,11 +240,11 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
-          echo "Building APK for LastWave v$VERSION"
+          echo "Building APK for Melodify v$VERSION"
           if [ -f "app/build/outputs/apk/release/app-release-signed.apk" ]; then
-            cp app/build/outputs/apk/release/app-release-signed.apk final_apk/LastWave-v${VERSION}-release.apk
+            cp app/build/outputs/apk/release/app-release-signed.apk final_apk/Melodify-v${VERSION}-release.apk
           else
-            cp app/build/outputs/apk/release/app-release.apk final_apk/LastWave-v${VERSION}-release.apk
+            cp app/build/outputs/apk/release/app-release.apk final_apk/Melodify-v${VERSION}-release.apk
           fi
           ls -lh final_apk/
 
@@ -265,7 +265,7 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: LastWave-v${{ steps.prep_apk.outputs.version }}-APK
+          name: Melodify-v${{ steps.prep_apk.outputs.version }}-APK
           path: final_apk/*.apk
           if-no-files-found: error
 

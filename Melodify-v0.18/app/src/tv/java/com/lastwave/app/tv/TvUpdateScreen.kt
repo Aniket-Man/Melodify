@@ -19,7 +19,7 @@ internal fun TvUpdateScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val info by viewModel.updateInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { TvHeading("LastWave for TV updates") }
+        item { TvHeading("Melodify for TV updates") }
         item { Text("Installed: ${info.currentVersion}", style = MaterialTheme.typography.titleLarge) }
         item { TvButton(if (info.isChecking) "Checking…" else "Check for updates", viewModel::checkForUpdates) }
         if (info.latestVersion.isNotBlank()) item { Text("Latest release: ${info.latestVersion}", style = MaterialTheme.typography.titleLarge) }

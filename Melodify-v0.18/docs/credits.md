@@ -2,7 +2,7 @@
 
 Here are many more who helped us a lot, thankuuuuuuuuu >3333
 
-Everyone and everything LastWave builds on, in one place.
+Everyone and everything Melodify builds on, in one place.
 
 ## Open-source projects
 

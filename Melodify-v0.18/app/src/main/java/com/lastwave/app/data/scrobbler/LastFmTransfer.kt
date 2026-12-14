@@ -114,7 +114,7 @@ internal fun importListen(columns: Map<String, String>, nowSec: Long): String? {
             put("track_name", track)
             if (album.isNotEmpty()) put("release_name", album)
             put("additional_info", buildJsonObject {
-                put("submission_client", "LastWave")
+                put("submission_client", "Melodify")
                 put("submission_client_version", BuildConfig.VERSION_NAME)
                 put("original_submission_client", "Last.fm")
                 mbid("artist_mbid")?.let { put("artist_mbids", buildJsonArray { add(JsonPrimitive(it)) }) }

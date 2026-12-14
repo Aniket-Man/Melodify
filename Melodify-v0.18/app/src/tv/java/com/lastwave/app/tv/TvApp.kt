@@ -108,7 +108,7 @@ fun TvApp() {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(4.dp),
                     ) {
-                        item { Text("LastWave", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 16.dp)) }
+                        item { Text("Melodify", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 16.dp)) }
                         if (route !in listOf(Screen.Splash.route, Screen.Login.route)) {
                             items(rail, key = { it.second }) { (title, target) ->
                                 TvButton(title, {

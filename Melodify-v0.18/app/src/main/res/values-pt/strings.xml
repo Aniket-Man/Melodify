@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_name">Última Wave Jogador</string>
+    <string name="widget_name">Reprodutor Melodify</string>
     <string name="widget_description">Artwork, rastrear detalhes e controles de reprodução para cada app de mídia</string>
-    <string name="widget_obsidian_name">Vidro Obsidiana da Última Onda</string>
+    <string name="widget_obsidian_name">Vidro Obsidiana do Melodify</string>
     <string name="widget_obsidian_description">Vidro obsidiano congelado com profundidade translucente e borda de cristal</string>
     <!-- Wave home-screen widgets -->
-    <string name="wave_widget_strip_name">Strip da Última Onda · 3×1–4×1</string>
+    <string name="wave_widget_strip_name">Strip do Melodify · 3×1–4×1</string>
     <string name="wave_widget_strip_description">Full-cover player com tipo, anterior, reproduzir, próxima e misturar; redimensionar entre 3×1 e 4×1</string>
-    <string name="wave_widget_glass_name">Vidro da Última Onda · 2×2</string>
+    <string name="wave_widget_glass_name">Vidro Melodify · 2×2</string>
     <string name="wave_widget_glass_description">Um jogador de vidro quadrado fixo com cores de capa, controles de progresso e reprodução</string>
-    <string name="wave_widget_circular_name">Circular da última onda de onda · 2×2</string>
+    <string name="wave_widget_circular_name">Circular Melodify · 2×2</string>
     <string name="wave_widget_circular_description">Uma capa circular fixa com um anel de onda e antes, toque e próximos controles</string>
     <string name="wave_widget_library_name">Grade de Biblioteca Melodify</string>
     <string name="wave_widget_library_description">Reproduzindo, quatro faixas recentes e acesso rápido; redimensionar entre 3×2 e 4×2</string>
@@ -36,7 +36,7 @@
     <string name="wave_widget_playlist_recent">Recente</string>
     <string name="wave_widget_playlist_most_played">Mais reproduzidas</string>
     <string name="wave_widget_preview_title">Corrente da meia-noite</string>
-    <string name="wave_widget_preview_artist">Rádio da Última Onda</string>
+    <string name="wave_widget_preview_artist">Rádio Melodify</string>
     <string name="wave_widget_preview_next_one">Afterglow &#183; Lumen</string>
     <string name="wave_widget_preview_next_two">Maré Baixa &#183; Noturna</string>
     <string name="wave_widget_preview_next_three">Flor do sinal &#183; Arco</string>
@@ -109,7 +109,7 @@
     <string name="app_icon_white_sub">Logotipo branco com linhas tiras pretas</string>
     <string name="app_icon_black">Preto de Obsidiana</string>
     <string name="app_icon_black_sub">Logotipo preto com linhas tiras brancas</string>
-    <string name="settings_lastwave_theme">Tema de Assinatura da Última Onda</string>
+    <string name="settings_lastwave_theme">Tema de Assinatura do Melodify</string>
     <string name="settings_lastwave_theme_sub">Paleta do logotipo Bespoke • Limão Elétrico &amp; Azul-petróleo Obsidiana</string>
     <string name="settings_amoled">Modo AMOLED</string>
     <string name="settings_amoled_sub">Fundo preto puro (apenas no Modo escuro)</string>
@@ -221,7 +221,7 @@
     <string name="settings_keep_lyrics_screen_awake">Manter a tela ativa nas letras</string>
     <string name="settings_keep_lyrics_screen_awake_desc">Impedir que a tela desligue enquanto vê as letras</string>
     <string name="settings_stop_on_recents">Parar reprodução quando deslizado para longe</string>
-    <string name="settings_stop_on_recents_on">Remoção da última onda de recentes para reprodução</string>
+    <string name="settings_stop_on_recents_on">Remover o Melodify dos recentes interrompe a reprodução</string>
     <string name="settings_stop_on_recents_off">A reprodução continua em segundo plano depois de sair do Recentes</string>
     <string name="settings_pause_on_zero_volume">Pausar reprodução no volume 0</string>
     <string name="settings_pause_on_zero_volume_desc">Pausar automaticamente a reprodução quando o volume de mídia atingir 0</string>
@@ -722,7 +722,7 @@
     <string name="menu_start_mix_short">Iniciar um mix</string>
     <string name="menu_audio_details">Detalhes do áudio</string>
     <string name="menu_cast_short">Transmitir</string>
-    <string name="settings_jam_title">Últimos dias</string>
+    <string name="settings_jam_title">Melodify Jam</string>
     <string name="settings_jam_sub">Ouça juntos em tempo real \u2022 Host ou junte-se ao código</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Mais recentes primeiro</string>
@@ -1043,7 +1043,7 @@
     <string name="set_lfm_disc_title">Desconectar Last.fm?</string>
     <string name="set_lfm_disc_text">Rolagens globais pausam. Suas estatísticas mudam para o histórico local de escutas — nada é excluído.</string>
     <string name="set_lfm_disc_btn">Desconectar</string>
-    <string name="set_about_title">Últimas Ondas</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Cor personalizada</string>
     <string name="set_hue">Tonalidade</string>
     <string name="set_sat">Saturação</string>
@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Letras</string>
     <string name="lyshare_action_share">Compartilhar</string>
     <string name="lyshare_action_save">Guardar</string>
-    <string name="lyshare_saved_to_gallery">Salvo em Fotos/Últimas Ondas</string>
+    <string name="lyshare_saved_to_gallery">Salvo em Fotos/Melodify</string>
     <string name="lyshare_save_failed">Não foi possível salvar imagem</string>
     <string name="lyshare_share_failed">Não foi possível compartilhar imagem</string>
     <string name="lyshare_button_cd">Compartilhar letras</string>
@@ -1370,7 +1370,7 @@
     <string name="lyshare_color_white">Branco</string>
     <string name="lyshare_color_black">Preto</string>
     <string name="lyshare_color_accent">Sotaque</string>
-    <string name="lyshare_color_brand">Limão da Última Onda</string>
+    <string name="lyshare_color_brand">Lima Melodify</string>
     <string name="lyshare_accessibility_line_selected">Selecionado, linha %1$d do %2$d</string>
     <string name="lyshare_accessibility_line_unselected">Linha %1$d de %2$d</string>
     <!-- Remaining screen strings -->
@@ -1518,7 +1518,7 @@
     <string name="recognize_identifying">Identificando…</string>
     <string name="recognize_cancel">cancelar</string>
     <string name="recognize_close">FECHAR</string>
-    <string name="recognize_search">Pesquisa na Última Wave</string>
+    <string name="recognize_search">Pesquisar no Melodify</string>
     <string name="recognize_error_playback">Esta música não pôde ser aberta. Verifique sua conexão e tente novamente.</string>
     <string name="recognize_retry">Tente novamente</string>
     <string name="recognize_open_settings">Abrir configurações</string>

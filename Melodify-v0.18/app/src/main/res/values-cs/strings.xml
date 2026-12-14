@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_name">Přehrávač s trvalou vlnou</string>
+    <string name="widget_name">Přehrávač Melodify</string>
     <string name="widget_description">Umělecká práce, detaily trasy a ovládací prvky přehrávání pro každou aplikaci pro média</string>
     <string name="widget_obsidian_name">Melodify Obsidian Glass</string>
     <string name="widget_obsidian_description">Ostrovaný obsidiánský skleněný přehrávač s průsvitnou hloubkou a krystalovým ráfkem</string>
@@ -9,9 +9,9 @@
     <string name="wave_widget_strip_description">Celoobalový přehrávač s podobnými předchozími, hrát, dál a náhodnými; změnit velikost mezi 3×1 a 4×1</string>
     <string name="wave_widget_glass_name">Melodify Glass · 2×2</string>
     <string name="wave_widget_glass_description">Pevný čtvercový hráč s krycí barvou, ovládáním postupu a přehrávání</string>
-    <string name="wave_widget_circular_name">Kruh s trvalou vlnou · 2×2</string>
+    <string name="wave_widget_circular_name">Kruh Melodify · 2×2</string>
     <string name="wave_widget_circular_description">Pevný kruhový obal s vlnným kruhem a předchozím, přehrát a dalším ovládáním</string>
-    <string name="wave_widget_library_name">Mřížka knihovny s trvalou vlnou</string>
+    <string name="wave_widget_library_name">Knihovna Melodify</string>
     <string name="wave_widget_library_description">Nyní hraje, čtyři nedávné skladby a rychlý přístup; změňte velikost mezi 3×2 a 4×2</string>
     <string name="wave_widget_recently_played">Nedávno přehrávané</string>
     <string name="wave_widget_coming_next">Příští</string>
@@ -36,7 +36,7 @@
     <string name="wave_widget_playlist_recent">Nedávné</string>
     <string name="wave_widget_playlist_most_played">Nejvíce přehrávané</string>
     <string name="wave_widget_preview_title">O půlnoci</string>
-    <string name="wave_widget_preview_artist">Rádio s trvalou vlnou</string>
+    <string name="wave_widget_preview_artist">Rádio Melodify</string>
     <string name="wave_widget_preview_next_one">Později &#183; Lumen</string>
     <string name="wave_widget_preview_next_two">Nízký příliv &#183; okturn</string>
     <string name="wave_widget_preview_next_three">Bloom signálu &#183; Arc</string>
@@ -104,7 +104,7 @@
     <string name="app_icon_default">Výchozí</string>
     <string name="app_icon_default_sub">Původní elektrický čas &amp; Obsidian Teal</string>
     <string name="app_icon_desktop">Stolní počítače</string>
-    <string name="app_icon_desktop_sub">Editace přehrávače s trvalou vlnou</string>
+    <string name="app_icon_desktop_sub">Verze přehrávače Melodify</string>
     <string name="app_icon_white">Čistě bílá</string>
     <string name="app_icon_white_sub">Bílé logo s černými pruhy</string>
     <string name="app_icon_black">Obsidiánská čerň</string>
@@ -724,7 +724,7 @@
     <string name="menu_start_mix_short">Spustit skladbu</string>
     <string name="menu_audio_details">Detaily zvuku</string>
     <string name="menu_cast_short">Trouby a trubky</string>
-    <string name="settings_jam_title">Poslední vlna</string>
+    <string name="settings_jam_title">Melodify Jam</string>
     <string name="settings_jam_sub">Poslouchejte společně v reálném čase \u2022 Hostitel nebo se připojte k kódu</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Nejnovější první</string>
@@ -1045,7 +1045,7 @@
     <string name="set_lfm_disc_title">Odpojit Last.fm?</string>
     <string name="set_lfm_disc_text">Globální scrobbles pozastaven. Vaše statistiky přepnou na místní historii poslechu — nic není smazáno.</string>
     <string name="set_lfm_disc_btn">Odpojit</string>
-    <string name="set_about_title">Poslední vlna</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Vlastní barva</string>
     <string name="set_hue">Odstín</string>
     <string name="set_sat">Sytost</string>
@@ -1357,7 +1357,7 @@
     <string name="lyshare_mode_lyrics">Texty</string>
     <string name="lyshare_action_share">Sdílet</string>
     <string name="lyshare_action_save">Uložit</string>
-    <string name="lyshare_saved_to_gallery">Uloženo do obrázků/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Uloženo do obrázků/Melodify</string>
     <string name="lyshare_save_failed">Obrázek nelze uložit</string>
     <string name="lyshare_share_failed">Nelze sdílet obrázek</string>
     <string name="lyshare_button_cd">Sdílet texty</string>
@@ -1372,7 +1372,7 @@
     <string name="lyshare_color_white">Bílý</string>
     <string name="lyshare_color_black">Černý</string>
     <string name="lyshare_color_accent">zvýraznění</string>
-    <string name="lyshare_color_brand">Limit trvalé vlny</string>
+    <string name="lyshare_color_brand">Melodify Lime</string>
     <string name="lyshare_accessibility_line_selected">Vybráno, řádek %1$d z %2$d</string>
     <string name="lyshare_accessibility_line_unselected">Linka %1$d z %2$d</string>
     <!-- Remaining screen strings -->

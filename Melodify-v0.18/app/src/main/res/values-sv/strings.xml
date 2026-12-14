@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Låttext</string>
     <string name="lyshare_action_share">Dela</string>
     <string name="lyshare_action_save">Spara</string>
-    <string name="lyshare_saved_to_gallery">Sparad på bilder/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Sparad på bilder/Melodify</string>
     <string name="lyshare_save_failed">Kunde inte spara bild</string>
     <string name="lyshare_share_failed">Kunde inte dela bild</string>
     <string name="lyshare_button_cd">Dela låttext</string>

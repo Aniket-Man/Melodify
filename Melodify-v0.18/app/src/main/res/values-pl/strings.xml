@@ -1045,7 +1045,7 @@
     <string name="set_lfm_disc_title">Odłączyć Last.fm?</string>
     <string name="set_lfm_disc_text">Globalne scrobbles wstrzymane. Twoje statystyki przechodzą na lokalną historię słuchania — nic nie zostało usunięte.</string>
     <string name="set_lfm_disc_btn">Rozłącz</string>
-    <string name="set_about_title">Ostatnia fala</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">Niestandardowy kolor</string>
     <string name="set_hue">Odcień</string>
     <string name="set_sat">Nasycenie</string>
@@ -1357,7 +1357,7 @@
     <string name="lyshare_mode_lyrics">Tekst piosenki</string>
     <string name="lyshare_action_share">Udostępnij</string>
     <string name="lyshare_action_save">Zapisz</string>
-    <string name="lyshare_saved_to_gallery">Zapisano w zdjęciach/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Zapisano w zdjęciach/Melodify</string>
     <string name="lyshare_save_failed">Nie można zapisać obrazu</string>
     <string name="lyshare_share_failed">Nie można udostępnić obrazu</string>
     <string name="lyshare_button_cd">Udostępnij tekst</string>

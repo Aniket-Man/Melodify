@@ -148,7 +148,7 @@ class TvActivity : FragmentActivity() {
     private fun startVoiceSearch() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search LastWave")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Melodify")
         runCatching { voiceSearch.launch(intent) }.onFailure {
             systemMessage = "Voice input is unavailable on this device. Use Search with the remote or a keyboard."
         }

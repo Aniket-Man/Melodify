@@ -30,7 +30,7 @@ private fun MusicPlaybackService.launchAndroidAutoPlayback(play: suspend () -> B
     autoPlaybackJob = scope.launch {
         try {
             val played = withTimeoutOrNull(15_000L) { play() } ?: false
-            if (!played) publishAndroidAutoError(AndroidAutoPlayback.failure(null, "No playable tracks found. Open LastWave on your phone"))
+            if (!played) publishAndroidAutoError(AndroidAutoPlayback.failure(null, "No playable tracks found. Open Melodify on your phone"))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

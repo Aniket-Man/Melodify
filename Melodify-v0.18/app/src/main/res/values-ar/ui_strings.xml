@@ -193,11 +193,11 @@
     <string name="set_india" formatted="false">"الهند"</string>
     <string name="player_intensity" formatted="false">"الشدة"</string>
     <string name="profile_join_support" formatted="false">"انضم إلى مجموعة الدعم"</string>
-    <string name="set_sync_library_sub" formatted="false">"أبقِ مكتبة يوتيوب ميوزك متزامنة مع لاست ويڤ"</string>
+    <string name="set_sync_library_sub" formatted="false">"أبقِ مكتبة يوتيوب ميوزك متزامنة مع Melodify"</string>
     <string name="player_kick_cue_value_ms">"نقطة بدء الكيك +%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"لا يسمح Last.fm بتسجيل الاستماع إلا عبر جلسة موقّعة، والطريقة الوحيدة للحصول عليها دون متصفح هي باستخدام كلمة المرور. تُرسل مرة واحدة مباشرة إلى Last.fm عبر HTTPS ولا يتم حفظها أبدًا."</string>
     <string name="set_sync_retry" formatted="false">"فشلت المحاولة الأخيرة — ستتم إعادة المحاولة تلقائيًا"</string>
-    <string name="profile_lastwave_discord" formatted="false">"Discord لاست ويڤ"</string>
+    <string name="profile_lastwave_discord" formatted="false">"Discord Melodify"</string>
     <string name="haptics_vocals_sub" formatted="false">"عبارات الغناء الرئيسي · 300–3,200 Hz"</string>
     <string name="player_likely_match" formatted="false">" • تطابق محتمل"</string>
     <string name="player_linked" formatted="false">"مرتبط"</string>
@@ -335,7 +335,7 @@
     <string name="addon_active_connected">نشط ومتصل</string>
     <string name="addon_active_connected_info">نشط ومتصل • %1$s</string>
     <string name="lyrics_contribute">المساهمة بكلمات الأغاني</string>
-    <string name="lyrics_contribute_on">مشاركة كلمات الأغاني المتزامنة ورموز الأغاني التي يعثر عليها التطبيق مع خدمة كلمات لاست ويڤ</string>
+    <string name="lyrics_contribute_on">مشاركة كلمات الأغاني المتزامنة ورموز الأغاني التي يعثر عليها التطبيق مع خدمة كلمات Melodify</string>
     <string name="lyrics_contribute_off">لا تتم مشاركة أي شيء</string>
     <string name="jiosaavn_enabled_sub">مفعّل • استخدام JioSaavn كبديل أصلي</string>
     <string name="jiosaavn_disabled_sub">معطّل • لن يتم استخدام JioSaavn</string>
@@ -350,7 +350,7 @@
     <string name="stats_import_title">ListenBrainz -&gt; البيانات المحلية</string>
     <string name="stats_import_hint">استورد عمليات الاستماع من ListenBrainz مباشرة إلى الإحصائيات المحلية.</string>
     <string name="stats_empty">استماعك القادم يبدأ الحكاية</string>
-    <string name="stats_empty_local">شغّل الموسيقى في لاست ويڤ، أو احفظ سجل ListenBrainz من الإعدادات -&gt; خدمات Scrobbling -&gt; ListenBrainz.</string>
+    <string name="stats_empty_local">شغّل الموسيقى في Melodify، أو احفظ سجل ListenBrainz من الإعدادات -&gt; خدمات Scrobbling -&gt; ListenBrainz.</string>
     <string name="stats_empty_remote">لا توجد عمليات استماع مؤرخة في هذا النطاق. جرّب كل الأوقات أو اختر مصدرًا آخر.</string>
     <string name="stats_timeline">الخط الزمني للاستماع</string>
     <string name="stats_bar_hint">انقر على عمود لعرض قيمته</string>

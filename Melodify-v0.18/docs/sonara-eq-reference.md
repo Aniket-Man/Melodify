@@ -14,7 +14,7 @@ presets. `LH2/d;.<clinit>` supplies their frequencies:
 | Hardstyle | 6.6, 12, 0.6, -12, 0.3, 6.5, -1.1, -4.5, -7.7, -10 |
 
 Sonara's `LH2/d;.b` applies the curve through Android `DynamicsProcessing.EqBand`;
-`LH2/e;.b` uses Android `Equalizer` as fallback. LastWave already has its own
+`LH2/e;.b` uses Android `Equalizer` as fallback. Melodify already has its own
 native graphic EQ plus the same Android fallback families. It samples these
 reference values in logarithmic frequency space onto its 15 ISO bands; values
 outside the reference range use the nearest endpoint. This is a curve adaptation,

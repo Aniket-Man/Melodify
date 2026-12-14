@@ -42,7 +42,7 @@ internal fun TvSettingsScreen(onNavigate: (String) -> Unit, viewModel: SettingsV
     val preferences = tvPreferences(misc, viewModel) + listOf(
         TvPreference("Theme", theme.themeMode.name) { viewModel.setThemeMode(nextEnum(theme.themeMode, ThemeMode.entries)) },
         TvPreference("Accent", theme.mode.name) { viewModel.setAccentMode(nextEnum(theme.mode, AccentMode.entries)) },
-        TvPreference("LastWave theme", enabled(theme.isLastWaveTheme)) { viewModel.setLastWaveTheme(!theme.isLastWaveTheme) },
+        TvPreference("Melodify theme", enabled(theme.isLastWaveTheme)) { viewModel.setLastWaveTheme(!theme.isLastWaveTheme) },
         TvPreference("AMOLED", enabled(theme.amoled)) { viewModel.setAmoled(!theme.amoled) },
         TvPreference("YouTube playlist sync", enabled(ytSync)) { viewModel.setYtSyncEnabled(!ytSync) },
         TvPreference("YouTube history sync", enabled(historySync)) { viewModel.setYtHistorySyncEnabled(!historySync) },

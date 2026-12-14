@@ -65,7 +65,7 @@ class NowPlayingTileService : TileService() {
 
     private fun buildTile(): TileBuilders.Tile {
         val state = WearApp.instance.repository.getLatestSnapshot()
-        val title = state.title.ifBlank { "LastWave" }
+        val title = state.title.ifBlank { "Melodify" }
         val artist = state.artist.ifBlank { "Tap to open player" }
 
         val openAppAction = ActionBuilders.LaunchAction.Builder()

@@ -197,7 +197,7 @@
     <string name="player_kick_cue_value_ms">"CUE KICK +%1$sms"</string>
     <string name="auth_lastfm_password_privacy_sub" formatted="false">"Last.fm n'autorise que le scrobbling à travers une session signée, et la seule façon d'en obtenir un sans navigateur est avec votre mot de passe. Il est envoyé une fois, directement sur Last.fm via HTTPS, et jamais stocké."</string>
     <string name="set_sync_retry" formatted="false">"Le dernier passe a échoué — recommencera automatiquement"</string>
-    <string name="profile_lastwave_discord" formatted="false">"Dernier Discord"</string>
+    <string name="profile_lastwave_discord" formatted="false">"Melodify Discord"</string>
     <string name="haptics_vocals_sub" formatted="false">"Phrase vocale plomb · 300-3200 Hz"</string>
     <string name="player_likely_match" formatted="false">" • correspondance probable"</string>
     <string name="player_linked" formatted="false">"Lié"</string>

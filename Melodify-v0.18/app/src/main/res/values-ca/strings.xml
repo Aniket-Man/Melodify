@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">Lletra</string>
     <string name="lyshare_action_share">Comparteix</string>
     <string name="lyshare_action_save">Desa</string>
-    <string name="lyshare_saved_to_gallery">Desat a Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Desat a Pictures/Melodify</string>
     <string name="lyshare_save_failed">No s\'ha pogut desar la imatge</string>
     <string name="lyshare_share_failed">No s\'ha pogut compartir la imatge</string>
     <string name="lyshare_button_cd">Comparteix la lletra</string>

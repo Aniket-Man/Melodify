@@ -1355,7 +1355,7 @@
     <string name="lyshare_mode_lyrics">متن ترانه</string>
     <string name="lyshare_action_share">به اشتراک بگذارید</string>
     <string name="lyshare_action_save">ذخیره کنید</string>
-    <string name="lyshare_saved_to_gallery">در Pictures/LastWave ذخیره شد</string>
+    <string name="lyshare_saved_to_gallery">در Pictures/Melodify ذخیره شد</string>
     <string name="lyshare_save_failed">تصویر ذخیره نشد</string>
     <string name="lyshare_share_failed">تصویر به اشتراک گذاشته نشد</string>
     <string name="lyshare_button_cd">اشعار را به اشتراک بگذارید</string>

@@ -1354,7 +1354,7 @@
     <string name="lyshare_mode_lyrics">Lời bài hát</string>
     <string name="lyshare_action_share">Chia sẻ</string>
     <string name="lyshare_action_save">Lưu</string>
-    <string name="lyshare_saved_to_gallery">Đã lưu vào Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Đã lưu vào Pictures/Melodify</string>
     <string name="lyshare_save_failed">Không thể lưu ảnh</string>
     <string name="lyshare_share_failed">Không thể chia sẻ ảnh</string>
     <string name="lyshare_button_cd">Chia sẻ lời bài hát</string>

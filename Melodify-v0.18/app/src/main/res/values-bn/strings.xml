@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_name">লাস্টওয়েভ প্লেয়ার</string>
+    <string name="widget_name">Melodify প্লেয়ার</string>
     <string name="widget_description">আর্টওয়ার্ক, ট্র্যাক বিবরণ এবং প্রতিটি মিডিয়া অ্যাপের জন্য প্লেব্যাক নিয়ন্ত্রণ</string>
-    <string name="widget_obsidian_name">লাস্টওয়েভ অবসিডিয়ান গ্লাস</string>
+    <string name="widget_obsidian_name">Melodify অবসিডিয়ান গ্লাস</string>
     <string name="widget_obsidian_description">স্বচ্ছ গভীরতা এবং ক্রিস্টাল রিম সহ ফ্রস্টেড অবসিডিয়ান গ্লাস প্লেয়ার</string>
     <!-- Wave home-screen widgets -->
-    <string name="wave_widget_strip_name">লাস্টওয়েভ স্ট্রিপ · 3×1–4×1</string>
+    <string name="wave_widget_strip_name">Melodify স্ট্রিপ · 3×1–4×1</string>
     <string name="wave_widget_strip_description">লাইক, আগের, প্লে, নেক্সট এবং শাফেল সহ ফুল-কভার প্লেয়ার; 3×1 এবং 4×1 এর মধ্যে আকার পরিবর্তন করুন</string>
-    <string name="wave_widget_glass_name">লাস্টওয়েভ গ্লাস · 2×2</string>
+    <string name="wave_widget_glass_name">Melodify গ্লাস · 2×2</string>
     <string name="wave_widget_glass_description">কভার রং, অগ্রগতি এবং প্লেব্যাক নিয়ন্ত্রণ সহ একটি নির্দিষ্ট বর্গাকার গ্লাস প্লেয়ার</string>
-    <string name="wave_widget_circular_name">লাস্টওয়েভ ওয়েভ সার্কুলার · 2×2</string>
+    <string name="wave_widget_circular_name">Melodify ওয়েভ সার্কুলার · 2×2</string>
     <string name="wave_widget_circular_description">একটি তরঙ্গ রিং এবং পূর্ববর্তী, খেলা এবং পরবর্তী নিয়ন্ত্রণ সহ একটি নির্দিষ্ট বৃত্তাকার কভার</string>
-    <string name="wave_widget_library_name">লাস্টওয়েভ লাইব্রেরি গ্রিড</string>
+    <string name="wave_widget_library_name">Melodify লাইব্রেরি গ্রিড</string>
     <string name="wave_widget_library_description">এখন চলছে, চারটি সাম্প্রতিক ট্র্যাক এবং দ্রুত অ্যাক্সেস; 3×2 এবং 4×2 এর মধ্যে আকার পরিবর্তন করুন</string>
     <string name="wave_widget_recently_played">সম্প্রতি খেলা হয়েছে</string>
     <string name="wave_widget_coming_next">পরবর্তী আসছে</string>
@@ -36,7 +36,7 @@
     <string name="wave_widget_playlist_recent">সাম্প্রতিক</string>
     <string name="wave_widget_playlist_most_played">সর্বাধিক খেলা</string>
     <string name="wave_widget_preview_title">মিডনাইট কারেন্ট</string>
-    <string name="wave_widget_preview_artist">লাস্টওয়েভ রেডিও</string>
+    <string name="wave_widget_preview_artist">Melodify রেডিও</string>
     <string name="wave_widget_preview_next_one">আফটারগ্লো · লুমেন</string>
     <string name="wave_widget_preview_next_two">নিম্ন জোয়ার · নিশাচর</string>
     <string name="wave_widget_preview_next_three">সিগন্যাল ব্লুম · আর্ক</string>
@@ -729,7 +729,7 @@
     <string name="menu_start_mix_short">একটি মিশ্রণ শুরু করুন</string>
     <string name="menu_audio_details">অডিওর বিবরণ</string>
     <string name="menu_cast_short">কাস্ট</string>
-    <string name="settings_jam_title">লাস্টওয়েভ জ্যাম</string>
+    <string name="settings_jam_title">Melodify জ্যাম</string>
     <string name="settings_jam_sub">রিয়েল-টাইমে একসাথে শুনুন এবং হোস্ট করুন বা কোড দিয়ে যোগ দিন</string>
     <!-- Playlists screen -->
     <string name="pl_sort_newest">নতুন প্রথম</string>
@@ -1052,7 +1052,7 @@
     <string name="set_lfm_disc_title">Last.fm সংযোগ বিচ্ছিন্ন করবেন?</string>
     <string name="set_lfm_disc_text">গ্লোবাল স্ক্রাবলস পজ। আপনার পরিসংখ্যান স্থানীয় শোনার ইতিহাসে স্যুইচ করে — কিছুই মুছে ফেলা হয় না।</string>
     <string name="set_lfm_disc_btn">সংযোগ বিচ্ছিন্ন করুন</string>
-    <string name="set_about_title">লাস্টওয়েভ</string>
+    <string name="set_about_title">Melodify</string>
     <string name="set_color_title">কাস্টম রঙ</string>
     <string name="set_hue">হিউ</string>
     <string name="set_sat">স্যাচুরেশন</string>
@@ -1134,7 +1134,7 @@
     <string name="toast_synced">স্থানীয় JSON থেকে %1$d প্লেলিস্ট(গুলি) সিঙ্ক হয়েছে</string>
     <string name="toast_restored">পুনরুদ্ধার করা হয়েছে %1$d প্লেলিস্ট(গুলি)%2$s৷</string>
     <string name="toast_newer_backup">এই ব্যাকআপটি Melodify-এর একটি নতুন সংস্করণ দিয়ে তৈরি করা হয়েছে</string>
-    <string name="toast_not_backup">সেই ফাইলটি লাস্টওয়েভ ব্যাকআপের মতো দেখাচ্ছে না</string>
+    <string name="toast_not_backup">সেই ফাইলটি Melodify ব্যাকআপের মতো দেখাচ্ছে না</string>
     <string name="toast_not_json">এটি একটি Melodify ব্যাকআপ বা প্লেলিস্ট JSON নয়</string>
     <string name="toast_empty_file">নির্বাচিত ফাইলটি খালি বা অপঠনযোগ্য</string>
     <string name="toast_restore_fail">পুনরুদ্ধার ব্যর্থ হয়েছে: %1$s৷</string>
@@ -1366,7 +1366,7 @@
     <string name="lyshare_mode_lyrics">গানের কথা</string>
     <string name="lyshare_action_share">শেয়ার করুন</string>
     <string name="lyshare_action_save">সংরক্ষণ করুন</string>
-    <string name="lyshare_saved_to_gallery">ছবি/লাস্টওয়েভে সংরক্ষিত</string>
+    <string name="lyshare_saved_to_gallery">ছবি/Melodify-তে সংরক্ষিত</string>
     <string name="lyshare_save_failed">ছবি সংরক্ষণ করা যায়নি</string>
     <string name="lyshare_share_failed">ছবি শেয়ার করা যায়নি</string>
     <string name="lyshare_button_cd">গানের কথা শেয়ার করুন</string>
@@ -1381,7 +1381,7 @@
     <string name="lyshare_color_white">সাদা</string>
     <string name="lyshare_color_black">কালো</string>
     <string name="lyshare_color_accent">অ্যাকসেন্ট</string>
-    <string name="lyshare_color_brand">লাস্টওয়েভ লাইম</string>
+    <string name="lyshare_color_brand">Melodify লাইম</string>
     <string name="lyshare_accessibility_line_selected">নির্বাচিত, %2$d এর মধ্যে %1$d লাইন</string>
     <string name="lyshare_accessibility_line_unselected">লাইন %2$d এর মধ্যে %1$d</string>
     <!-- Remaining screen strings -->
@@ -1504,7 +1504,7 @@
     <string name="autoeq_gain_label">লাভ (dB)</string>
     <string name="autoeq_q_label">Q</string>
     <string name="signal_label_autoeq">AutoEQ
-লাস্টওয়েভ দ্বারা প্রয়োগ করা</string>
+Melodify দ্বারা প্রয়োগ করা</string>
     <string name="signal_detail_autoeq">সংশোধন (নমুনাগুলি পরিবর্তন করে, অ্যান্ড্রয়েড মিক্সার এখনও বাইপাস করা হয়েছে)</string>
     <string name="signal_verdict_direct_eq">অ্যান্ড্রয়েড মিক্সার বাইপাস করা হয়েছে। Melodify আপনার AutoEQ সংশোধন প্রয়োগ করে, তারপর নমুনাগুলি সরাসরি HAL-এ যায়।</string>
     <string name="signal_direct_eq">সরাসরি + EQ</string>

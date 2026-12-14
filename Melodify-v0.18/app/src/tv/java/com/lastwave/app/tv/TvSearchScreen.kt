@@ -66,7 +66,7 @@ fun TvSearchScreen(onNavigate: (String) -> Unit, viewModel: SearchViewModel = hi
                     try {
                         voiceSearch.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search LastWave")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Melodify")
                         })
                     } catch (_: android.content.ActivityNotFoundException) {
                         voiceError = "Voice input is unavailable on this TV. Select the search field to use the keyboard."

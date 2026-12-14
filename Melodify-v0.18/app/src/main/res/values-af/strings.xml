@@ -1356,7 +1356,7 @@
     <string name="lyshare_mode_lyrics">Lirieke</string>
     <string name="lyshare_action_share">Deel</string>
     <string name="lyshare_action_save">Stoor</string>
-    <string name="lyshare_saved_to_gallery">Gestoor in Prente/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Gestoor in Prente/Melodify</string>
     <string name="lyshare_save_failed">Kon nie prent stoor nie</string>
     <string name="lyshare_share_failed">Kon nie prent deel nie</string>
     <string name="lyshare_button_cd">Deel lirieke</string>
