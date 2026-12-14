@@ -98,6 +98,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -2725,8 +2726,22 @@ fun SettingsScreen(
                         versionName = appVersionName(context),
                         appIcon = theme?.appIcon ?: AppIcon.DEFAULT,
                     )
-                    SettingsGroup(rowCount = 1) { _, position ->
-                        SettingsActionCard(
+                    Text(
+                        "Current version: ${appVersionName(context)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    SettingsGroup(rowCount = 2) { index, position ->
+                        if (index == 0) SettingsActionCard(
+                            icon = Icons.Rounded.Update,
+                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = "Check for updates",
+                            subtitle = if (updateInfo.isChecking) "Checking GitHub…" else updateInfo.message
+                                ?: "Get published Melodify releases",
+                            onClick = viewModel::checkForUpdates,
+                            position = position,
+                        ) else SettingsActionCard(
                             icon = Icons.Rounded.Code,
                             iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                             iconTint = MaterialTheme.colorScheme.onSecondaryContainer,

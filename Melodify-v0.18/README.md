@@ -20,3 +20,20 @@ No signing material or credentials are included. This is source for private test
 ## License and attribution
 
 See [LICENSE](LICENSE) and [source attribution](third_party/HYBRID-SOURCES.md). Upstream open-source notices remain intact.
+
+### Public update channel (opt-in)
+
+Keep the source repository private. A stable build can read releases from a
+separate public repository by supplying `-PmelodifyUpdateRepo=OWNER/RELEASE-REPO`
+when building. Debug builds never subscribe. Don't put credentials in the app.
+The channel is inactive until a repository is explicitly configured and a
+compatible release is published.
+
+Publish the signed APK, release notes, and `melodify-update.json` together
+in a regular GitHub Release (not an Actions artifact, draft, or prerelease).
+Run `release-tools/write-update-manifest.py` with Android SDK `aapt` and the actual
+release APK to create its manifest. The same package ID and signing certificate
+must be kept, and the version code must increase each time. GitHub must provide
+SHA-256 digests for both assets. Open the app to check quietly, at most once
+per 15 minutes, or use Settings → About → Check for updates. The automatic
+check never downloads or installs anything on its own.

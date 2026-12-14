@@ -189,6 +189,10 @@ abstract class PrepareNativeBridgeTask : DefaultTask() {
 
 android {
     namespace = "com.lastwave.app"
+    val updateRepo = providers.gradleProperty("melodifyUpdateRepo").orNull.orEmpty().trim()
+    require(updateRepo.isEmpty() || updateRepo.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+"))) {
+        "melodifyUpdateRepo must be a public release repository in owner/name format."
+    }
     compileSdk = 37
     ndkVersion = "28.2.13676358"
 
@@ -249,6 +253,7 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"\"")
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
+        buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
         versionCode = 56
         versionName = "5.4.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

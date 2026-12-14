@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.update
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -52,6 +56,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.update.AppUpdateManager
 import com.lastwave.app.data.update.UpdateInfo
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
+import com.lastwave.app.ui.theme.liquidGlass
+import com.lastwave.app.ui.theme.liquidGlassSource
+import com.lastwave.app.ui.theme.rememberLayerBackdrop
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.ZoneId
@@ -114,51 +122,66 @@ private fun AppUpdateDialog(
             val compact = maxHeight < 520.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             val dialogScroll = rememberScrollState()
             val notesScroll = rememberScrollState()
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-            ) {
-                Column(
-                    Modifier
-                        .then(if (compact) Modifier.verticalScroll(dialogScroll) else Modifier)
-                        .padding(vertical = 24.dp),
+            val shape = RoundedCornerShape(28.dp)
+            val palette = MaterialTheme.colorScheme
+            val glassEnabled = isLiquidGlassBackdropSupported()
+            val backdrop = if (glassEnabled) rememberLayerBackdrop() else null
+            Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                if (backdrop != null) {
+                    Box(
+                        Modifier.matchParentSize().liquidGlassSource(backdrop).clip(shape).background(
+                            Brush.linearGradient(listOf(palette.primaryContainer, palette.surface, palette.tertiaryContainer)),
+                        ),
+                    )
+                }
+                val panel = if (backdrop != null) Modifier.liquidGlass(backdrop = backdrop, shape = shape, interactive = false) else Modifier
+                Surface(
+                    shape = shape,
+                    color = if (backdrop != null) Color.Transparent else palette.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().then(panel),
                 ) {
-                    UpdateHeader(info, compact, Modifier.padding(horizontal = 24.dp))
-
-                    val linkColor = MaterialTheme.colorScheme.primary
-                    val blocks = remember(info.releaseNotes, linkColor) { releaseNotesBlocks(info.releaseNotes, linkColor) }
                     Column(
                         Modifier
-                            .then(if (compact) Modifier else Modifier.weight(1f, fill = false))
-                            .padding(top = 20.dp)
-                            .then(if (compact) Modifier else Modifier.verticalScroll(notesScroll))
-                            .padding(horizontal = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .then(if (compact) Modifier.verticalScroll(dialogScroll) else Modifier)
+                            .padding(vertical = 24.dp),
                     ) {
-                        if (info.releaseTitle.isNotBlank() && !info.releaseTitle.contains(info.latestVersion)) {
-                            Text(info.releaseTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (blocks.isEmpty()) {
-                            Text(
-                                "No release notes were published for this version.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        blocks.forEachIndexed { index, block -> ReleaseNoteBlock(block, first = index == 0) }
-                    }
+                        UpdateHeader(info, compact, Modifier.padding(horizontal = 24.dp))
 
-                    UpdateActions(
-                        info = info,
-                        skipThisVersion = skipThisVersion,
-                        onSkipChange = { skipThisVersion = it },
-                        onUpdate = onUpdate,
-                        onCancelDownload = onCancelDownload,
-                        onOpenGitHub = onOpenGitHub,
-                        onLater = { onClose(skipThisVersion) },
-                        modifier = Modifier.padding(horizontal = 24.dp).padding(top = 20.dp),
-                    )
+                        val linkColor = MaterialTheme.colorScheme.primary
+                        val blocks = remember(info.releaseNotes, linkColor) { releaseNotesBlocks(info.releaseNotes, linkColor) }
+                        Column(
+                            Modifier
+                                .then(if (compact) Modifier else Modifier.weight(1f, fill = false))
+                                .padding(top = 20.dp)
+                                .then(if (compact) Modifier else Modifier.verticalScroll(notesScroll))
+                                .padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("What’s new", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (info.releaseTitle.isNotBlank() && !info.releaseTitle.contains(info.latestVersion)) {
+                                Text(info.releaseTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (blocks.isEmpty()) {
+                                Text(
+                                    "No release notes were published for this version.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            blocks.forEachIndexed { index, block -> ReleaseNoteBlock(block, first = index == 0) }
+                        }
+
+                        UpdateActions(
+                            info = info,
+                            skipThisVersion = skipThisVersion,
+                            onSkipChange = { skipThisVersion = it },
+                            onUpdate = onUpdate,
+                            onCancelDownload = onCancelDownload,
+                            onOpenGitHub = onOpenGitHub,
+                            onLater = { onClose(skipThisVersion) },
+                            modifier = Modifier.padding(horizontal = 24.dp).padding(top = 20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -187,7 +210,7 @@ private fun UpdateHeader(info: UpdateInfo, compact: Boolean, modifier: Modifier 
             textAlign = TextAlign.Center,
         )
         Text(
-            "v${info.latestVersion}",
+            "v${info.latestVersion.removePrefix("v").removePrefix("V")}",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
@@ -279,7 +302,7 @@ private fun UpdateActions(
                     downloading -> "Cancel  •  ${info.downloadProgress}%"
                     info.isInstalling -> "Installing…"
                     info.readyToInstall -> "Install"
-                    else -> "Update now"
+                    else -> "Download & install"
                 },
                 maxLines = 1,
             )

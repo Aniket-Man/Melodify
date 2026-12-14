@@ -60,6 +60,9 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
     lateinit var settingsPreferences: com.lastwave.app.data.local.SettingsPreferences
 
     @Inject
+    lateinit var appUpdateManager: dagger.Lazy<com.lastwave.app.data.update.AppUpdateManager>
+
+    @Inject
     lateinit var appLocaleManager: AppLocaleManager
 
     @Inject
@@ -285,6 +288,9 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runAfterNextFrameCommit {
+            if (!isFinishing && !isDestroyed) appUpdateManager.get().checkForUpdate(isSilent = true)
+        }
         // Apply the display-mode preference only after the first post-resume frame has been
         // committed to HWUI's RenderThread, so changing window attributes does not race the
         // surface being recreated (seen as a native SIGTRAP in libhwui on resume,
