@@ -9840,9 +9840,16 @@ class MusicPlayer @Inject constructor(
             sleepTimerRemainingMs = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())?.coerceAtLeast(0),
             error = if (isPlayingState) null else previous.error,
         )
-        // automix telemetry is written from another thread, take it from the
-        // current value instead of `previous` so we don't write back a stale one
-        _state.update { live -> next.withSubsystemStateFrom(live) }
+        // A format callback can publish evidence before this refresh. Preserve it
+        // from the latest state only for the actual recording and rendition.
+        // Clearing it on routine player events leaves the quality label blank.
+        val recordingKey = current?.mediaIdKey()
+        val streamKey = player.currentMediaItem?.playbackEvidenceKey()
+        _state.update { live ->
+            next.withSubsystemStateFrom(live).copy(
+                playbackAudioEvidence = live.playbackAudioEvidence.forActiveStream(recordingKey, streamKey),
+            )
+        }
         persistPlaybackSession()
         updateSignalPath()
     }

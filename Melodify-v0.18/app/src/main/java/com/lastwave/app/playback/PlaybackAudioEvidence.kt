@@ -20,6 +20,10 @@ data class PlaybackAudioEvidence(
     val bitrateKbps: Int? = null,
 )
 
+/** Retain measured evidence across refreshes, never across a recording or source switch. */
+internal fun PlaybackAudioEvidence?.forActiveStream(recordingKey: String?, streamKey: String?): PlaybackAudioEvidence? =
+    this?.takeIf { it.recordingKey == recordingKey && it.streamKey == streamKey }
+
 internal fun observedAudioCodec(sampleMime: String?, codecs: String?, formatLabel: String? = null): ObservedAudioCodec? {
     // The selected media format is authoritative; only fall back to codecs if
     // the MIME is a generic container (e.g. audio/mp4).
