@@ -24,7 +24,7 @@ enum class AppIcon(
         logoRes = R.drawable.ic_launcher_logo,
         backgroundRes = R.color.ic_launcher_background,
         foregroundRes = R.color.splash_logo_foreground,
-        splashThemeRes = R.style.Theme_LastWave_Splash,
+        splashThemeRes = R.style.Theme_Melodify_Splash,
     ),
     DESKTOP(
         id = "desktop",
@@ -34,7 +34,7 @@ enum class AppIcon(
         logoRes = R.drawable.ic_launcher_logo_desktop,
         backgroundRes = R.color.ic_launcher_background_desktop,
         foregroundRes = R.color.splash_logo_foreground_desktop,
-        splashThemeRes = R.style.Theme_LastWave_Splash_Desktop,
+        splashThemeRes = R.style.Theme_Melodify_Splash_Desktop,
     ),
     WHITE(
         id = "white",
@@ -44,7 +44,7 @@ enum class AppIcon(
         logoRes = R.drawable.ic_launcher_logo_white,
         backgroundRes = R.color.ic_launcher_background_white,
         foregroundRes = R.color.splash_logo_foreground_white,
-        splashThemeRes = R.style.Theme_LastWave_Splash_White,
+        splashThemeRes = R.style.Theme_Melodify_Splash_White,
     ),
     BLACK(
         id = "black",
@@ -54,7 +54,7 @@ enum class AppIcon(
         logoRes = R.drawable.ic_launcher_logo_black,
         backgroundRes = R.color.ic_launcher_background_black,
         foregroundRes = R.color.splash_logo_foreground_black,
-        splashThemeRes = R.style.Theme_LastWave_Splash_Black,
+        splashThemeRes = R.style.Theme_Melodify_Splash_Black,
     );
 
     companion object {
