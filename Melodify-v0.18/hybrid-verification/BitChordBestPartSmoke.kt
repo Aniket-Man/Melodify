@@ -1,5 +1,5 @@
 // From BitChord ReplayBestPartTest.kt, adapted to run as a standalone test.
-package com.lastwave.app.data.hybrid.bestpart
+package com.aniket.melodify.app.data.hybrid.bestpart
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject

@@ -1,4 +1,4 @@
-package com.lastwave.app.ui.feed
+package com.aniket.melodify.app.ui.feed
 
 fun main() {
     val ranked = listOf(7, 2, 5, 7, -1, 9, 3)

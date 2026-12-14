@@ -1,5 +1,5 @@
-import com.lastwave.app.data.music.songSearchContinuationPayload
-import com.lastwave.app.data.music.songSearchContinuationToken
+import com.aniket.melodify.app.data.music.songSearchContinuationPayload
+import com.aniket.melodify.app.data.music.songSearchContinuationToken
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 

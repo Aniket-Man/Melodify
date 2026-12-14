@@ -188,7 +188,7 @@ abstract class PrepareNativeBridgeTask : DefaultTask() {
 }
 
 android {
-    namespace = "com.lastwave.app"
+    namespace = "com.aniket.melodify.app"
     val updateRepo = providers.gradleProperty("melodifyUpdateRepo").orNull.orEmpty().trim()
     require(updateRepo.isEmpty() || updateRepo.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+"))) {
         "melodifyUpdateRepo must be a public release repository in owner/name format."
@@ -248,14 +248,14 @@ android {
     val vivoOrigin = (project.findProperty("vivoOrigin") as? String)?.toBoolean() == true
 
     defaultConfig {
-        applicationId = if (vivoOrigin) "com.tencent.qqmusic" else "com.lastwave.app"
+        applicationId = if (vivoOrigin) "com.tencent.qqmusic" else "com.aniket.melodify.player"
         buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
         buildConfigField("String", "SENTRY_DSN", "\"\"")
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 56
-        versionName = "5.4.15"
+        versionCode = 57
+        versionName = "5.4.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->

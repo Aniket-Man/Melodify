@@ -1,6 +1,6 @@
 # Changelog
 
-> **Naming:** the product is Melodify. The `com.lastwave.app` application ID and
+> **Naming:** the product is Melodify. The `com.aniket.melodify.app` application ID and
 > some internal identifiers keep the LastWave name so existing installs and data
 > stay compatible. Entries below are historical and left unchanged.
 
@@ -230,12 +230,12 @@
   for users who want it.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/playback/MusicPlaybackService.kt`,
-  `app/src/main/java/com/lastwave/app/playback/MusicPlayer.kt`,
-  `app/src/main/java/com/lastwave/app/data/local/SettingsPreferences.kt`,
-  `app/src/main/java/com/lastwave/app/ui/settings/SettingsViewModel.kt`,
-  `app/src/main/java/com/lastwave/app/ui/settings/SettingsScreen.kt`,
-  `app/src/main/java/com/lastwave/app/ui/settings/SettingsSearchIndex.kt`,
+  `app/src/main/java/com/aniket/melodify/app/playback/MusicPlaybackService.kt`,
+  `app/src/main/java/com/aniket/melodify/app/playback/MusicPlayer.kt`,
+  `app/src/main/java/com/aniket/melodify/app/data/local/SettingsPreferences.kt`,
+  `app/src/main/java/com/aniket/melodify/app/ui/settings/SettingsViewModel.kt`,
+  `app/src/main/java/com/aniket/melodify/app/ui/settings/SettingsScreen.kt`,
+  `app/src/main/java/com/aniket/melodify/app/ui/settings/SettingsSearchIndex.kt`,
   `app/src/main/res/values/strings.xml`,
   `app/src/main/AndroidManifest.xml`
 
@@ -253,9 +253,9 @@
   stacking duplicates when the tracklist loads progressively.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/ui/album/AlbumViewModel.kt`
-  `app/src/main/java/com/lastwave/app/ui/album/AlbumDetailScreen.kt`
-  `app/src/main/java/com/lastwave/app/data/playlist/PlaylistRepository.kt` (`findByTitle`)
+  `app/src/main/java/com/aniket/melodify/app/ui/album/AlbumViewModel.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/album/AlbumDetailScreen.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/playlist/PlaylistRepository.kt` (`findByTitle`)
 
 ### Fixed
 - **Search returning no results for Cyrillic / non-Latin queries (#102).**
@@ -268,9 +268,9 @@
   covering Cyrillic, CJK and Arabic input.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/data/music/TextMatch.kt` (new),
-  `app/src/main/java/com/lastwave/app/data/music/InnerTubeMusicApi.kt`,
-  `app/src/test/java/com/lastwave/app/data/music/TextMatchTest.kt` (new)
+  `app/src/main/java/com/aniket/melodify/app/data/music/TextMatch.kt` (new),
+  `app/src/main/java/com/aniket/melodify/app/data/music/InnerTubeMusicApi.kt`,
+  `app/src/test/java/com/aniket/melodify/app/data/music/TextMatchTest.kt` (new)
 
 ### Fixed
 - **Home-screen widget stuck on the previous song (#94).**
@@ -285,8 +285,8 @@
   `WidgetUpdater` is mutex-serialized against interleaved publishers.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/service/MediaScrobbleListenerService.kt`
-  `app/src/main/java/com/lastwave/app/widget/WidgetUpdater.kt`
+  `app/src/main/java/com/aniket/melodify/app/service/MediaScrobbleListenerService.kt`
+  `app/src/main/java/com/aniket/melodify/app/widget/WidgetUpdater.kt`
 
 ### Fixed
 - **Logged-out YouTube Music playlists collapsing to a dead "Tap Retry" error.**
@@ -305,9 +305,9 @@
   open).
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/data/music/InnerTubeMusicApi.kt`
-  `app/src/main/java/com/lastwave/app/ui/feed/FeedPlaylistDetailViewModel.kt`
-  `app/src/main/java/com/lastwave/app/data/ytmusic/YtMusicLibraryManager.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/music/InnerTubeMusicApi.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/feed/FeedPlaylistDetailViewModel.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/ytmusic/YtMusicLibraryManager.kt`
 
 ### Author: musaibbhat120605
 **Date:** September 16, 2026
@@ -347,8 +347,8 @@
   session — leaving it restorable on the next launch.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/playback/MusicPlaybackService.kt`,
-  `app/src/main/java/com/lastwave/app/playback/MusicPlayer.kt`
+  `app/src/main/java/com/aniket/melodify/app/playback/MusicPlaybackService.kt`,
+  `app/src/main/java/com/aniket/melodify/app/playback/MusicPlayer.kt`
 
 - **Songs silently disappearing from the Home listing during background polling.** (Fix by [@musaibbhat120605](https://github.com/musaibbhat120605))
 
@@ -369,7 +369,7 @@
   has already legitimately loaded into view.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/ui/home/HomeViewModel.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/home/HomeViewModel.kt`
 
 - **Duplicate/overlapping "now playing" notification on Android 10 (One UI 2.x).**
   `buildNotification()` used `Notification.DecoratedMediaCustomViewStyle`
@@ -392,25 +392,25 @@
   `MusicPlayer.resolveTrackAudioStream()` now checks the local Room database (`DownloadedTrackDao`) and verifies file presence on disk before attempting remote network resolution (Lossless / YouTube Music / InnerTube). When a track has already been downloaded, LastWave plays the local media file directly without making network calls, enabling seamless offline playback across Home, Search, Playlists, Album, and Artist screens and saving cellular data when online.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/playback/MusicPlayer.kt`
+  `app/src/main/java/com/aniket/melodify/app/playback/MusicPlayer.kt`
 
 - **Download state awareness and duplicate download prevention.**
   - Added `DownloadedTrackDao.findByTrackKey` and deduplication checks in `TrackDownloadManager.downloadTrack` to prevent duplicate download jobs, redundant network requests, and duplicate files (e.g. `(1).flac`) in MediaStore.
   - The 3-dot context menu sheet (`TrackContextMenuSheet`) now dynamically reflects the track's status (`Downloaded` with check icon, `Downloading…`, or `Download (Max Quality)`), giving instant visual feedback and preventing accidental re-downloads.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/data/local/db/DownloadedTrackDao.kt`
-  `app/src/main/java/com/lastwave/app/data/download/TrackDownloadManager.kt`
-  `app/src/main/java/com/lastwave/app/ui/common/TrackContextMenuSheet.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/local/db/DownloadedTrackDao.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/download/TrackDownloadManager.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/common/TrackContextMenuSheet.kt`
 
 - **Direct navigation from download notifications to the Downloads screen.**
   `TrackDownloadManager` now fires pending intents with `ACTION_VIEW_DOWNLOADS` targeting `DownloadsScreen` (`AppRoute.Downloads`). Integrated an `AppRouteNavigator` singleton and `AppRouteNavBridge` into `NavGraph` and `MainActivity` so tapping download notifications opens the Downloads screen directly instead of only bringing the app to the foreground.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/data/download/TrackDownloadManager.kt`
-  `app/src/main/java/com/lastwave/app/MainActivity.kt`
-  `app/src/main/java/com/lastwave/app/ui/navigation/AppRouteNavigator.kt`
-  `app/src/main/java/com/lastwave/app/ui/navigation/NavGraph.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/download/TrackDownloadManager.kt`
+  `app/src/main/java/com/aniket/melodify/app/MainActivity.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/navigation/AppRouteNavigator.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/navigation/NavGraph.kt`
 
 ## 2026-09-02 — musaibbhat120605
 
@@ -434,7 +434,7 @@
     for other muxed sources), the old end-of-file append is used instead,
     since rewriting `Cues` byte offsets safely is out of scope for this fix.
 
-  Files changed: `app/src/main/java/com/lastwave/app/data/download/AudioTagWriter.kt`
+  Files changed: `app/src/main/java/com/aniket/melodify/app/data/download/AudioTagWriter.kt`
 
 ### Fixed
 - **Home screen (Last.fm) lag / stutter.**
@@ -455,8 +455,8 @@
     500 entries instead of growing it indefinitely.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/ui/home/HomeViewModel.kt`,
-  `app/src/main/java/com/lastwave/app/ui/home/HomeScreen.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/home/HomeViewModel.kt`,
+  `app/src/main/java/com/aniket/melodify/app/ui/home/HomeScreen.kt`
 
 ### Fixed
 - **Downloaded tracks appearing twice in the Downloads list.**
@@ -484,9 +484,9 @@
     of duplicating it.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/data/local/db/DownloadedTrackEntity.kt`,
-  `app/src/main/java/com/lastwave/app/di/DatabaseModule.kt`,
-  `app/src/main/java/com/lastwave/app/data/download/TrackDownloadManager.kt`
+  `app/src/main/java/com/aniket/melodify/app/data/local/db/DownloadedTrackEntity.kt`,
+  `app/src/main/java/com/aniket/melodify/app/di/DatabaseModule.kt`,
+  `app/src/main/java/com/aniket/melodify/app/data/download/TrackDownloadManager.kt`
 
 ### Fixed
 - **Skipping to the next track did nothing when playing from Downloads.**
@@ -503,4 +503,4 @@
   Next/previous now move through the rest of your downloads normally.
 
   Files changed:
-  `app/src/main/java/com/lastwave/app/ui/settings/DownloadsViewModel.kt`
+  `app/src/main/java/com/aniket/melodify/app/ui/settings/DownloadsViewModel.kt`

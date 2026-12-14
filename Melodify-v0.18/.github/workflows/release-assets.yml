@@ -55,24 +55,24 @@ jobs:
       - name: Verify patch regressions
         run: >-
           ./gradlew :app:testDebugUnitTest
-          --tests 'com.lastwave.app.data.download.YouTubeDownloadResolverTest'
-          --tests 'com.lastwave.app.data.download.TrackDownloadTransferTest'
-          --tests 'com.lastwave.app.data.download.DownloadPayloadValidationTest'
-          --tests 'com.lastwave.app.data.music.AwaitSharedStreamTest'
-          --tests 'com.lastwave.app.data.download.ClearAllDownloadsTest'
-          --tests 'com.lastwave.app.data.download.AudioRestoreScanTest'
-          --tests 'com.lastwave.app.data.download.Mp4FlacRemuxerTest'
-          --tests 'com.lastwave.app.data.download.Fmp4IndexBuilderTest'
-          --tests 'com.lastwave.app.playback.ChunkedRangeDataSourceTest'
-          --tests 'com.lastwave.app.data.music.PlaybackCandidateRaceTest'
-          --tests 'com.lastwave.app.data.lyrics.LyricsSanitizerTest'
-          --tests 'com.lastwave.app.data.localmusic.LocalMusicLibraryScanTest'
-          --tests 'com.lastwave.app.data.playlist.LikedSongsManagerTest'
-          --tests 'com.lastwave.app.data.ytmusic.YtLikedSongsSyncTest'
-          --tests 'com.lastwave.app.playback.SwapAlignmentTest'
-          --tests 'com.lastwave.app.ui.player.ScrollCollapseTrackerTest'
-          --tests 'com.lastwave.app.ui.playlist.PlaylistTrackRowsTest'
-          --tests 'com.lastwave.app.data.music.YouTubeProbeSelectionTest'
+          --tests 'com.aniket.melodify.app.data.download.YouTubeDownloadResolverTest'
+          --tests 'com.aniket.melodify.app.data.download.TrackDownloadTransferTest'
+          --tests 'com.aniket.melodify.app.data.download.DownloadPayloadValidationTest'
+          --tests 'com.aniket.melodify.app.data.music.AwaitSharedStreamTest'
+          --tests 'com.aniket.melodify.app.data.download.ClearAllDownloadsTest'
+          --tests 'com.aniket.melodify.app.data.download.AudioRestoreScanTest'
+          --tests 'com.aniket.melodify.app.data.download.Mp4FlacRemuxerTest'
+          --tests 'com.aniket.melodify.app.data.download.Fmp4IndexBuilderTest'
+          --tests 'com.aniket.melodify.app.playback.ChunkedRangeDataSourceTest'
+          --tests 'com.aniket.melodify.app.data.music.PlaybackCandidateRaceTest'
+          --tests 'com.aniket.melodify.app.data.lyrics.LyricsSanitizerTest'
+          --tests 'com.aniket.melodify.app.data.localmusic.LocalMusicLibraryScanTest'
+          --tests 'com.aniket.melodify.app.data.playlist.LikedSongsManagerTest'
+          --tests 'com.aniket.melodify.app.data.ytmusic.YtLikedSongsSyncTest'
+          --tests 'com.aniket.melodify.app.playback.SwapAlignmentTest'
+          --tests 'com.aniket.melodify.app.ui.player.ScrollCollapseTrackerTest'
+          --tests 'com.aniket.melodify.app.ui.playlist.PlaylistTrackRowsTest'
+          --tests 'com.aniket.melodify.app.data.music.YouTubeProbeSelectionTest'
           -Dorg.gradle.jvmargs="${GRADLE_HEAP} -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g"
           -Dkotlin.daemon.jvmargs="${KOTLIN_HEAP} -XX:+UseParallelGC"
           --parallel --build-cache --max-workers="${GRADLE_MAX_WORKERS}" --profile --stacktrace
@@ -124,25 +124,25 @@ jobs:
             task: :app:assembleRelease
             arguments: ''
             output: app/build/outputs/apk/release/app-release.apk
-            package: com.lastwave.app
+            package: com.aniket.melodify.app
             min_sdk: '29'
           - variant: universal-uncompressed
             task: :app:assembleRawRelease
             arguments: ''
             output: app/build/outputs/apk/rawRelease/app-rawRelease.apk
-            package: com.lastwave.app
+            package: com.aniket.melodify.app
             min_sdk: '29'
           - variant: android7
             task: :app:assembleRelease
             arguments: '-PminSdk=24'
             output: app/build/outputs/apk/release/app-release.apk
-            package: com.lastwave.app
+            package: com.aniket.melodify.app
             min_sdk: '24'
           - variant: tv
             task: :app:assembleRelease
             arguments: '-PandroidTv=true'
             output: app/build/outputs/apk/release/app-release.apk
-            package: com.lastwave.app
+            package: com.aniket.melodify.app
             min_sdk: '29'
           - variant: vivo-origin
             task: :app:assembleRelease
@@ -154,7 +154,7 @@ jobs:
             task: :wear:assembleRelease
             arguments: ''
             output: wear/build/outputs/apk/release/wear-release.apk
-            package: com.lastwave.app
+            package: com.aniket.melodify.app
             min_sdk: '30'
           - variant: wear-vivo-origin
             task: :wear:assembleRelease

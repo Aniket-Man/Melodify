@@ -1,4 +1,4 @@
-package com.lastwave.app.ui.common
+package com.aniket.melodify.app.ui.common
 
 fun main() {
     val window = LogoBounds(0f, 0f, 1080f, 2400f)

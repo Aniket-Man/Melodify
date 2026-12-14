@@ -60,7 +60,7 @@
         android:required="false" />
 
     <application
-        android:name=".LastWaveApplication"
+        android:name=".MelodifyApplication"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -69,7 +69,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.LastWave.Splash"
+        android:theme="@style/Theme.Melodify.Splash"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:localeConfig="@xml/locales_config"
@@ -81,7 +81,7 @@
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
-            android:value="com.lastwave.app.playback.cast.LastWaveCastOptionsProvider" />
+            android:value="com.aniket.melodify.app.playback.cast.LastWaveCastOptionsProvider" />
         <meta-data
             android:name="com.google.android.gms.wearable.WEARABLE_CAPABILITY_RESOURCE"
             android:resource="@array/android_wear_capabilities" />
@@ -96,7 +96,7 @@
             android:name=".MainShellActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LastWave.Splash"
+            android:theme="@style/Theme.Melodify.Splash"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
 
@@ -188,7 +188,7 @@
             android:name=".MainShellActivityDesktop"
             android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LastWave.Splash.Desktop"
+            android:theme="@style/Theme.Melodify.Splash.Desktop"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
@@ -196,7 +196,7 @@
             android:name=".MainShellActivityWhite"
             android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LastWave.Splash.White"
+            android:theme="@style/Theme.Melodify.Splash.White"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
@@ -204,7 +204,7 @@
             android:name=".MainShellActivityBlack"
             android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.LastWave.Splash.Black"
+            android:theme="@style/Theme.Melodify.Splash.Black"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
@@ -312,7 +312,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
-                <data android:scheme="wear" android:host="*" android:pathPrefix="/lastwave" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/melodify" />
             </intent-filter>
         </service>
 
@@ -406,8 +406,8 @@
             android:name=".data.download.DownloadCancelReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.lastwave.app.ACTION_CANCEL_DOWNLOAD" />
-                <action android:name="com.lastwave.app.ACTION_RECONNECT_DOWNLOAD" />
+                <action android:name="com.aniket.melodify.app.ACTION_CANCEL_DOWNLOAD" />
+                <action android:name="com.aniket.melodify.app.ACTION_RECONNECT_DOWNLOAD" />
             </intent-filter>
         </receiver>
 

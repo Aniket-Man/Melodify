@@ -1,4 +1,4 @@
-package com.lastwave.app.playback
+package com.aniket.melodify.app.playback
 
 fun main(args: Array<String>) {
     check(observedAudioCodec("audio/flac", null) == ObservedAudioCodec.FLAC)

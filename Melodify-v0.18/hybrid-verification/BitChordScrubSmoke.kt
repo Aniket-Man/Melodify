@@ -1,4 +1,4 @@
-package com.lastwave.app.ui.player
+package com.aniket.melodify.app.ui.player
 
 fun main() {
     check(scrubFillFraction(-10, 1000) == 0f)

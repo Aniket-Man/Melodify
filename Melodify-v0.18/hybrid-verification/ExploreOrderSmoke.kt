@@ -1,4 +1,4 @@
-package com.lastwave.app.ui.moods
+package com.aniket.melodify.app.ui.moods
 
 fun main() {
     data class Group(val title: String, val items: List<String>)

@@ -25,16 +25,16 @@
         tools:replace="android:icon,android:roundIcon">
         <!-- Sentry starts from the Application so it can honour the Settings switch. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
-        <meta-data android:name="com.lastwave.app.TV_BUILD" android:value="true" />
+        <meta-data android:name="com.aniket.melodify.app.TV_BUILD" android:value="true" />
         <activity android:name=".MainShellActivity">
             <intent-filter tools:node="removeAll" />
         </activity>
         <activity
-            android:name="com.lastwave.app.tv.TvActivity"
+            android:name="com.aniket.melodify.app.tv.TvActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
-            android:theme="@style/Theme.LastWave.Tv"
+            android:theme="@style/Theme.Melodify.Tv"
             android:banner="@drawable/tv_banner"
             android:icon="@drawable/tv_launcher_icon"
             android:windowSoftInputMode="adjustResize">
@@ -120,23 +120,23 @@
         </activity>
         <activity-alias
             android:name=".MainActivity"
-            android:targetActivity="com.lastwave.app.tv.TvActivity"
+            android:targetActivity="com.aniket.melodify.app.tv.TvActivity"
             tools:replace="android:targetActivity" />
         <activity-alias
             android:name=".MainActivityDefault"
-            android:targetActivity="com.lastwave.app.tv.TvActivity"
+            android:targetActivity="com.aniket.melodify.app.tv.TvActivity"
             tools:replace="android:targetActivity" />
         <activity-alias
             android:name=".MainActivityDesktop"
-            android:targetActivity="com.lastwave.app.tv.TvActivity"
+            android:targetActivity="com.aniket.melodify.app.tv.TvActivity"
             tools:replace="android:targetActivity" />
         <activity-alias
             android:name=".MainActivityWhite"
-            android:targetActivity="com.lastwave.app.tv.TvActivity"
+            android:targetActivity="com.aniket.melodify.app.tv.TvActivity"
             tools:replace="android:targetActivity" />
         <activity-alias
             android:name=".MainActivityBlack"
-            android:targetActivity="com.lastwave.app.tv.TvActivity"
+            android:targetActivity="com.aniket.melodify.app.tv.TvActivity"
             tools:replace="android:targetActivity" />
     </application>
 </manifest>

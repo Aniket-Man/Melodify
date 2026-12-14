@@ -1,6 +1,6 @@
-package com.lastwave.app.data.hybrid
+package com.aniket.melodify.app.data.hybrid
 
-import com.lastwave.app.data.local.*
+import com.aniket.melodify.app.data.local.*
 
 fun main() {
     var checks = 0

@@ -6,10 +6,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'app/src/main/java/com/lastwave/app/playback/**'
+      - 'app/src/main/java/com/aniket/melodify/app/playback/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/src/main/res/xml/automotive_app_desc.xml'
-      - 'app/src/test/java/com/lastwave/app/playback/auto/**'
+      - 'app/src/test/java/com/aniket/melodify/app/playback/auto/**'
   workflow_dispatch:
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
       - name: Run only Android Auto unit tests
         run: >-
           ./gradlew :app:testDebugUnitTest
-          --tests 'com.lastwave.app.playback.auto.*'
+          --tests 'com.aniket.melodify.app.playback.auto.*'
           -PtargetAbis=x86_64
           -Dorg.gradle.jvmargs="${GRADLE_HEAP} -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g"
           -Dkotlin.daemon.jvmargs="${KOTLIN_HEAP} -XX:+UseParallelGC"

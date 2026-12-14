@@ -1,6 +1,6 @@
 # Melodify
 
-A private Android music player with music recommendations, artwork-led Explore and Library, and an album-art player with lyrics and queue views. Compatible preview builds retain the existing `com.lastwave.app` package, signing identity, and some internal LastWave identifiers so they can be installed over earlier previews without losing data.
+A private Android music player with music recommendations, artwork-led Explore and Library, and an album-art player with lyrics and queue views. Compatible preview builds retain the existing `com.aniket.melodify.app` package, signing identity, and some internal LastWave identifiers so they can be installed over earlier previews without losing data.
 
 - **Home:** a single recommendation poster above the existing song feed.
 - **Explore:** artwork-backed mood and genre tiles.
@@ -60,8 +60,7 @@ voice and follow behavior without changing global defaults.
 
 ### Public update channel (opt-in)
 
-Keep the source repository private. A stable build can read releases from a
-separate public repository by supplying `-PmelodifyUpdateRepo=OWNER/RELEASE-REPO`
+A stable build can read releases from a public repository by supplying `-PmelodifyUpdateRepo=OWNER/RELEASE-REPO`
 when building. Debug builds never subscribe. Don't put credentials in the app.
 The channel is inactive until a repository is explicitly configured and a
 compatible release is published.
@@ -74,3 +73,14 @@ must be kept, and the version code must increase each time. GitHub must provide
 SHA-256 digests for both assets. Open the app to check quietly, at most once
 per 15 minutes, or use Settings → About → Check for updates. The automatic
 check never downloads or installs anything on its own.
+
+### Branding and upgrade compatibility
+
+Melodify 5.4.16 introduces the Android app ID `com.aniket.melodify.player`.
+It installs alongside the previous app and does not overwrite its settings or
+private data. Keep the same app ID and release signing key for future in-place
+updates. The Wear companion must be installed from the matching app family.
+New downloads and exports go to Melodify folders; legacy public backups and
+downloads remain readable when Android grants access. The registered Last.fm callback stays compatible. Both sides of the
+new Wear companion use Melodify routing.
+Upstream LastWave attribution and license notices are unchanged.

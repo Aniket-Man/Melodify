@@ -74,7 +74,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a "-PmelodifyUpdateRepo=$GITHUB_REPOSITORY" --no-daemon --stacktrace
       - name: Verify signature and prepare artifact
         run: |
           set -euo pipefail
@@ -83,7 +83,10 @@ jobs:
           test "${#apks[@]}" -eq 1
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "${apks[0]}" 2>&1 | tee dist/signature.txt
           cp "${apks[0]}" dist/Melodify-release-arm64-v8a.apk
-          (cd dist && sha256sum Melodify-release-arm64-v8a.apk > SHA256SUMS.txt)
+          python3 release-tools/write-update-manifest.py \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2" \
+            --output dist/melodify-update.json dist/Melodify-release-arm64-v8a.apk
+          (cd dist && sha256sum Melodify-release-arm64-v8a.apk melodify-update.json > SHA256SUMS.txt)
       - name: Read APK metadata
         id: apk_meta
         run: |
@@ -106,9 +109,15 @@ jobs:
         run: rm -f app/build/signing/release.keystore
 
   publish:
-    # Manual runs only, and only when the operator chose to publish.
-    if: github.event_name == 'workflow_dispatch' && inputs.publish != 'none'
+    # Future versions remain manual. This exact stable edition is explicitly authorized.
     needs: signed-apk
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       github.event.repository.private == false &&
+       github.event.head_commit.message == 'Release Melodify 5.4.16 with Audiobooks and in-app updates' &&
+       needs.signed-apk.outputs.version_name == '5.4.16' &&
+       needs.signed-apk.outputs.version_code == '57')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -146,14 +155,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           TITLE: ${{ steps.release.outputs.title }}
-          MODE: ${{ inputs.publish }}
+          MODE: ${{ github.event_name == 'push' && 'release' || inputs.publish }}
         run: |
           set -euo pipefail
-          ASSETS=("dist"/*.apk "dist/SHA256SUMS.txt" "dist/signature.txt")
-          ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes)
-          if [ "$MODE" = "prerelease" ]; then
-            ARGS+=(--prerelease)
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 57 and .abi == "arm64-v8a")' dist/melodify-update.json
+          fi
+          ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
+          ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --draft)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            cat > /tmp/melodify-release-notes.md <<'NOTES'
+          ## What’s new
+          - Audiobooks: LibriVox and PDF narration, offline OCR, bilingual Read Along, and audiobook settings.
+          - GitHub update checks, with a Glass or Clear dialog and version info in Settings.
+          - Melodify app identity, themes, companion routing, and storage names. Legacy public downloads and backups are still readable when Android grants access.
+
+          **Install:** This version uses a new app ID (`com.aniket.melodify.player`) and installs alongside the old app. Export important playlists or backups before removing the old copy. Future releases can update this app in place.
+          NOTES
+            ARGS+=(--notes-file /tmp/melodify-release-notes.md)
           else
-            ARGS+=(--latest)
+            ARGS+=(--generate-notes)
+          fi
+          FINAL=(--repo "$GITHUB_REPOSITORY" --draft=false)
+          if [ "$MODE" = "prerelease" ]; then
+            FINAL+=(--prerelease)
+          else
+            FINAL+=(--prerelease=false --latest)
           fi
           gh release create "$TAG" "${ASSETS[@]}" "${ARGS[@]}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            | jq -e '([.assets[].name] | index("Melodify-release-arm64-v8a.apk") != null and index("melodify-update.json") != null)'
+          gh release edit "$TAG" "${FINAL[@]}"

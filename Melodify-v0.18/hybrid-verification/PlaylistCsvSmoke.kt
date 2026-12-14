@@ -1,4 +1,4 @@
-package com.lastwave.app.data.hybrid
+package com.aniket.melodify.app.data.hybrid
 
 fun main() {
     fun parse(s: String) = PlaylistCsv.read(s.reader())

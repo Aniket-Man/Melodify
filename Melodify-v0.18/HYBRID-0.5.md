@@ -17,6 +17,6 @@ Install the Android SDK platform 37, Build Tools 36, NDK 28.2.13676358, and CMak
 ./gradlew :app:assembleDebug -PtargetAbis=arm64-v8a -PhybridSideBySide=true
 ```
 
-With that option the test build uses `com.lastwave.app.hybridpreview` and starts with a separate library. Normal builds preserve the existing application ID. Hybrid delivery version is 0.5; Android version name/code are 5.4.1/42.
+With that option the test build uses `com.aniket.melodify.app.hybridpreview` and starts with a separate library. Normal builds preserve the existing application ID. Hybrid delivery version is 0.5; Android version name/code are 5.4.1/42.
 
 The verification notes distinguish source/standalone checks, APK build status, and device playback. Catalog availability and streaming permissions remain provider-dependent.

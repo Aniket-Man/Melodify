@@ -533,7 +533,7 @@ void releaseNativeTrack(const PrivateApi &api, void *track) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeOpen(
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeOpen(
     JNIEnv *env, jclass, jint sampleRate, jint channels, jstring jPackage) {
     const PrivateApi &api = getApi();
     if (!api.ready) return -1;
@@ -654,7 +654,7 @@ JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nati
     return reinterpret_cast<jlong>(qd);
 }
 
-JNIEXPORT jintArray JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeInfo(
+JNIEXPORT jintArray JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeInfo(
     JNIEnv *env, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     const jint values[] = {
@@ -667,7 +667,7 @@ JNIEXPORT jintArray JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_
     return out;
 }
 
-JNIEXPORT jint JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeWrite(
+JNIEXPORT jint JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeWrite(
     JNIEnv *env, jclass, jlong h, jobject buffer, jint offset, jint size, jint srcEnc, jint srcChannels) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     const PrivateApi &api = getApi();
@@ -715,19 +715,19 @@ JNIEXPORT jint JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativ
     return static_cast<jint>(fullFrames * inFrameBytes);
 }
 
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeStart(JNIEnv *, jclass, jlong h) {
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeStart(JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     qd->playing = true;
     getApi().start(qd->track);
 }
 
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativePause(JNIEnv *, jclass, jlong h) {
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativePause(JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     qd->playing = false;
     getApi().pause(qd->track);
 }
 
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeFlush(JNIEnv *, jclass, jlong h) {
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeFlush(JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     const PrivateApi &api = getApi();
     const bool wasPlaying = qd->playing;
@@ -741,7 +741,7 @@ JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativ
     if (wasPlaying) api.start(qd->track);
 }
 
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativePlayed(JNIEnv *, jclass, jlong h) {
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativePlayed(JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     uint32_t pos32 = 0;
     if (getApi().getPosition(qd->track, &pos32) != 0) {
@@ -754,7 +754,7 @@ JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nati
     return static_cast<jlong>(qd->posHigh + pos32);
 }
 
-JNIEXPORT jboolean JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeHasPending(
+JNIEXPORT jboolean JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeHasPending(
     JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     if (qd->pendingOffset < qd->pending.size()) return JNI_TRUE;
@@ -769,14 +769,14 @@ JNIEXPORT jboolean JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_n
     return (qd->writtenFrames > played) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeUnderruns(
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeUnderruns(
     JNIEnv *, jclass, jlong h) {
     const PrivateApi &api = getApi();
     if (!api.getUnderrunCount) return 0;
     return static_cast<jlong>(api.getUnderrunCount(reinterpret_cast<QualcommDirect *>(h)->track));
 }
 
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeRelease(JNIEnv *, jclass, jlong h) {
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeRelease(JNIEnv *, jclass, jlong h) {
     auto *qd = reinterpret_cast<QualcommDirect *>(h);
     const PrivateApi &api = getApi();
     api.stop(qd->track);
@@ -791,28 +791,28 @@ JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativ
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeOpen(
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeOpen(
     JNIEnv *, jclass, jint, jint, jstring) {
     return -1;
 }
 
-JNIEXPORT jintArray JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeInfo(
+JNIEXPORT jintArray JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeInfo(
     JNIEnv *env, jclass, jlong) {
     return env->NewIntArray(3);
 }
 
-JNIEXPORT jint JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeWrite(
+JNIEXPORT jint JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeWrite(
     JNIEnv *, jclass, jlong, jobject, jint, jint, jint, jint) {
     return -1;
 }
 
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeStart(JNIEnv *, jclass, jlong) {}
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativePause(JNIEnv *, jclass, jlong) {}
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeFlush(JNIEnv *, jclass, jlong) {}
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativePlayed(JNIEnv *, jclass, jlong) { return 0; }
-JNIEXPORT jboolean JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeHasPending(JNIEnv *, jclass, jlong) { return JNI_FALSE; }
-JNIEXPORT jlong JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeUnderruns(JNIEnv *, jclass, jlong) { return 0; }
-JNIEXPORT void JNICALL Java_com_lastwave_app_playback_QualcommDirectStream_nativeRelease(JNIEnv *, jclass, jlong) {}
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeStart(JNIEnv *, jclass, jlong) {}
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativePause(JNIEnv *, jclass, jlong) {}
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeFlush(JNIEnv *, jclass, jlong) {}
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativePlayed(JNIEnv *, jclass, jlong) { return 0; }
+JNIEXPORT jboolean JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeHasPending(JNIEnv *, jclass, jlong) { return JNI_FALSE; }
+JNIEXPORT jlong JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeUnderruns(JNIEnv *, jclass, jlong) { return 0; }
+JNIEXPORT void JNICALL Java_com_aniket_melodify_app_playback_QualcommDirectStream_nativeRelease(JNIEnv *, jclass, jlong) {}
 
 }  // extern "C"
 
