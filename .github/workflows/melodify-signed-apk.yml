@@ -2,6 +2,23 @@ name: Melodify signed APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Run only, or publish this build?'
+        type: choice
+        options:
+          - none
+          - prerelease
+          - release
+        default: none
+      tag:
+        description: 'Release tag (blank = v<versionName>)'
+        required: false
+        default: ''
+      release_title:
+        description: 'Release title (blank = Melodify <versionName>)'
+        required: false
+        default: ''
   push:
     branches: [main]
     paths:
@@ -19,6 +36,9 @@ jobs:
   signed-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version_name: ${{ steps.apk_meta.outputs.version_name }}
+      version_code: ${{ steps.apk_meta.outputs.version_code }}
     defaults:
       run:
         working-directory: Melodify-v0.18
@@ -61,9 +81,20 @@ jobs:
           mkdir -p dist
           mapfile -t apks < <(find app/build/outputs/apk/release -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "${apks[0]}"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "${apks[0]}" 2>&1 | tee dist/signature.txt
           cp "${apks[0]}" dist/Melodify-release-arm64-v8a.apk
           (cd dist && sha256sum Melodify-release-arm64-v8a.apk > SHA256SUMS.txt)
+      - name: Read APK metadata
+        id: apk_meta
+        run: |
+          set -euo pipefail
+          BADGING=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/Melodify-release-arm64-v8a.apk)
+          VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")
+          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")
+          test -n "$VERSION_NAME"
+          test -n "$VERSION_CODE"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: Melodify-signed-release-arm64-v8a
@@ -73,3 +104,56 @@ jobs:
       - name: Remove temporary signing file
         if: always()
         run: rm -f app/build/signing/release.keystore
+
+  publish:
+    # Manual runs only, and only when the operator chose to publish.
+    if: github.event_name == 'workflow_dispatch' && inputs.publish != 'none'
+    needs: signed-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Melodify-signed-release-arm64-v8a
+          path: dist
+
+      - name: Resolve release tag and title
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TITLE: ${{ inputs.release_title }}
+          VERSION_NAME: ${{ needs.signed-apk.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-v${VERSION_NAME}}"
+          TITLE="${INPUT_TITLE:-Melodify ${VERSION_NAME}}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release '$TAG' already exists. Pass a different tag."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Git tag '$TAG' already exists. Pass a different tag."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          TITLE: ${{ steps.release.outputs.title }}
+          MODE: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          ASSETS=("dist"/*.apk "dist/SHA256SUMS.txt" "dist/signature.txt")
+          ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes)
+          if [ "$MODE" = "prerelease" ]; then
+            ARGS+=(--prerelease)
+          else
+            ARGS+=(--latest)
+          fi
+          gh release create "$TAG" "${ASSETS[@]}" "${ARGS[@]}"
