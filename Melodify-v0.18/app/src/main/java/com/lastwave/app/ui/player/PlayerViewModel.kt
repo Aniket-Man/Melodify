@@ -524,7 +524,7 @@ class PlayerViewModel @Inject constructor(
                 if (key != currentCanvasTrackKey) {
                     currentCanvasTrackKey = key
                     canvasJob?.cancel()
-                    if (track != null && enabled && track.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE) {
+                    if (track != null && enabled && track.mediaType == com.lastwave.app.playback.MediaType.SONG) {
                         _canvasState.value = canvasRepository.cached(track)
                         canvasJob = viewModelScope.launch {
                             waitUntilAudible(track)
@@ -664,7 +664,7 @@ class PlayerViewModel @Inject constructor(
         if (knownStatuses.isNotEmpty()) {
             _lyricsProviderStatuses.update { current -> current + knownStatuses }
         }
-        if (track.mediaType == com.lastwave.app.playback.MediaType.PODCAST_EPISODE) {
+        if (track.mediaType != com.lastwave.app.playback.MediaType.SONG) {
             // Podcast episodes have no lyrics: skip every provider instead of
             // burning a lookup on a title that can never match.
             lyricsJob?.cancel()
@@ -741,7 +741,7 @@ class PlayerViewModel @Inject constructor(
             val upcoming = state.queue
                 .drop(state.currentIndex + 1)
                 .take(LYRICS_PREFETCH_COUNT)
-                .filter { it.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE && !it.isLocalTrack() }
+                .filter { it.mediaType == com.lastwave.app.playback.MediaType.SONG && !it.isLocalTrack() }
             for (next in upcoming) {
                 try {
                     lyricsRepository.getLyrics(

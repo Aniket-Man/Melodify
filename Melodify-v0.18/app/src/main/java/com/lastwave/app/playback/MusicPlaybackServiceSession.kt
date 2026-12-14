@@ -351,7 +351,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         runCatching {
             sessionPlayer?.publish()
             val buttons = buildList {
-                if (track != null) {
+                if (track != null && track.mediaType != MediaType.AUDIOBOOK_SECTION) {
                     for (ca in NotificationRepeatAction.buildCustomLayout(isLiked, state.repeatMode)) {
                         add(
                             CommandButton.Builder(CommandButton.ICON_UNDEFINED)
@@ -362,7 +362,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         )
                     }
                 }
-                if (inCar) {
+                if (inCar && track?.mediaType != MediaType.AUDIOBOOK_SECTION) {
                     add(
                         CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                             .setSessionCommand(SessionCommand(ACTION_LYRICS, Bundle.EMPTY))

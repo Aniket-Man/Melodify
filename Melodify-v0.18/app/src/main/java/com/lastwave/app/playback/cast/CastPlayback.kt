@@ -73,6 +73,10 @@ internal class CastPlayback(
     }
 
     private fun attach(newSession: CastSession) {
+        if (owner.state.value.current?.mediaType == com.lastwave.app.playback.MediaType.AUDIOBOOK_SECTION) {
+            castContext.sessionManager.endCurrentSession(false)
+            return
+        }
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)
         session?.removeCastListener(castListener)

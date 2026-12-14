@@ -194,6 +194,7 @@ class MusicPlayer @Inject constructor(
     private val songPlayStatsRepository: dagger.Lazy<com.lastwave.app.data.repository.SongPlayStatsRepository>,
     internal val internalDirectOutput: InternalDirectOutput,
     private val podcastProgressStore: com.lastwave.app.data.podcast.PodcastProgressStore,
+    private val audiobookLibrary: dagger.Lazy<com.lastwave.app.data.audiobook.AudiobookLibrary>,
     /** AutoEQ: started with the player so the saved correction is published before playback. */
     private val autoEqController: com.lastwave.app.data.autoeq.AutoEqController,
     internal val lyricsRepository: dagger.Lazy<com.lastwave.app.data.lyrics.LyricsRepository>,
@@ -1117,6 +1118,7 @@ class MusicPlayer @Inject constructor(
         localListenPositionMs = 0L
         localListenTickMs = 0L
         val previousDurationMs = _state.value.durationMs
+        if (previousTrack.mediaType == MediaType.AUDIOBOOK_SECTION) return
         if (previousTrack.mediaType == MediaType.PODCAST_EPISODE ||
             !previousTrack.showId.isNullOrBlank() ||
             previousTrack.artist.equals("Podcast", ignoreCase = true)
@@ -1239,7 +1241,7 @@ class MusicPlayer @Inject constructor(
             if (playbackState == Player.STATE_READY) {
                 PlaybackStartupLog.prepareEnd()
                 PlaybackStartupLog.ready()
-                onMain { runStartupFollowUp() }
+                if (_state.value.current?.mediaType != MediaType.AUDIOBOOK_SECTION) onMain { runStartupFollowUp() }
                 // Started paused: nothing competes for bandwidth any more.
                 onMain { if (!player.playWhenReady) releaseDeferredPreload() }
             }
@@ -1250,7 +1252,7 @@ class MusicPlayer @Inject constructor(
             // Users saw "song is over, never skips to next". Force a
             // lossless-first advance; the call is debounced and a no-op
             // when ExoPlayer already moved on.
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_ENDED && _state.value.current?.mediaType != MediaType.AUDIOBOOK_SECTION) {
                 checkpointPodcastProgress(completed = true)
                 if (live.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
@@ -1308,6 +1310,9 @@ class MusicPlayer @Inject constructor(
             }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, playWhenReadyChangeReason: Int) {
+            if (playWhenReadyChangeReason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                _state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION
+            ) player.pauseAtEndOfMediaItems = false
             // Every pause / play path (button, notification, headset, focus
             // loss, a new song) lands here: an AutoMix blend must pause and
             // resume with the transport instead of finishing on its own.
@@ -1452,7 +1457,7 @@ class MusicPlayer @Inject constructor(
                     }
                     return
                 }
-                if (currentTrack.playbackUrl != null) {
+                if (currentTrack.mediaType != MediaType.AUDIOBOOK_SECTION && currentTrack.playbackUrl != null) {
                     applicationScope.launch(Dispatchers.IO) {
                         publishLocalTrackQuality(currentTrack)
                     }
@@ -1473,6 +1478,13 @@ class MusicPlayer @Inject constructor(
             resolutionRequests.clear()
             val currentTrack = _state.value.current
             val currentPos = player.currentPosition.coerceAtLeast(0)
+            if (currentTrack?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+                player.pause()
+                val message = error.causeChain().filterIsInstance<com.lastwave.app.data.audiobook.BookException>()
+                    .firstOrNull()?.message ?: "This section couldn’t play. Check your connection or retry."
+                _state.update { it.copy(error = message, isBuffering = false, isPlaying = false) }
+                return
+            }
             android.util.Log.e("MusicPlayer", "Playback ERROR on track '${currentTrack?.title}': code=${error.errorCodeName} (${error.errorCode}), msg=${error.message}, pos=${currentPos}ms", error)
             PlaybackDiagnostics.event("Player", "error '${currentTrack?.title?.take(48)}' at ${currentPos}ms: ${error.errorCodeName} ${error.cause?.javaClass?.simpleName.orEmpty()}")
             // A track that demonstrably played must never be auto-skipped as
@@ -1802,6 +1814,15 @@ class MusicPlayer @Inject constructor(
         handleAudioFocus: Boolean = true,
     ): ExoPlayer {
         playbackBandwidthSampling.value
+        val bookUpstream = OkHttpDataSource.Factory(
+            mediaHttpClient.newBuilder().followSslRedirects(false).addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps || !com.lastwave.app.data.audiobook.LibriVox.isArchiveHost(url.host)) {
+                    throw java.io.IOException("The audiobook redirected outside the approved audio source.")
+                }
+                chain.proceed(chain.request())
+            }.build(),
+        )
         val resolving = ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
             val placeholder = dataSpec.uri.takeIf { it.scheme == "lastwave" }
             val resolvedPlaceholder = placeholder?.let { uri ->
@@ -2064,7 +2085,15 @@ class MusicPlayer @Inject constructor(
         }
 
         return ExoPlayer.Builder(appContext, renderersFactory)
-            .setMediaSourceFactory(createAudioMediaSourceFactory(resolving))
+            .setMediaSourceFactory(createAudioMediaSourceFactory(
+                DataSource.Factory {
+                    AudiobookDataSource(
+                        resolving,
+                        androidx.media3.datasource.DefaultDataSource.Factory(appContext, bookUpstream),
+                        audiobookLibrary,
+                    )
+                },
+            ))
             .setLoadControl(baseLoadControl)
             // Decode from a sync point but discard audio before the requested time.
             // Addon DASH segments are 10 s, so CLOSEST_SYNC could land seconds early.
@@ -3084,6 +3113,51 @@ class MusicPlayer @Inject constructor(
         )
     }
 
+    private var suspendedMusic: MusicPlayerState? = null
+
+    internal fun playAudiobookQueue(tracks: List<PlayableTrack>, index: Int, position: Long, speed: Float, playWhenReady: Boolean = true) = onMain {
+        if (tracks.isEmpty() || isCasting || _state.value.isJamActive) return@onMain
+        val current = _state.value
+        if (current.current?.mediaType != MediaType.AUDIOBOOK_SECTION) {
+            suspendedMusic = current.takeIf { it.queue.isNotEmpty() }
+            persistPlaybackSession()
+        }
+        disableDiscoverQueue()
+        disableRadioQueue()
+        pendingRestoredSession = null
+        playHistory.clear()
+        unavailableMediaIds.clear()
+        unavailableAttemptCounts.clear()
+        startResolvedQueuePlayback(
+            tracks, index.coerceIn(tracks.indices), position, "Audiobooks",
+            endlessDiscover = false, playWhenReady = playWhenReady, audiobookSpeed = speed,
+        )
+    }
+
+    internal fun returnToPreviousMusic() = onMain {
+        if (_state.value.current?.mediaType != MediaType.AUDIOBOOK_SECTION) return@onMain
+        val previous = suspendedMusic
+        if (previous != null && previous.queue.isNotEmpty()) {
+            startResolvedQueuePlayback(
+                previous.queue, previous.currentIndex.coerceIn(previous.queue.indices),
+                previous.positionMs, previous.sourceLabel,
+                endlessDiscover = previous.isEndlessQueue,
+                startShuffled = previous.shuffleEnabled,
+                preserveExistingQueueOrder = true,
+            )
+        } else {
+            stopAndClear()
+            if (restorePlaybackSession()) resume()
+        }
+    }
+
+    internal fun setBookChapterSleep(enabled: Boolean) = onMain {
+        if (_state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+            player.pauseAtEndOfMediaItems = enabled
+            if (enabled) setSleepTimerMinutes(0)
+        }
+    }
+
     fun playDiscoverQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
         disableRadioQueue()
         playQueueInternal(tracks, startIndex, endlessDiscover = true, sourceLabel = "Discover", startShuffled = false)
@@ -3150,10 +3224,15 @@ class MusicPlayer @Inject constructor(
         startShuffled: Boolean = false,
         playWhenReady: Boolean = true,
         preserveExistingQueueOrder: Boolean = false,
+        audiobookSpeed: Float? = null,
     ) {
         val selectedTrack = tracks[selectedIndex].withYoutubeArtwork()
+        val isBook = selectedTrack.mediaType == MediaType.AUDIOBOOK_SECTION
+        val leavingBook = !isBook && _state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION
+        val oldMusic = suspendedMusic.takeIf { leavingBook }
         preloadBestPart(selectedTrack)
-        val initialShuffle = startShuffled || isShuffleActive()
+        val initialShuffle = !isBook && (startShuffled || oldMusic?.shuffleEnabled == true || isShuffleActive())
+        val bookRepeatOverride = if (isBook) Player.REPEAT_MODE_OFF else oldMusic?.repeatMode
         val oneTimePlan = if (!preserveExistingQueueOrder && !persistentShufflePref && initialShuffle) {
             ShuffleQueueLogic.enableOneTimeShuffle(tracks, selectedIndex, originalSnapshot = tracks)
         } else {
@@ -3218,7 +3297,16 @@ class MusicPlayer @Inject constructor(
             }
             logicalShuffleEnabled = isShuffle
             unshuffledQueueOrder = unshuffledKeysSnapshot
+            if (isBook) {
+                userPlaybackSpeed = audiobookSpeed ?: _state.value.speed
+                userPlaybackPitch = 1f
+            } else if (leavingBook) {
+                userPlaybackSpeed = oldMusic?.speed ?: 1f
+                userPlaybackPitch = oldMusic?.pitch ?: 1f
+                suspendedMusic = null
+            }
             if (playerDelegate.isInitialized()) {
+                if (leavingBook || isBook) player.pauseAtEndOfMediaItems = false
                 player.stop()
                 player.clearMediaItems()
                 player.shuffleModeEnabled = false
@@ -3241,8 +3329,13 @@ class MusicPlayer @Inject constructor(
                 // while the notification extrapolated via speed and looked fine.
                 durationMs = selectedTrack.durationMs ?: findKnownDuration(selectedTrack) ?: 0L,
                 shuffleEnabled = initialShuffle,
-                repeatMode = live.repeatMode,
-            ).withSubsystemStateFrom(live) }
+                repeatMode = bookRepeatOverride ?: live.repeatMode,
+            ).withSubsystemStateFrom(live).let {
+                if (isBook || leavingBook) it.copy(
+                    speed = userPlaybackSpeed, pitch = userPlaybackPitch,
+                    qualitySwitch = null, isQualityUpgradePending = false,
+                ) else it
+            } }
             durationOwnerMediaId = selectedTrack.mediaIdKey()
             persistPlaybackSession()
         }
@@ -3261,7 +3354,7 @@ class MusicPlayer @Inject constructor(
                 if (generation != playRequestGeneration.get()) return@launch
                 withContext(Dispatchers.Main.immediate) {
                     if (generation != playRequestGeneration.get()) return@withContext
-                    val isShuffle = initialShuffle || isShuffleActive()
+                    val isShuffle = !isBook && (initialShuffle || isShuffleActive())
                     resolved?.let {
                         registerPreparedStream(it)
                         stagePendingQuality(selectedTrack.mediaIdKey(), it)
@@ -3270,7 +3363,7 @@ class MusicPlayer @Inject constructor(
                         logStreamEvent("player-prepare", it, retry = 0)
                         cacheCurrentTrackStream(it)
                     }
-                    if (selectedTrack.playbackUrl != null) {
+                    if (!isBook && selectedTrack.playbackUrl != null) {
                         applicationScope.launch(Dispatchers.IO) { publishLocalTrackQuality(selectedTrack) }
                     }
                     val learnedVideoId = resolved?.youtubeCandidate?.videoId?.takeIf { it.isNotBlank() }
@@ -3289,7 +3382,7 @@ class MusicPlayer @Inject constructor(
                     player.setMediaItems(mediaItems, effectiveIndex, targetStartCue)
                     applyQueueShuffle(isShuffle, effectiveIndex, mediaItems.size)
                     player.repeatMode = _state.value.repeatMode
-                    if (!bitPerfectEnabled && (userPlaybackSpeed != 1f || userPlaybackPitch != 1f)) {
+                    if (!bitPerfectEnabled && (isBook || leavingBook || userPlaybackSpeed != 1f || userPlaybackPitch != 1f)) {
                         runCatching { player.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch) }
                     }
                     PlaybackStartupLog.prepareStart()
@@ -4082,6 +4175,11 @@ class MusicPlayer @Inject constructor(
         }
     }
     fun previous() = onMain {
+        val book = _state.value
+        if (book.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+            if (book.currentIndex > 0) seekToQueueItem(book.currentIndex - 1)
+            return@onMain
+        }
         if (isCasting) {
             if (_state.value.positionMs > 5_000) seekTo(0)
             else seekToQueueItem(previousQueueIndex(_state.value))
@@ -4164,6 +4262,11 @@ class MusicPlayer @Inject constructor(
             return@onMain
         }
         val pendingState = _state.value
+        if (pendingState.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+            val nextSection = pendingState.currentIndex + 1
+            if (nextSection in pendingState.queue.indices) seekToQueueItem(nextSection)
+            return@onMain
+        }
         recordHistory(pendingState.current?.mediaIdKey())
         val timeline = player.currentTimeline
         val fromIndex = if (pendingState.currentIndex in 0 until player.mediaItemCount) {
@@ -4556,8 +4659,17 @@ class MusicPlayer @Inject constructor(
         originalUnshuffledQueue = null
         preparedStreams.clear()
         if (clearSession) {
+            val wasBook = _state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION
             _state.update { live -> MusicPlayerState().withSubsystemStateFrom(live) }
-            clearPersistedPlaybackSession()
+            if (!wasBook) clearPersistedPlaybackSession()
+            else {
+                userPlaybackSpeed = suspendedMusic?.speed ?: 1f
+                userPlaybackPitch = suspendedMusic?.pitch ?: 1f
+                if (hasPlayer) {
+                    player.pauseAtEndOfMediaItems = false
+                    player.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch)
+                }
+            }
             applicationScope.launch(Dispatchers.IO) { WidgetUpdater.clear(appContext) }
         } else {
             // Keep the song where it stopped, for resume() and for the saved
@@ -4682,9 +4794,7 @@ class MusicPlayer @Inject constructor(
         if (currentIndex !in 0 until player.mediaItemCount) return
         // Podcast queues are finite lists of episodes: no artwork/related
         // enrichment from the music graph.
-        val currentIsEpisode = player.getMediaItemAt(currentIndex).toPlayableTrack().mediaType ==
-            MediaType.PODCAST_EPISODE
-        if (currentIsEpisode) return
+        if (player.getMediaItemAt(currentIndex).toPlayableTrack().mediaType != MediaType.SONG) return
         val nextIndex = nextQueueIndex(currentIndex)
         if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until player.mediaItemCount) return
         if (nextIndex == player.currentMediaItemIndex) return
@@ -4718,6 +4828,7 @@ class MusicPlayer @Inject constructor(
      * with the stream extract or the next-track prefetch.
      */
     internal fun scheduleDeferredRecommendations() {
+        if (_state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION) return
         val generation = playRequestGeneration.get()
         val videoId = _state.value.current?.videoId
         recommendationJob?.cancel()

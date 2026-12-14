@@ -21,6 +21,43 @@ No signing material or credentials are included. This is source for private test
 
 See [LICENSE](LICENSE) and [source attribution](third_party/HYBRID-SOURCES.md). Upstream open-source notices remain intact.
 
+## Audiobooks
+
+Open **Audiobooks** from the Home header. Choose a LibriVox recording or use
+**Add PDF** to import a PDF (up to 32 MiB and 1,500 pages). When a page
+does not have readable text, **Set up PDF scanning** installs the English,
+Hindi, or Bengali Tesseract pack for the book's original language. Scanning
+happens locally, one needed page at a time. Poor scans can still fail.
+**Find cover online** sends only the book title and author or ISBN to
+Open Library; the current cover stays until you choose a result. You can
+always choose a picture yourself. Melodify prepares narration on
+your device using installed Android voices. PDF translations use
+[Google Translate on-device models](https://developers.google.com/ml-kit/language/translation)
+after you choose a language and download any required packs. Translation is
+automatic and may contain errors.
+
+The LibriVox recordings are sourced from the official catalog. The initial
+editions are [Alice's Adventures in Wonderland](https://librivox.org/200) and
+[Pride and Prejudice (version 2)](https://librivox.org/254). Narrator credits
+appear alongside the published sections. The PDFBox-Android license and notice
+are included in `app/src/main/assets/licenses`.
+
+### Read Along and audiobook settings
+
+From the PDF player, open **Read Along**. **Text** follows the exact saved
+narration text (where available); **Original PDF** shows the same page without
+interrupting playback. Tap a highlighted or otherwise aligned paragraph to seek.
+Scroll or browse pages independently, then tap **Back to audio** to follow again.
+In translated text, **Show English** (or the book's original language) expands
+a paragraph without affecting playback. Older audio without the recorded
+translation text can still play and display original text, clearly labeled.
+Highlights are paragraph-level; uncertain PDF/OCR positions show a normal page
+with no guessed highlights. Halo lyrics style enables glow.
+
+Global audiobook defaults and offline pack setup are in **Settings → Audiobooks**.
+Player **Quick settings** changes speed, timer and (for PDFs) narration language,
+voice and follow behavior without changing global defaults.
+
 ### Public update channel (opt-in)
 
 Keep the source repository private. A stable build can read releases from a

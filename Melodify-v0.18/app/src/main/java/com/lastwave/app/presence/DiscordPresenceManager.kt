@@ -181,6 +181,7 @@ class DiscordPresenceManager @Inject constructor(
             // dies, and OEMs kill or freeze a paused app within minutes, so an
             // unbounded paused card stayed on profiles for hours.
             if (!enabled || !DiscordPresence.isConfigured() || track == null || track.title.isBlank() ||
+                track.mediaType == com.lastwave.app.playback.MediaType.AUDIOBOOK_SECTION ||
                 !DiscordPresence.shouldShow(state, showWhenPaused, pausedAtMs?.let { now - it })
             ) {
                 deferredArtwork.cancel()

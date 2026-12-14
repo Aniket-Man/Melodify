@@ -42,6 +42,8 @@ sealed class Screen(val route: String) {
     }
     data object ExternalPlaylistImport : Screen("external_playlist_import")
     data object NewReleases : Screen("new_releases")
+    data object Audiobooks : Screen("audiobooks")
+    data object AudiobookSettings : Screen("audiobook-settings")
     data object Podcasts : Screen("podcasts")
     data object PodcastShow : Screen("podcast_show/{showId}") {
         fun createRoute(showId: String) = "podcast_show/${encodeArg(showId)}"

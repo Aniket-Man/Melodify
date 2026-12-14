@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -224,6 +225,7 @@ fun FeedScreen(
     onOpenGenerator: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenNewReleases: () -> Unit = {},
+    onOpenAudiobooks: () -> Unit = {},
     onOpenPodcasts: () -> Unit = {},
     onOpenPodcastShow: (String) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
@@ -1734,6 +1736,7 @@ fun FeedScreen(
                 containerColor = if (isPodcastsActive) Color.Transparent else Color.Unspecified,
                 backdrop = if (captureFeedGlass) feedBackdrop else null,
                 actions = {
+                    HeaderActionIcon(Icons.AutoMirrored.Rounded.MenuBook, "Audiobooks", onOpenAudiobooks)
                     HeaderActionIcon(Icons.Rounded.Search, "Search", onOpenSearch)
                     IconButton(onClick = onOpenSettings) {
                         com.lastwave.app.ui.home.ProfileAvatar(avatarUrl = state.avatarUrl, modifier = Modifier.size(38.dp))

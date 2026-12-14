@@ -259,6 +259,9 @@ private fun KeptShell(
                 onOpenDownloads = {
                     navController.navigate(Screen.Downloads.route)
                 },
+                onOpenAudiobooks = {
+                    navController.navigate(Screen.Audiobooks.route) { launchSingleTop = true }
+                },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
                 },
@@ -441,6 +444,7 @@ private fun RootNavHost(navController: NavHostController) {
                         }
                     },
                     onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
+                    onOpenAudiobooks = { navController.navigate(Screen.AudiobookSettings.route) },
                     onOpenStorage = { navController.navigate(Screen.Storage.route) },
                     onOpenModules = { navController.navigate(Screen.ProviderModules.route) },
                     onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
@@ -640,6 +644,22 @@ private fun RootNavHost(navController: NavHostController) {
                     },
                 )
             }
+        }
+
+        composable(Screen.AudiobookSettings.route) { backStackEntry ->
+            com.lastwave.app.ui.audiobook.AudiobookSettingsScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
+                onManageBooks = { navController.navigate("audiobooks?pane=Downloads") },
+            )
+        }
+
+        composable("audiobooks?pane={pane}", arguments = listOf(
+            androidx.navigation.navArgument("pane") { defaultValue = "Library" },
+        )) { backStackEntry ->
+            com.lastwave.app.ui.audiobook.AudiobooksScreen(
+                initialPane = backStackEntry.arguments?.getString("pane") ?: "Library",
+                onBack = { navController.safePopBackStack(backStackEntry) },
+            )
         }
 
         composable(Screen.Podcasts.route) { backStackEntry ->

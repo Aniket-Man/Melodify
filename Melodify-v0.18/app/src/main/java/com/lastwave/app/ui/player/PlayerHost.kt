@@ -748,7 +748,9 @@ fun PlayerHost(
                             // The player's only back handler: leave Player Lyrics first, then close.
                             onBack = { if (playerLyrics) playerLyrics = false else expanded = false },
                         ) {
-                            ExpandedPlayer(
+                            if (state.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+                                com.lastwave.app.ui.audiobook.AudiobookPlayer(onCollapse = { expanded = false })
+                            } else ExpandedPlayer(
                                 viewModel = viewModel,
                                 currentTab = currentTab,
                                 onTabChange = { currentTab = it },

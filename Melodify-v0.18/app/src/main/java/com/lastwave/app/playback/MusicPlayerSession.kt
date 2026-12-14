@@ -241,6 +241,7 @@ internal fun PlayableTrack.persistable(): PlayableTrack {
 
 internal fun MusicPlayer.persistPlaybackSession() {
         val snapshot = _state.value
+        if (snapshot.current?.mediaType == MediaType.AUDIOBOOK_SECTION) return
         val sourceQueue = snapshot.queue.ifEmpty {
             snapshot.current?.let(::listOf).orEmpty()
         }

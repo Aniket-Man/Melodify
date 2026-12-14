@@ -105,14 +105,15 @@ internal class PlaybackSessionPlayer(
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
             Player.COMMAND_SEEK_BACK,
             Player.COMMAND_SEEK_FORWARD,
-            Player.COMMAND_SET_REPEAT_MODE,
-            Player.COMMAND_SET_SHUFFLE_MODE,
             Player.COMMAND_SET_SPEED_AND_PITCH,
             Player.COMMAND_GET_VOLUME,
             Player.COMMAND_SET_VOLUME,
             Player.COMMAND_GET_AUDIO_ATTRIBUTES,
             Player.COMMAND_GET_DEVICE_VOLUME,
         ).apply {
+            if (currentTrack?.mediaType != MediaType.AUDIOBOOK_SECTION) {
+                addAll(Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE)
+            }
             if (state.isCasting) {
                 addAll(
                     Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
@@ -156,7 +157,7 @@ internal class PlaybackSessionPlayer(
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setContentType(if (currentTrack?.mediaType == MediaType.AUDIOBOOK_SECTION) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
             )
             .setVolume(state.appVolume)
@@ -190,17 +191,20 @@ internal class PlaybackSessionPlayer(
         }
 
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setDisplayTitle(track.title)
-            .setSubtitle(timeline.carSubtitle.takeIf { isCurrent } ?: track.artist)
+            .setTitle(if (track.mediaType == MediaType.AUDIOBOOK_SECTION) track.album else track.title)
+            .setDisplayTitle(if (track.mediaType == MediaType.AUDIOBOOK_SECTION) track.album else track.title)
+            .setSubtitle(if (track.mediaType == MediaType.AUDIOBOOK_SECTION) track.title else timeline.carSubtitle.takeIf { isCurrent } ?: track.artist)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
             .setUserRating(HeartRating(liked))
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(
-                if (track.mediaType == MediaType.PODCAST_EPISODE) MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
-                else MediaMetadata.MEDIA_TYPE_MUSIC,
+                when (track.mediaType) {
+                    MediaType.AUDIOBOOK_SECTION -> MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER
+                    MediaType.PODCAST_EPISODE -> MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+                    MediaType.SONG -> MediaMetadata.MEDIA_TYPE_MUSIC
+                },
             )
             .setExtras(extras)
             .apply {

@@ -158,6 +158,7 @@ class JamPlaybackSync @Inject constructor(
                     }
 
                     val current = snapshot.current
+                    if (current?.mediaType == com.lastwave.app.playback.MediaType.AUDIOBOOK_SECTION) return@collect
                     val isPlaying = snapshot.isPlaying
                     val pos = musicPlayer.progressState.value.positionMs
 

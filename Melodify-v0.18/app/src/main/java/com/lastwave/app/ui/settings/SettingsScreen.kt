@@ -483,6 +483,7 @@ fun SettingsScreen(
     onBack: () -> Unit = {},
     onLoggedOut: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenAudiobooks: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
     onOpenModules: () -> Unit = {},
     onOpenHomeSections: () -> Unit = {},
@@ -878,7 +879,7 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(textContext.getString(R.string.set_playback_and_ui))
-                                SettingsGroup(rowCount = 4) { index, position ->
+                                SettingsGroup(rowCount = 5) { index, position ->
                                     when (index) {
                                         0 -> SettingsActionCard(
                                             icon = Icons.Rounded.Palette,
@@ -908,6 +909,15 @@ fun SettingsScreen(
                                                 if (count > 0) textContext.getString(R.string.set_library_sub, (count).toString()) else textContext.getString(R.string.set_cat_lib_sub)
                                             },
                                             onClick = { activeTab = SettingsTab.LIBRARY },
+                                            position = position,
+                                        )
+                                        3 -> SettingsActionCard(
+                                            icon = Icons.Rounded.Lyrics,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = "Audiobooks",
+                                            subtitle = "Narration, Read Along and offline packs",
+                                            onClick = onOpenAudiobooks,
                                             position = position,
                                         )
                                         else -> SettingsActionCard(

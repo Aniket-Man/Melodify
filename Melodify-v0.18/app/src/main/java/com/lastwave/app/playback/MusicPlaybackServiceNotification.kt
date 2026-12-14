@@ -217,6 +217,11 @@ internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
         artworkUrl = null
         artworkJob?.cancel()
 
+        if (track.mediaType == MediaType.AUDIOBOOK_SECTION) {
+            track.artworkUrl?.takeIf(String::isNotBlank)?.let(::fetchArtwork)
+            return
+        }
+
         val key = com.lastwave.app.data.artwork.ArtworkNormalizer.cacheKey(track.title, track.artist)
         val cached = artworkRepository.resolved.value[key]?.takeIf(String::isNotBlank)
         if (cached != null) {
@@ -326,6 +331,7 @@ internal fun MusicPlaybackService.openAppPendingIntent(): PendingIntent =
 
 internal fun MusicPlaybackService.toggleNotificationLike() {
     val track = musicPlayer.state.value.current ?: return
+    if (track.mediaType == MediaType.AUDIOBOOK_SECTION) return
     scope.launch {
         try {
             trackLikeController.toggle(track)
@@ -358,8 +364,8 @@ internal fun MusicPlaybackService.buildNotification(
 
     return builder
         .setSmallIcon(R.drawable.ic_melodify_notification)
-        .setContentTitle(track?.title ?: getString(R.string.app_name))
-        .setContentText(track?.artist ?: getString(R.string.melodify_playback_channel))
+        .setContentTitle(if (track?.mediaType == MediaType.AUDIOBOOK_SECTION) track.album else track?.title ?: getString(R.string.app_name))
+        .setContentText(if (track?.mediaType == MediaType.AUDIOBOOK_SECTION) track.title else track?.artist ?: getString(R.string.melodify_playback_channel))
         .setSubText(track?.album)
         .setContentIntent(openAppPendingIntent())
         .setLargeIcon(scaledBitmap(art, 384))
@@ -383,14 +389,16 @@ internal fun MusicPlaybackService.buildNotification(
             R.drawable.ic_widget_skip_next, getString(R.string.melodify_playback_next),
             serviceAction(ACTION_NEXT, 3),
         ).build())
-        .addAction(Notification.Action.Builder(
-            likeIcon, getString(if (isLiked) R.string.wave_widget_unlike else R.string.wave_widget_like),
-            serviceAction(ACTION_LIKE, 7),
-        ).build())
-        .addAction(Notification.Action.Builder(
-            repeat.iconRes, repeat.contentDescription, serviceAction(ACTION_TOGGLE_REPEAT, 6),
-        ).build())
         .apply {
+            if (track?.mediaType != MediaType.AUDIOBOOK_SECTION) {
+                addAction(Notification.Action.Builder(
+                    likeIcon, getString(if (isLiked) R.string.wave_widget_unlike else R.string.wave_widget_like),
+                    serviceAction(ACTION_LIKE, 7),
+                ).build())
+                addAction(Notification.Action.Builder(
+                    repeat.iconRes, repeat.contentDescription, serviceAction(ACTION_TOGGLE_REPEAT, 6),
+                ).build())
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setColorized(colorized)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

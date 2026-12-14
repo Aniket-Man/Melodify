@@ -152,6 +152,7 @@ import kotlin.random.Random
 enum class MediaType {
     SONG,
     PODCAST_EPISODE,
+    AUDIOBOOK_SECTION,
 }
 
 @Serializable
