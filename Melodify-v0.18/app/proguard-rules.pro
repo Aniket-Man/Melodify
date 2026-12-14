@@ -94,3 +94,7 @@
 # Keep Wear OS Data Layer listener and shared protocol models
 -keep class com.aniket.melodify.core.sync.** { *; }
 -keep class * extends com.google.android.gms.wearable.WearableListenerService { <init>(...); }
+
+# PDFBox checks for the optional JP2Android decoder and throws a handled
+# MissingImageReaderException if absent. Melodify does not bundle JP2Android.
+-dontwarn com.gemalto.jp2.JP2Decoder
