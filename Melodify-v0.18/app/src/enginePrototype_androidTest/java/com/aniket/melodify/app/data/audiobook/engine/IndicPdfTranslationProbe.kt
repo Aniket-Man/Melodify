@@ -6,8 +6,6 @@ import android.media.MediaFormat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aniket.melodify.app.data.audiobook.PdfBooks
-import com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller
-import com.aniket.melodify.app.data.audiobook.preparePdfSentenceAudio
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -45,26 +43,16 @@ class IndicPdfTranslationProbe {
                 val book = pdf.inspect(Uri.fromFile(fixture), displayName = "Translation sample").first
                 val extracted = pdf.extractPage(book, 0).text.joinToString(" ").trim()
                 assertEquals(sample, extracted)
-                val pack = checkNotNull(PdfNativeModelInstaller(context).ready(PdfNativeModelInstaller.Pack.TRANSLATION)) {
-                    "Install the full translation pack through the app before switching to airplane mode"
-                }.toPath()
-                val translations = IndicTrans2TextEngine(pack, IndicPdfTextFrontend(), 2).use { engine ->
-                    val bengali = engine.translateEnglishSentence(extracted, "bn")
-                    assertTrue(bengali, bengali.contains("পরিবর্তন") && bengali.contains("পার্থক্য"))
-                    val hindi = engine.translateEnglishSentence(extracted, "hi")
-                    assertTrue(hindi, hindi.any { it in '\u0900'..'\u097f' && it.isLetter() })
-                    listOf("bn" to bengali, "hi" to hindi)
-                }
-                val voicePack = checkNotNull(PdfNativeModelInstaller(context).ready(PdfNativeModelInstaller.Pack.VOICE))
-                    .toPath().resolve("onnx")
-                val assets = context.filesDir.toPath().resolve("native-probe")
-                MithiPdfNarrationProbe(voicePack, assets).use { narrator ->
-                    for ((language, text) in translations) {
-                        val wav = File.createTempFile("melodify-narration-$language-", ".wav", context.cacheDir)
-                        try {
-                            val timing = preparePdfSentenceAudio(listOf(text), listOf(listOf(text.indices)), wav) { sentence, segment ->
-                                narrator.render(sentence, language, segment.toPath())
-                            }
+                val backend = NativePdfNarrationBackend(context, context.filesDir.toPath().resolve("native-probe"))
+                val bengali = backend.translate(listOf(extracted), "en", "bn").single()
+                assertTrue(bengali, bengali.contains("পরিবর্তন") && bengali.contains("পার্থক্য"))
+                val hindi = backend.translate(listOf(extracted), "en", "hi").single()
+                assertTrue(hindi, hindi.any { it in '\u0900'..'\u097f' && it.isLetter() })
+                for ((language, text) in listOf("bn" to bengali, "hi" to hindi)) {
+                    val wav = File.createTempFile("melodify-narration-$language-", ".wav", context.cacheDir)
+                    try {
+                        val timing = backend.synthesize(listOf(text), listOf(listOf(text.indices)), language,
+                            if (language == "bn") "charvi" else "anirban", wav)
                             val cue = timing.cues.single()
                             assertEquals(0, cue.start)
                             assertEquals(text.length, cue.end)
@@ -77,8 +65,7 @@ class IndicPdfTranslationProbe {
                                 assertEquals(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                                 assertTrue(format.getLong(MediaFormat.KEY_DURATION) >= 400_000)
                             } finally { decoder.release() }
-                        } finally { wav.delete() }
-                    }
+                    } finally { wav.delete() }
                 }
             } finally {
                 fixture.delete()
