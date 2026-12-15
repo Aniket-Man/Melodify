@@ -142,3 +142,5 @@ jobs:
           echo "Model fixtures transferred; airplane mode enabled"
           timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
           grep -Eq 'OK \(3 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
+          timeout 180 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.IndicPdfTranslationProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-pdf-translation.log"
+          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/melodify-pdf-translation.log"
