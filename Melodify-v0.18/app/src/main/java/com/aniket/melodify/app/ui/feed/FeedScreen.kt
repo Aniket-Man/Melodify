@@ -554,6 +554,7 @@ fun FeedScreen(
                     ),
             ) {
                 if (!hasFeedContent && audiobookPicks.books.isNotEmpty()) {
+                    val skeletonItems = if (state.isLoading) feedLoadingSkeletonItems() else null
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().safeHorizontalContentPadding(),
@@ -564,12 +565,17 @@ fun FeedScreen(
                                 onActionClick = openAudiobookTab,
                                 onLongClick = { sectionMenuTarget = "audiobook_shelf" to audiobookTitle })
                         }
-                        item(key = "music_feed_unavailable") {
-                            if (state.isLoading) FeedLoadingSkeleton()
-                            else FeedEmptyState(
-                                message = "Music recommendations are unavailable right now.",
-                                onRetry = viewModel::loadFeed, onOpenSearch = onOpenSearch,
-                            )
+                        if (skeletonItems != null) {
+                            skeletonItems()
+                        } else {
+                            item(key = "music_feed_unavailable") {
+                                FeedEmptyState(
+                                    message = "Music recommendations are unavailable right now.",
+                                    onRetry = viewModel::loadFeed,
+                                    onOpenSearch = onOpenSearch,
+                                    embeddedInFeed = true,
+                                )
+                            }
                         }
                     }
                 } else if (state.isLoading && !state.isChipActive) {
