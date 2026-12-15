@@ -32,24 +32,18 @@ class PdfNativeModelTransportProbe {
 
     @Test fun downloadsInstallsAndReopensFullMithiPack() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = File(context.cacheDir, "native-model-full-mithi-probe")
-        root.deleteRecursively()
-        try {
-            val pack = PdfNativeModelInstaller.Pack.VOICE
-            val installer = PdfNativeModelInstaller(context, root)
-            var last = 0L
-            val finished = installer.install(pack, { true }) { bytes, _ -> last = bytes }
-            assertEquals(pack.spec.assets.sumOf { it.bytes }, last)
-            assertEquals(finished, installer.ready(pack))
-            pack.spec.assets.forEach { asset ->
-                val file = File(finished, asset.path.removeSuffix(".gz"))
-                assertTrue(asset.path, file.isFile && file.length() > 0)
-            }
-            val reopened = PdfNativeModelInstaller(context, root)
-            assertEquals(finished, reopened.install(pack, { error("Installed model must not use the network") }) { _, _ -> })
-        } finally {
-            root.deleteRecursively()
+        val pack = PdfNativeModelInstaller.Pack.VOICE
+        val installer = PdfNativeModelInstaller(context)
+        var last = 0L
+        val finished = installer.install(pack, { true }) { done, _ -> last = done }
+        assertEquals(pack.spec.assets.sumOf { it.bytes }, last)
+        assertEquals(finished, installer.ready(pack))
+        pack.spec.assets.forEach { asset ->
+            val file = File(finished, asset.path.removeSuffix(".gz"))
+            assertTrue(asset.path, file.isFile && file.length() > 0)
         }
+        val reopened = PdfNativeModelInstaller(context)
+        assertEquals(finished, reopened.install(pack, { error("Installed model must not use the network") }) { _, _ -> })
         Unit
     }
 

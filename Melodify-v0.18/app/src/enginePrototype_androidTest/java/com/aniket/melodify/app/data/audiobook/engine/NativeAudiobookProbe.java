@@ -90,17 +90,24 @@ public final class NativeAudiobookProbe {
         }
     }
     @Test public void mithiNativeReaderWriterAndWaveform() throws Exception {
-        Path root=root(),pack=root.resolve("edge").resolve("onnx");
+        Path root=root(),pack=root.getParent().getParent().resolve("no_backup/pdf-models")
+            .resolve("mithi-edge-7daa03162a35644293950c8db367d9690e9552ee").resolve("onnx");
         assertTrue("Stage the verified and unpacked Mithi Edge probe pack",Files.isRegularFile(pack.resolve("reader.onnx")));
         JSONObject styles=new JSONObject(new String(Files.readAllBytes(pack.resolve("voices.json")),StandardCharsets.UTF_8));
-        try(var prosody=new MithiEdgeProsody(pack,2);var audio=new MithiEdgeAudioDecoder(pack.resolve("decoder.onnx"),2)){
+        try(var prosody=new MithiEdgeProsody(pack,2);var audio=new MithiEdgeAudioDecoder(pack.resolve("decoder.onnx"),2);
+            var words=new MithiEdgeWordInput(pack);var bert=new MithiEdgeWordContext(pack.resolve("bert.onnx"),2)){
             for(String row:Files.readAllLines(root.resolve("real-phones.tsv"))){
                 String[] c=row.split("\\t");
                 String voice=c[0].equals("bn")?"charvi":"anirban";
                 JSONArray values=styles.getJSONArray(voice);float[] style=new float[128];
                 for(int j=0;j<128;j++)style[j]=(float)values.getDouble(j);
                 long[] phones=Arrays.stream(c[3].split(",")).mapToLong(Long::parseLong).toArray();
-                var p=prosody.render(phones,null,null,c[0],voice,42,.7);
+                var spokenWords=java.util.List.of(c[1].strip().split("\\s+"));
+                var input=words.encode(spokenWords);
+                // The reference fixtures use the released Mithi vocabulary: 16 is space, 4 is period.
+                var ownership=MithiEdgePhoneGroups.owners(phones,16,java.util.Set.of(4),spokenWords.size());
+                var context=bert.align(input.ids(),input.owners(),ownership,spokenWords.size());
+                var p=prosody.render(phones,context.vectors(),context.present(),c[0],voice,42,.7);
                 assertEquals(p.ids().length,p.p5().length);
                 float[] samples=audio.decode(p.ids(),p.p5(),style);
                 assertTrue(samples.length>=12_000);
