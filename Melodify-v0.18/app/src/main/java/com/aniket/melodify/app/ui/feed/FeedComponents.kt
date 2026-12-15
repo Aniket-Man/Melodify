@@ -213,6 +213,21 @@ internal fun openPlaylistOrAlbum(
 
 @Composable
 internal fun FeedLoadingSkeleton() {
+    val skeletonItems = feedLoadingSkeletonItems()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            bottom = FloatingNavDefaults.contentBottomPadding(),
+            top = 12.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        content = skeletonItems,
+    )
+}
+
+// Reuse these rows inside the existing feed list, not a nested vertical scroller.
+@Composable
+internal fun feedLoadingSkeletonItems(): LazyListScope.() -> Unit {
     // State read inside drawBehind: repaints each frame without recomposing the skeleton items.
     val pulse = rememberAmbientFloat(
         initialValue = 0.45f,
@@ -222,15 +237,8 @@ internal fun FeedLoadingSkeleton() {
     )
     val skeletonHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val skeletonBase = MaterialTheme.colorScheme.surfaceContainer
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            bottom = FloatingNavDefaults.contentBottomPadding(),
-            top = 12.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
+    return {
+        item(key = "feed_skeleton_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -240,7 +248,7 @@ internal fun FeedLoadingSkeleton() {
                     .drawBehind { drawRect(skeletonHigh.copy(alpha = 0.7f * pulse.value + 0.3f)) },
             )
         }
-        item {
+        item(key = "feed_skeleton_tiles") {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -260,7 +268,7 @@ internal fun FeedLoadingSkeleton() {
                 }
             }
         }
-        items(3) { row ->
+        items(3, key = { "feed_skeleton_shelf_$it" }) { row ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     modifier = Modifier
@@ -332,14 +340,15 @@ internal fun FeedEmptyState(
     message: String,
     onRetry: () -> Unit,
     onOpenSearch: () -> Unit,
+    embeddedInFeed: Boolean = false,
 ) {
+    val layout = if (embeddedInFeed) Modifier.fillMaxWidth() else Modifier
+        .fillMaxSize()
+        .safeHorizontalContentPadding()
+        .verticalScroll(rememberScrollState())
+        .padding(bottom = FloatingNavDefaults.contentBottomPadding())
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeHorizontalContentPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = FloatingNavDefaults.contentBottomPadding())
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+        modifier = layout.padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
