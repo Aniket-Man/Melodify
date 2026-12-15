@@ -75,14 +75,39 @@ jobs:
           sdk="$ANDROID_HOME"
           adb="$sdk/platform-tools/adb"
           "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name melodify-native --package "system-images;android-35;google_apis;x86_64" <<< no
-          "$sdk/emulator/emulator" -avd melodify-native -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/melodify-emulator.log" 2>&1 &
-          trap '"$adb" emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 240 "$adb" wait-for-device
-          for ((i=0;i<60;i++)); do
-            if [[ $("$adb" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
-            sleep 4
+          emulator="$sdk/emulator/emulator"
+          "$emulator" -version
+          "$emulator" -accel-check
+          "$adb" start-server
+          log="$RUNNER_TEMP/melodify-emulator.log"
+          "$emulator" -avd melodify-native -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 4096 -partition-size 4096 -feature -Vulkan > "$log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            rc=$?
+            if ((rc != 0)); then
+              tail -n 150 "$log" || true
+              "$adb" devices -l || true
+              timeout 12 "$adb" logcat -d -t 500 > "$RUNNER_TEMP/melodify-logcat.log" 2>&1 || true
+              tail -n 100 "$RUNNER_TEMP/melodify-logcat.log" || true
+            fi
+            kill "$emulator_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          booted=false
+          for ((i=0;i<120;i++)); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "Emulator process exited before Android booted"
+              exit 1
+            fi
+            if [[ $(timeout 5 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
+              booted=true
+              break
+            fi
+            sleep 3
           done
-          [[ $("$adb" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
+          "$booted"
+          export ANDROID_SERIAL=emulator-5554
+          echo "Android booted; installing app and test APKs"
           apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
           testapk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
           test -n "$apk" && test -n "$testapk"
@@ -90,13 +115,14 @@ jobs:
           package=$("$aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
           testpackage=$("$aapt" dump badging "$testapk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
           test -n "$package" && test -n "$testpackage"
-          "$adb" install "$apk"
-          "$adb" install "$testapk"
+          timeout 120 "$adb" install "$apk"
+          timeout 120 "$adb" install "$testapk"
           "$adb" shell run-as "$package" mkdir -p files/native-probe
           tar -cf - -C "$RUNNER_TEMP/melodify-native-fixtures" . | "$adb" exec-in run-as "$package" tar -xf - -C files/native-probe
           "$adb" shell svc wifi disable
           "$adb" shell svc data disable
           "$adb" shell cmd connectivity airplane-mode enable
           [[ $("$adb" shell settings get global airplane_mode_on | tr -d '\r') == 1 ]]
-          timeout 240 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
+          echo "Model fixtures transferred; airplane mode enabled"
+          timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
           grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
