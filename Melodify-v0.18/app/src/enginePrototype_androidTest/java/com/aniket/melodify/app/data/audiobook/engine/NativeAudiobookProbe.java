@@ -71,6 +71,18 @@ public final class NativeAudiobookProbe {
                 hi.codePoints().anyMatch(c -> c>=0x0900 && c<=0x097f && Character.isLetter(c)));
         }
     }
+    @Test public void mithiBertConditioningAlignsWordsToPhoneTokens() throws Exception {
+        Path graph=root().resolve("edge/onnx/bert.onnx");
+        try(var bert=new MithiEdgeWordContext(graph,2)){
+            var result=bert.align(new long[]{2,10,11,12,3},
+                new int[]{-1,0,0,1,-1},new int[]{-1,0,0,-1,1,-1},2);
+            assertArrayEquals(new boolean[]{false,true,true,false,true,false},result.present());
+            assertArrayEquals(result.vectors()[1],result.vectors()[2],0f);
+            double energy=0;
+            for(float f:result.vectors()[4]){assertTrue(Float.isFinite(f));energy+=Math.abs(f);}
+            assertTrue("The meaning encoder must emit nonzero context",energy>0);
+        }
+    }
     @Test public void mithiNativeReaderWriterAndWaveform() throws Exception {
         Path root=root(),pack=root.resolve("edge").resolve("onnx");
         assertTrue("Stage the verified and unpacked Mithi Edge probe pack",Files.isRegularFile(pack.resolve("reader.onnx")));
