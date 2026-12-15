@@ -105,7 +105,7 @@ public final class NativeAudiobookProbe {
                 var spokenWords=java.util.List.of(c[1].strip().split("\\s+"));
                 var input=words.encode(spokenWords);
                 // The reference fixtures use the released Mithi vocabulary: 16 is space, 4 is period.
-                var ownership=MithiEdgePhoneGroups.owners(phones,16,java.util.Set.of(4),spokenWords.size());
+                var ownership=MithiEdgePhoneGroups.owners(phones,16L,java.util.Set.of(4L),spokenWords.size());
                 var context=bert.align(input.ids(),input.owners(),ownership,spokenWords.size());
                 var p=prosody.render(phones,context.vectors(),context.present(),c[0],voice,42,.7);
                 assertEquals(p.ids().length,p.p5().length);
