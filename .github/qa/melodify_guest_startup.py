@@ -4,7 +4,7 @@ from pathlib import Path
 pkg = "com.aniket.melodify.player"
 temp = Path(os.environ["RUNNER_TEMP"])
 def adb(*args, check=True, timeout=25):
-    p = subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=check, timeout=timeout)
+    p = subprocess.run([str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb"), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=check, timeout=timeout)
     return p.stdout.strip()
 def view():
     adb("shell", "uiautomator", "dump", "/sdcard/melodify-ui.xml", check=False, timeout=15)
@@ -46,6 +46,15 @@ def run_case(mode):
             continue
         guest = next((n for n in nodes if n.get("text","").strip().lower()=="continue as guest"),None)
         if guest is not None:
+            # Reproduce the reported closure before choosing any sign-in action.
+            for _ in range(5):
+                time.sleep(3)
+                if pkg in crash(): raise AssertionError("Crash before Guest was tapped:\n" + crash()[-12000:])
+                live = adb("shell","pidof",pkg,check=False)
+                assert live, "Process disappeared while waiting on the guest screen before tapping."
+            _, nodes = view()
+            guest = next((n for n in nodes if n.get("text","").strip().lower()=="continue as guest"), None)
+            assert guest is not None, "Guest sign-in screen disappeared before Guest was tapped."
             tap(guest)
             time.sleep(12)
             checkpoint(mode,"first-home")
