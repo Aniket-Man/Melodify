@@ -45,6 +45,24 @@ public final class NativeAudiobookProbe {
             assertTrue("Pinned Indic translation mismatches:\n"+differences,differences.length()==0);
         }
     }
+    @Test public void indicativeTextUsesTheRequestedWritingSystem() throws Exception {
+        // A limited fixture frontend, not the production PDF preprocessor.
+        Path pack=root().resolve("indic");
+        var frontend=new IndicTrans2TextEngine.Frontend() {
+            public String preprocessEnglish(String raw) { return raw.replaceAll("([.!?])$", " $1"); }
+            public String postprocess(String text,String language) throws java.io.IOException {
+                return IndicOutputScript.restore(text,language);
+            }
+        };
+        try (var engine=new IndicTrans2TextEngine(pack,frontend,2)) {
+            String bn=engine.translateEnglishSentence("Small changes can make a big difference.","bn");
+            assertTrue("Expected Bengali words for small change and big difference: "+bn,
+                bn.contains("ছোট") && bn.contains("পরিবর্তন") && bn.contains("বড়") && bn.contains("পার্থক্য"));
+            String hi=engine.translateEnglishSentence("Small changes can make a big difference.","hi");
+            assertTrue("Expected Hindi letters: "+hi,
+                hi.codePoints().anyMatch(c -> c>=0x0900 && c<=0x097f && Character.isLetter(c)));
+        }
+    }
     @Test public void mithiNativeReaderWriterAndWaveform() throws Exception {
         Path root=root(),pack=root.resolve("edge").resolve("onnx");
         assertTrue("Stage the verified and unpacked Mithi Edge probe pack",Files.isRegularFile(pack.resolve("reader.onnx")));

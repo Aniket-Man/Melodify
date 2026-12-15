@@ -139,4 +139,4 @@ jobs:
           [[ $("$adb" shell settings get global airplane_mode_on | tr -d '\r') == 1 ]]
           echo "Model fixtures transferred; airplane mode enabled"
           timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
-          grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
+          grep -Eq 'OK \(3 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
