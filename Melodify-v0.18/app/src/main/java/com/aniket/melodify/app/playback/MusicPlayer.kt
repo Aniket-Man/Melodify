@@ -1614,7 +1614,7 @@ class MusicPlayer @Inject constructor(
                                 allowLocalDownloads = false,
                                 videoId = videoId,
                                 allowLossless = failedMediaId !in losslessBypassMediaIds,
-                                excludedLosslessUrls = if (failedLosslessStream) {
+                                excludedLosslessUrls = if (failedLosslessStream || rejectedStream?.isYouTubeStandardFallback == true) {
                                     setOfNotNull(rejectedStream?.url)
                                 } else emptySet(),
                                 // A dead stream must be replaced now: the fast
@@ -6549,6 +6549,8 @@ class MusicPlayer @Inject constructor(
         val userAgent: String? = null,
         /** Provider that actually resolved the playable stream. */
         val sourceName: String? = null,
+        /** JioSaavn was selected only after YouTube could not resolve this song. */
+        val isYouTubeStandardFallback: Boolean = false,
     )
 
     private fun isNetworkException(error: Throwable): Boolean {
@@ -6950,6 +6952,7 @@ class MusicPlayer @Inject constructor(
             losslessBudget,
             claimPlayback,
             requestedQuality,
+            miscSnapshot.jioSaavnEnabled,
         )
         val now = SystemClock.elapsedRealtime()
         resolutionRequests.entries.removeIf { now - it.value.first > 60_000L }
@@ -7077,6 +7080,29 @@ class MusicPlayer @Inject constructor(
     ): ResolvedStream = coroutineScope {
         if (allowLocalDownloads) {
             resolveLocalDownloadedAudioStream(track, deepScan = false)?.let { return@coroutineScope it }
+        }
+        if (requestedQuality == LosslessMusicApi.QUALITY_YOUTUBE) {
+            val cached = findPreparedStreamFor(track, videoId, bypassLossless = true, requestedQuality)
+                ?.takeIf { it.youtubeCandidate != null && it.url !in excludedLosslessUrls }
+                ?.takeIf { vpnYoutubeLoginRequiredExceptionOrNull() == null }
+            return@coroutineScope resolveYouTubeThenFallback(
+                youtube = {
+                    cached ?: withTimeoutOrNull(STARTUP_FALLBACK_KEEPALIVE_MS) {
+                        resolveYoutubeTrackAudioStream(track, videoId, claimPlayback, requestedQuality)
+                    } ?: throw java.io.IOException("Timed out resolving YouTube audio")
+                },
+                fallback = {
+                    if (!allowLossless || !miscSnapshot.jioSaavnEnabled || track.mediaType != MediaType.SONG) null
+                    else withTimeoutOrNull(STARTUP_PROVIDER_RESOLVE_MS) {
+                        resolveNativeSaavn(
+                            track, miscSnapshot, excludedLosslessUrls,
+                            expectedDurationSeconds = null,
+                            effectiveQuality = LosslessMusicApi.QUALITY_MP3_320,
+                        )?.takeIf { isProviderReadyForStartup(it) }
+                            ?.copy(isYouTubeStandardFallback = true)
+                    }
+                },
+            )
         }
         val wantProvider = allowLossless && (miscSnapshot.preferLosslessStreaming || miscSnapshot.jioSaavnEnabled) &&
             requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE &&
@@ -7385,6 +7411,47 @@ class MusicPlayer @Inject constructor(
             atmosSupported = isSpatialAudioSupportedOnDevice(),
         )
 
+    private suspend fun resolveNativeSaavn(
+        track: PlayableTrack,
+        misc: MiscSettings,
+        excludedLosslessUrls: Set<String>,
+        expectedDurationSeconds: Int?,
+        effectiveQuality: Int,
+    ): ResolvedStream? {
+        if (!misc.jioSaavnEnabled || effectiveQuality == LosslessMusicApi.QUALITY_YOUTUBE) return null
+        val saavn = jioSaavnService.resolveStream(
+            title = track.title,
+            artist = track.artist,
+            expectedDurationSeconds = expectedDurationSeconds
+                ?: track.durationMs?.div(1_000L)?.toInt(),
+            expectedAlbum = track.album,
+            maxBitrateKbps = when (effectiveQuality) {
+                LosslessMusicApi.QUALITY_DATA_SAVER -> 96
+                LosslessMusicApi.QUALITY_MP3_320 -> 320
+                else -> null
+            },
+            excludedUrls = excludedLosslessUrls,
+        ) ?: return null
+        android.util.Log.i(
+            "MusicPlayer",
+            "[JIOSAAVN] matched '${track.title}' at ${saavn.bitrateKbps?.let { "$it kbps" } ?: "unknown bitrate"}",
+        )
+        return ResolvedStream(
+            url = saavn.url,
+            mimeType = saavn.mimeType,
+            bitrateKbps = saavn.bitrateKbps,
+            audioCodec = saavn.bitrateKbps?.let { "$it kbps" } ?: "JioSaavn",
+            cacheKey = "jiosaavn:${track.mediaIdKey()}:${saavn.songId}:${saavn.bitrateKbps ?: "unknown"}",
+            qualityTier = saavn.qualityTier,
+            requestHeaders = saavn.requestHeaders,
+            isLossless = false,
+            durationMs = saavn.durationSeconds?.takeIf { it > 0 }?.times(1_000L)
+                ?: track.durationMs
+                ?: findKnownDuration(track),
+            sourceName = "JioSaavn",
+        )
+    }
+
     private suspend fun resolveLosslessTrackAudioStream(
         track: PlayableTrack,
         misc: MiscSettings,
@@ -7394,41 +7461,6 @@ class MusicPlayer @Inject constructor(
     ): ResolvedStream? {
         val atmosSupported = isSpatialAudioSupportedOnDevice()
         val effectiveQuality = effectiveLosslessQuality(misc, requestedQuality)
-        suspend fun resolveNativeSaavn(): ResolvedStream? {
-            if (!misc.jioSaavnEnabled || effectiveQuality == LosslessMusicApi.QUALITY_YOUTUBE) return null
-            val saavn = jioSaavnService.resolveStream(
-                title = track.title,
-                artist = track.artist,
-                expectedDurationSeconds = expectedDurationSeconds
-                    ?: track.durationMs?.div(1_000L)?.toInt(),
-                expectedAlbum = track.album,
-                maxBitrateKbps = when (effectiveQuality) {
-                    LosslessMusicApi.QUALITY_DATA_SAVER -> 96
-                    LosslessMusicApi.QUALITY_MP3_320 -> 320
-                    else -> null
-                },
-                excludedUrls = excludedLosslessUrls,
-            ) ?: return null
-            android.util.Log.i(
-                "MusicPlayer",
-                "[JIOSAAVN] matched '${track.title}' at ${saavn.bitrateKbps?.let { "$it kbps" } ?: "unknown bitrate"}",
-            )
-            return ResolvedStream(
-                url = saavn.url,
-                mimeType = saavn.mimeType,
-                bitrateKbps = saavn.bitrateKbps,
-                audioCodec = saavn.bitrateKbps?.let { "$it kbps" } ?: "JioSaavn",
-                cacheKey = "jiosaavn:${track.mediaIdKey()}:${saavn.songId}:${saavn.bitrateKbps ?: "unknown"}",
-                qualityTier = saavn.qualityTier,
-                requestHeaders = saavn.requestHeaders,
-                isLossless = false,
-                durationMs = saavn.durationSeconds?.takeIf { it > 0 }?.times(1_000L)
-                    ?: track.durationMs
-                    ?: findKnownDuration(track),
-                sourceName = "JioSaavn",
-            )
-        }
-
         if (effectiveQuality == LosslessMusicApi.QUALITY_YOUTUBE) return null
         // Existing startup resolves YouTube independently. These two provider
         // lookups now run together, with a verified lossless match preferred.
@@ -7439,7 +7471,9 @@ class MusicPlayer @Inject constructor(
             preferred = {
                 allowed(resolveAddonTrackAudioStream(track, misc, excludedLosslessUrls, expectedDurationSeconds, requestedQuality))
             },
-            alternative = { allowed(resolveNativeSaavn()) },
+            alternative = {
+                allowed(resolveNativeSaavn(track, misc, excludedLosslessUrls, expectedDurationSeconds, effectiveQuality))
+            },
             preferredIsFinal = { it.isLossless || isSpatialAudioCodec(it.audioCodec) },
             alternativeIsBetter = { primary, fallback -> isWorthSwapping(primary, fallback) },
         )
@@ -8079,7 +8113,9 @@ class MusicPlayer @Inject constructor(
         stream: ResolvedStream,
         requestedQuality: Int,
         misc: MiscSettings,
-    ): Boolean = StreamingQualityPolicy.isAllowed(
+    ): Boolean = if (requestedQuality == LosslessMusicApi.QUALITY_YOUTUBE && stream.isYouTubeStandardFallback) {
+        misc.jioSaavnEnabled
+    } else StreamingQualityPolicy.isAllowed(
         stream = stream.qualityInfo(),
         requested = requestedQuality,
         effective = effectiveLosslessQuality(misc, requestedQuality),
@@ -9681,7 +9717,7 @@ class MusicPlayer @Inject constructor(
         val losslessPrefix = "lossless:${track.mediaIdKey()}:"
 
         // 1. Prefer prepared lossless stream if lossless is allowed
-        if (!bypassLossless) {
+        if (!bypassLossless && requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE) {
             val losslessHit = preparedStreams.values.firstOrNull { stream ->
                 !stream.isExpired() && stream.cacheKey.startsWith(losslessPrefix) &&
                     isStreamAllowedForQuality(stream, requestedQuality, latestPlaybackSettings)
