@@ -26,10 +26,12 @@ jobs:
       - name: Install Android build and emulator tools
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          "$sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          echo no | avdmanager create avd --force -n guest-startup -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          echo no | "$avdmanager" create avd --force -n guest-startup -k "system-images;android-35;google_apis;x86_64" --device pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd guest-startup -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim >"$RUNNER_TEMP/guest-emulator.log" 2>&1 </dev/null &
       - name: Build a minified x86_64 test APK with a disposable signing key
         run: |

@@ -34,7 +34,7 @@ def run_case(mode):
     if mode == "granted":
         for permission in ("POST_NOTIFICATIONS","RECORD_AUDIO"):
             adb("shell","pm","grant",pkg,"android.permission."+permission)
-    adb("shell","am","start","-W","-n",pkg+"/.MainActivity")
+    adb("shell","am","start","-W","-n",pkg+"/com.aniket.melodify.app.MainActivity")
     deadline = time.monotonic()+105
     while time.monotonic() < deadline:
         raw, nodes = view()
@@ -50,7 +50,7 @@ def run_case(mode):
             time.sleep(12)
             checkpoint(mode,"first-home")
             adb("shell","am","force-stop",pkg)
-            adb("shell","am","start","-W","-n",pkg+"/.MainActivity")
+            adb("shell","am","start","-W","-n",pkg+"/com.aniket.melodify.app.MainActivity")
             time.sleep(10)
             checkpoint(mode,"relaunch")
             print("PASS: guest login and relaunch",mode)
