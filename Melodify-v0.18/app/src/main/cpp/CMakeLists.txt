@@ -92,3 +92,29 @@ target_link_libraries(
     android
     log
 )
+
+# Development-only JNI tokenizer; normal app and all release builds keep
+# the current ML Kit / Android narration setup untouched.
+option(MELODIFY_SENTENCEPIECE_PROTOTYPE "Build offline narration tokenization probe" OFF)
+if(MELODIFY_SENTENCEPIECE_PROTOTYPE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(SPM_ENABLE_SHARED OFF CACHE BOOL "" FORCE)
+    set(SPM_ENABLE_TCMALLOC OFF CACHE BOOL "" FORCE)
+    set(SPM_BUILD_TEST OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        melodify_spm_source
+        URL https://codeload.github.com/google/sentencepiece/tar.gz/31646a467d2051eb904e0b45de3a73e91fe1c1e3
+        URL_HASH SHA256=b4eb17e6bea5c9380ddd79d04d01d6aa5e280be8f3e3cef1f745a80e6d9451ce
+    )
+    FetchContent_GetProperties(melodify_spm_source)
+    if(NOT melodify_spm_source_POPULATED)
+        FetchContent_Populate(melodify_spm_source)
+        add_subdirectory("${melodify_spm_source_SOURCE_DIR}" "${melodify_spm_source_BINARY_DIR}" EXCLUDE_FROM_ALL)
+    endif()
+    add_library(melodify_sentencepiece SHARED melodify_sentencepiece_jni.cpp)
+    target_compile_options(melodify_sentencepiece PRIVATE -fexceptions)
+    target_include_directories(melodify_sentencepiece PRIVATE "${melodify_spm_source_SOURCE_DIR}/src")
+    # Protobuf Lite needs Android logging in every consumer of its static archive.
+    target_link_libraries(sentencepiece-static INTERFACE log)
+    target_link_libraries(melodify_sentencepiece PRIVATE sentencepiece-static)
+endif()

@@ -1,0 +1,54 @@
+package com.aniket.melodify.app.data.audiobook.engine;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/** Debug-only explicit device test. Missing assets fail; it cannot pass by skipping. */
+@RunWith(AndroidJUnit4.class)
+public final class NativeAudiobookProbe {
+    private Path root() {
+        return InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir().toPath().resolve("native-probe");
+    }
+    private static int[] ids(String s){return Arrays.stream(s.split(",")).mapToInt(Integer::parseInt).toArray();}
+
+    @Test public void indicNativeSentencePieceAndOrt() throws Exception {
+        Path pack=root().resolve("indic");
+        assertTrue("Stage a verified IndicTrans2 probe pack",Files.isRegularFile(pack.resolve("encoder_model.onnx")));
+        try(var spm=new NativeSentencePiece(pack.resolve("model.SRC"));var ort=IndicTrans2Runtime.open(pack,2)){
+            assertTrue(spm.encode("Small changes matter.").size()>2);
+            for(String line:Files.readAllLines(root().resolve("golden.tsv"))){
+                String[] c=line.split("\\t");
+                org.junit.Assert.assertArrayEquals(c[0],ids(c[2]),ort.infer(ids(c[1]),100));
+            }
+        }
+    }
+    @Test public void mithiNativeReaderWriterAndWaveform() throws Exception {
+        Path root=root(),pack=root.resolve("edge").resolve("onnx");
+        assertTrue("Stage the verified and unpacked Mithi Edge probe pack",Files.isRegularFile(pack.resolve("reader.onnx")));
+        JSONObject styles=new JSONObject(new String(Files.readAllBytes(pack.resolve("voices.json")),StandardCharsets.UTF_8));
+        try(var prosody=new MithiEdgeProsody(pack,2);var audio=new MithiEdgeAudioDecoder(pack.resolve("decoder.onnx"),2)){
+            for(String row:Files.readAllLines(root.resolve("real-phones.tsv"))){
+                String[] c=row.split("\\t");
+                String voice=c[0].equals("bn")?"charvi":"anirban";
+                JSONArray values=styles.getJSONArray(voice);float[] style=new float[128];
+                for(int j=0;j<128;j++)style[j]=(float)values.getDouble(j);
+                long[] phones=Arrays.stream(c[3].split(",")).mapToLong(Long::parseLong).toArray();
+                var p=prosody.render(phones,null,null,c[0],voice,42,.7);
+                assertEquals(p.ids().length,p.p5().length);
+                float[] samples=audio.decode(p.ids(),p.p5(),style);
+                assertTrue(samples.length>=12_000);
+                MithiEdgeAudioDecoder.writeWav(root.resolve(c[0]+"-probe.wav"),samples);
+            }
+        }
+    }
+}
