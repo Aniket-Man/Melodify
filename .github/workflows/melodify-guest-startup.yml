@@ -31,8 +31,21 @@ jobs:
           "$sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          echo no | "$avdmanager" create avd --force -n guest-startup -k "system-images;android-35;google_apis;x86_64" --device pixel_6
-          nohup "$ANDROID_HOME/emulator/emulator" -avd guest-startup -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim >"$RUNNER_TEMP/guest-emulator.log" 2>&1 </dev/null &
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/melodify-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avdmanager" create avd --force -n guest-startup -p "$ANDROID_AVD_HOME/guest-startup.avd" -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          test -f "$ANDROID_AVD_HOME/guest-startup.ini"
+          emu="$ANDROID_HOME/emulator/emulator"
+          "$emu" -list-avds | grep -Fx guest-startup
+          nohup "$emu" -avd guest-startup -no-window -no-audio -gpu swiftshader -no-snapshot -no-boot-anim >"$RUNNER_TEMP/guest-emulator.log" 2>&1 </dev/null &
+          emulator_pid=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in $(seq 1 45); do
+            if [ "$(timeout 6 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then exit 0; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then cat "$RUNNER_TEMP/guest-emulator.log"; exit 1; fi
+            sleep 4
+          done
+          cat "$RUNNER_TEMP/guest-emulator.log"; "$adb" devices -l; exit 1
       - name: Build the x86_64 release variant with an ephemeral QA key
         env:
           RELEASE_STORE_PASSWORD: guest-qa-local
