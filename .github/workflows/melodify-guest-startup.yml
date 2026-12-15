@@ -1,0 +1,56 @@
+name: Melodify guest startup diagnostic
+on:
+  push:
+    branches: [qa-guest-startup-5417]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guest-startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Melodify-v0.18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Install Android build and emulator tools
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd --force -n guest-startup -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd guest-startup -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim >"$RUNNER_TEMP/guest-emulator.log" 2>&1 </dev/null &
+      - name: Build a minified x86_64 test APK with a disposable signing key
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          old = '        debug {\n'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, old + '            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n'))
+          PY
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug -PtargetAbis=x86_64 --no-daemon --stacktrace
+      - name: Exercise guest login and guest relaunch
+        run: python3 ../.github/qa/melodify_guest_startup.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guest-startup-diagnostics
+          path: |
+            ${{ runner.temp }}/guest-*.log
+            ${{ runner.temp }}/guest-*.xml
+          retention-days: 5
