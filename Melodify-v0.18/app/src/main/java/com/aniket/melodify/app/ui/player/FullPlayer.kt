@@ -536,7 +536,9 @@ internal fun FullPlayer(
             headerControlsVisible = false
         }
     }
-    val referenceControlsVisible = bitChordPortrait && !lyricsFullscreen
+    val referenceControlsVisible = bitChordPortrait && !lyricsFullscreen &&
+        (currentTab != FullPlayerTab.LYRICS || bookActions?.readerControlsVisible != false)
+    var bookMenuClosing by remember(track.videoId, track.title, currentTab, isOpen) { mutableStateOf(false) }
     var showTrackMenu by remember(track.videoId, track.title, currentTab, isOpen) { mutableStateOf(false) }
     var trackMenuAnchor by remember(currentTab, isLandscape) { mutableStateOf<Rect?>(null) }
     val trackMenuAnchorModifier = Modifier.onGloballyPositioned {
@@ -1255,8 +1257,9 @@ internal fun FullPlayer(
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
-                            resolvedUrl = resolvedAmbientUrl,
-                            bottomFade = 0.38f,
+                            resolvedUrl = resolvedAmbientUrl.takeIf { bookActions == null },
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            bottomFade = if (bookActions == null) 0.38f else 0f,
                             alpha = heroAlpha,
                             modifier = Modifier.fillMaxSize().then(lyricsArtBlurModifier),
                         )
@@ -1309,8 +1312,9 @@ internal fun FullPlayer(
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
-                            resolvedUrl = resolvedAmbientUrl,
-                            bottomFade = 0.38f,
+                            resolvedUrl = resolvedAmbientUrl.takeIf { bookActions == null },
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            bottomFade = if (bookActions == null) 0.38f else 0f,
                             alpha = heroAlpha * heroCover,
                             modifier = Modifier.fillMaxSize().then(lyricsArtBlurModifier),
                         )
@@ -1513,7 +1517,7 @@ internal fun FullPlayer(
                                 Text(
                                     when (currentTab) {
                                         FullPlayerTab.NOW_PLAYING -> if (referencePlayer) "Playing from" else textContext.getString(R.string.common_player_heading)
-                                        FullPlayerTab.LYRICS -> textContext.getString(R.string.player_lyrics)
+                                        FullPlayerTab.LYRICS -> if (bookActions != null) "Read Along" else textContext.getString(R.string.player_lyrics)
                                         FullPlayerTab.QUEUE -> textContext.getString(R.string.player_playing_queue)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -1582,7 +1586,7 @@ internal fun FullPlayer(
                                     }
                                 }
                                 if (!bitChordPortrait || currentTab != FullPlayerTab.NOW_PLAYING) LiquidGlassSurface(
-                                    onClick = hapticClick { if (bookActions != null) bookActions.options() else showTrackMenu = true },
+                                    onClick = hapticClick { bookMenuClosing = false; showTrackMenu = true },
                                     shape = CircleShape,
                                     color = liquidGlassContainerColor(headerBtnColor),
                                     contentColor = headerBtnFg,
@@ -1658,6 +1662,12 @@ internal fun FullPlayer(
                                     }
                                 },
                             ) {
+                                val reader = bookActions?.reader
+                                if (reader != null) {
+                                    CompositionLocalProvider(LocalBookPlayerTransport provides bitChordPortrait) {
+                                        reader()
+                                    }
+                                } else if (bookActions == null) {
                                 // Landscape: lyrics beside the same art pane as Now Playing, fullscreen too.
                                 // Tablet fullscreen lyrics span a wide screen; side-staged rows
                                 // read as ragged, so they are always centred there.
@@ -1738,6 +1748,7 @@ internal fun FullPlayer(
                                             .adaptiveContentWidth(maxWidth = if (isTabletLandscape) 960.dp else 720.dp)
                                     },
                                 )
+                                }
                                 }
                                 }
                             }
@@ -2328,7 +2339,7 @@ internal fun FullPlayer(
                                         // Player Lyrics swaps Like + Lyrics for the lyrics screen's Full Screen + options pair.
                                         if (bitChordPortrait) {
                                             LiquidGlassSurface(
-                                                onClick = hapticClick { if (bookActions != null) bookActions.options() else showTrackMenu = true },
+                                                onClick = hapticClick { bookMenuClosing = false; showTrackMenu = true },
                                                 shape = CircleShape,
                                                 color = liquidGlassContainerColor(playerForeground.copy(alpha = .16f)),
                                                 contentColor = playerForeground,
@@ -2403,7 +2414,7 @@ internal fun FullPlayer(
                                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                         Icon(
                                                             Icons.Rounded.FormatQuote,
-                                                            contentDescription = stringResource(R.string.player_show_lyrics_cd),
+                                                            contentDescription = if (bookActions != null) "Read Along" else stringResource(R.string.player_show_lyrics_cd),
                                                             modifier = Modifier.size(24.dp),
                                                         )
                                                     }
@@ -2554,7 +2565,20 @@ internal fun FullPlayer(
                 isOpen = isOpen,
             )
         }
-            if (showTrackMenu) playerTrackOptions()
+            if (showTrackMenu) {
+                if (bookActions == null) playerTrackOptions()
+                else NowPlayingGlassMenu(
+                    anchor = trackMenuAnchor,
+                    backdrop = trackMenuBackdrop,
+                    closing = bookMenuClosing,
+                    onDismiss = { bookMenuClosing = true },
+                    onClosed = { showTrackMenu = false },
+                    title = "Audiobook options",
+                    glassEnabled = playerGlassEnabled,
+                ) {
+                    bookActions.menu({ showTrackMenu = false }, { onTabChange(FullPlayerTab.LYRICS) })
+                }
+            }
             LaunchedEffect(track) { showLyricsOffsetDialog = false }
             if (showLyricsOffsetDialog && onSetLyricsOffsetMs != null) {
                 LyricsOffsetDialog(

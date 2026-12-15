@@ -130,6 +130,24 @@ internal class AudiobookPlayback @Inject constructor(
             }
         }
         scope.launch {
+            val playingBook = player.state.map { state ->
+                state.current?.cursor()?.id?.takeIf { state.isPlaying && !state.isBuffering }
+            }.distinctUntilChanged()
+            kotlinx.coroutines.flow.combine(playingBook, network.isOnline) { id, online -> id.takeIf { online } }
+                .distinctUntilChanged().collectLatest { id ->
+                    if (id == null) return@collectLatest
+                    // Let audio start first; a track switch cancels speculative author work.
+                    delay(1_000)
+                    try {
+                        library.book(id)?.let { library.preloadAuthor(it) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Metadata should never interrupt a reading.
+                    }
+                }
+        }
+        scope.launch {
             kotlinx.coroutines.flow.combine(player.state, network.activeRoute) { state, route ->
                 val track = state.current
                 if (track?.cursor() != null && track.playbackMimeType == "audio/mpeg" &&

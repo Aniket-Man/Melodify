@@ -892,7 +892,7 @@ internal fun ExpandedPlayer(
         rotatingBackgroundEnabled = settings.rotatingBackgroundEnabled,
         fluidBeatSyncEnabled = settings.fluidBeatSyncEnabled,
         lyricsOffsetMs = lyricsOffsetMs,
-        onSetLyricsOffsetMs = viewModel::setLyricsOffsetMs,
+        onSetLyricsOffsetMs = if (isBook) null else viewModel::setLyricsOffsetMs,
         lyricsFontScale = settings.lyricsFontScale,
         onSetLyricsFontScale = viewModel::setLyricsFontScale,
         lyricsCentered = settings.lyricsCentered,
@@ -905,9 +905,9 @@ internal fun ExpandedPlayer(
         canvasFullBleedEnabled = settings.canvasFullBleed,
         canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
         currentTab = currentTab,
-        onTabChange = { tab -> if (isBook && tab == FullPlayerTab.LYRICS) bookActions?.read?.invoke() else onTabChange(tab) },
+        onTabChange = { tab -> if (!isBook || tab != FullPlayerTab.LYRICS || bookActions?.reader != null) onTabChange(tab) },
         playerLyrics = !isBook && playerLyrics,
-        onPlayerLyricsChange = { open -> if (isBook) { if (open) bookActions?.read?.invoke() } else onPlayerLyricsChange(open) },
+        onPlayerLyricsChange = { open -> if (isBook) { if (open && bookActions?.reader != null) onTabChange(FullPlayerTab.LYRICS) } else onPlayerLyricsChange(open) },
         onRetryLyrics = onRetryLyrics,
         onCollapse = onCollapse,
         onOpenArtist = { name -> if (isBook) bookActions?.author?.invoke() else onOpenArtist(name) },
@@ -942,23 +942,32 @@ internal fun PlayerArtwork(
     // stays at full opacity underneath the video and shows through wherever
     // the canvas is transparent.
     var sleeveCover by remember(canvas) { mutableFloatStateOf(0f) }
-    Box(modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-        ArtworkImage(
-            name = track.title,
-            artist = track.artist,
-            embeddedUrl = track.artworkUrl,
-            fallbackIcon = Icons.Rounded.MusicNote,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha =
-                        if (sleeveCover >= 0.95f) 0f else (1f - sleeveCover).coerceIn(0f, 1f)
+    val fitCover = canvas == null && transformations.isEmpty()
+    var coverAspect by remember(track.artworkUrl, track.mediaType) {
+        mutableFloatStateOf(if (track.mediaType == MediaType.AUDIOBOOK_SECTION) 2f / 3f else 1f)
+    }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val frame = if (fitCover && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            val width = minOf(maxWidth, maxHeight * coverAspect)
+            Modifier.size(width, width / coverAspect)
+        } else Modifier.fillMaxSize()
+        Box(frame.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center) {
+            ArtworkImage(
+                name = track.title,
+                artist = track.artist,
+                embeddedUrl = track.artworkUrl,
+                fallbackIcon = Icons.Rounded.MusicNote,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = if (sleeveCover >= 0.95f) 0f else (1f - sleeveCover).coerceIn(0f, 1f)
                 },
-            decodeSizePx = decodeSizePx,
-            transformations = transformations,
-        )
-        if (canvas != null) {
-            CanvasArtworkPlayer(
+                decodeSizePx = decodeSizePx,
+                transformations = transformations,
+                contentScale = if (fitCover) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+                useOnlineArtworkLookup = track.mediaType == MediaType.SONG,
+                onAspect = if (fitCover) { ratio -> coverAspect = ratio.coerceIn(.25f, 4f) } else null,
+            )
+            if (canvas != null) CanvasArtworkPlayer(
                 canvas = canvas,
                 isPlaying = isPlaying,
                 pausedForTransition = pausedForTransition,

@@ -66,6 +66,10 @@ jobs:
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+      - name: Test audiobook timing and author matches
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.SpeechTimingTest' --no-daemon --stacktrace
       - name: Build signed release APK
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -109,16 +113,16 @@ jobs:
         run: rm -f app/build/signing/release.keystore
 
   publish:
-    # One-time automatic publication for the approved startup hotfix; later releases are manual.
+    # One-time automatic publication for the approved audiobook release; later releases are manual.
     needs: signed-apk
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'b161cd5dab6235eaf20ef6c94dae7c4b7d9992a5' &&
-       github.event.head_commit.message == 'Fix Melodify Home startup crash in v5.4.18' &&
-       needs.signed-apk.outputs.version_name == '5.4.18' &&
-       needs.signed-apk.outputs.version_code == '59')
+       github.event.before == 'bfd75b93c5a8b08bcfee2b45e7cd402701d50f30' &&
+       github.event.head_commit.message == 'Fix Melodify audiobook Read Along, language packs, and author profiles for v5.4.19' &&
+       needs.signed-apk.outputs.version_name == '5.4.19' &&
+       needs.signed-apk.outputs.version_code == '60')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -161,7 +165,7 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS.txt)
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 59 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 60 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
@@ -169,10 +173,11 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             cat > /tmp/melodify-release-notes.md <<'NOTES'
           ## What’s fixed
-          - Fixed a crash while opening Home when audiobook recommendations load before the music feed.
-          - Kept music loading and retry controls in the same scrolling feed.
+          - Fixed release packaging that prevented PDF translation packs from being checked.
+          - Moved Text and Original PDF Read Along into the existing player, with timed sentence marking where alignment is available.
+          - Added author profiles, related books, and background loading of profile metadata and artwork.
 
-          This ARM64 release updates Melodify v5.4.17 with the same application ID and signing key. No reinstall or data reset is required.
+          This ARM64 release updates Melodify v5.4.18 with the same application ID and signing key. No reinstall or data reset is required.
           NOTES
             ARGS+=(--notes-file /tmp/melodify-release-notes.md)
           else

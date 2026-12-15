@@ -1,6 +1,8 @@
 package com.aniket.melodify.app.data.audiobook
 
 import android.content.Context
+import coil.imageLoader
+import coil.request.ImageRequest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -21,6 +23,8 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -347,6 +351,55 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
     internal suspend fun catalogPage(field: CatalogField, query: String, offset: Int): CatalogPage =
         publicCatalog.page(field, query, offset)
 
+    private fun authorPermissionKey(book: Audiobook) =
+        "author-online/${book.id}/${PublicAuthorLookup.key(book.author)}"
+
+    internal fun authorLookupAllowed(book: Audiobook): Boolean =
+        !book.isPdf || readerPrefs.getBoolean(authorPermissionKey(book), false)
+
+    internal fun allowAuthorLookup(book: Audiobook) {
+        if (book.isPdf && hasAuthorName(book.author)) {
+            readerPrefs.edit().putBoolean(authorPermissionKey(book), true).apply()
+        }
+    }
+
+    internal suspend fun authorEditions(book: Audiobook, fetchOnline: Boolean): List<CatalogEdition> {
+        if (!authorLookupAllowed(book) || !hasAuthorName(book.author)) return emptyList()
+        val surname = book.author.trim().substringAfterLast(' ')
+        val matching = publicCatalog.page(CatalogField.AUTHOR, surname, 0, fetchOnline = fetchOnline)
+        return matching.editions.filter {
+            it.id != book.id.removePrefix("lv-") &&
+                it.author.split(", ").any { name -> bookAuthorKey(name) == bookAuthorKey(book.author) } &&
+                !PublicAuthorLookup.sameWork(it.title, book.title)
+        }.distinctBy { PublicAuthorLookup.key(it.title) }.take(12)
+    }
+
+    internal suspend fun preloadAuthor(book: Audiobook) {
+        if (!authorLookupAllowed(book) || !hasAuthorName(book.author)) return
+        kotlinx.coroutines.supervisorScope {
+            awaitAll(
+                async {
+                    try {
+                        val profile = PublicAuthorLookup.fetch(book.author, book.title) ?: return@async
+                        val images = listOfNotNull(profile.portrait) + profile.works.mapNotNull { it.cover }.take(3)
+                        for (url in images) context.imageLoader.execute(
+                            ImageRequest.Builder(context).data(url).size(360).build(),
+                        )
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Optional author data must never change playback. */ }
+                },
+                async {
+                    try {
+                        for (cover in authorEditions(book, fetchOnline = true).mapNotNull { it.cover }.take(3)) {
+                            context.imageLoader.execute(ImageRequest.Builder(context).data(cover).size(360).build())
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Retry on the profile if requested. */ }
+                },
+            )
+        }
+    }
+
     internal suspend fun openCatalogEdition(edition: CatalogEdition): Audiobook = withContext(Dispatchers.IO) {
         if (!edition.playableInApp) throw BookException("Open the official LibriVox project for this edition.")
         val id = "lv-${edition.id}"
@@ -428,11 +481,36 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
             val staged = File.createTempFile("passage-", ".tmp", parent)
             val stagedMeta = File.createTempFile("passage-", ".tmp", parent)
             try {
-                val spoken = translated(book, index, listOf(source), language).single()
-                val timing = narration.synthesize(listOf(spoken), language, voice, staged)
+                val sourceRanges = sentenceRanges(source, java.util.Locale.forLanguageTag(book.language))
+                    .ifEmpty { listOf(source.indices) }
+                val translatedUnits = translated(book, index, sourceRanges.map(source::substring), language)
+                val spoken = translatedUnits.joinToString(" ")
+                var spokenOffset = 0
+                val spokenRanges = translatedUnits.map { unit ->
+                    (spokenOffset until spokenOffset + unit.length).also { spokenOffset += unit.length + 1 }
+                }
+                val timing = narration.synthesize(listOf(spoken), language, voice, staged, listOf(spokenRanges))
+                val originalByStart = spokenRanges.mapIndexed { i, range -> range.first to sourceRanges[i] }.toMap()
+                val sourceCues = timing.cues.mapNotNull { cue ->
+                    if (cue.precision != TimingPrecision.SENTENCE) return@mapNotNull null
+                    val range = originalByStart[cue.start] ?: return@mapNotNull null
+                    cue.copy(start = range.first, end = range.last + 1)
+                }
+                var scanFrom = 0
+                var sourceOffset: Int? = if (piece == null) 0 else null
+                if (piece != null) {
+                    for ((i, text) in narrationPieces(paragraph, book.language).take(piece + 1).withIndex()) {
+                        val found = paragraph.indexOf(text, scanFrom)
+                        if (found < 0) break
+                        if (i == piece) sourceOffset = found
+                        scanFrom = found + text.length
+                    }
+                }
                 stagedMeta.writeText(json.encodeToString(PreparedPage(
                     listOf(source), timing.paragraphs, listOf(spoken), timing.cues,
                     timing.cues.maxOfOrNull(SpeechCue::precision) ?: TimingPrecision.PARAGRAPH,
+                    sourceCues = sourceCues.takeIf { sourceOffset != null }.orEmpty(),
+                    sourceOffset = sourceOffset ?: 0,
                 )))
                 currentCoroutineContext().ensureActive()
                 if (!staged.renameTo(output) || !stagedMeta.renameTo(pageMeta(output))) {
@@ -476,7 +554,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
         File(cache, "${book.id}/source/extract-2-${digest("${book.fingerprint}|${book.language}")}-$index.json")
 
     private fun passageFile(book: Audiobook, index: Int, part: Int, language: String, voice: String?, source: String) =
-        File(cache, "${book.id}/speech/pass-v1-${cacheKey(book, language, voice)}-$index-$part-${digest(source)}.wav")
+        File(cache, "${book.id}/speech/pass-v2-${cacheKey(book, language, voice)}-$index-$part-${digest(source)}.wav")
 
     internal fun audioDuration(file: File): Long = runCatching {
         java.io.RandomAccessFile(file, "r").use { input ->
@@ -520,6 +598,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
                         val paragraphs = mutableListOf<String>()
                         val offsets = mutableListOf<Long>()
                         val cues = mutableListOf<SpeechCue>()
+                        val sourceCues = mutableListOf<SpeechCue>()
                         WavPage(staged).use { wav ->
                             source.indices.forEach { part ->
                                 currentCoroutineContext().ensureActive()
@@ -534,6 +613,9 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
                                     offsets += start
                                     wav.append(clip)
                                     cues += meta?.cues.orEmpty().map { it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs) }
+                                    sourceCues += meta?.sourceCues.orEmpty().map {
+                                        it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs)
+                                    }
                                     paragraphs += spoken
                                 } finally {
                                     releaseAudio(clip)
@@ -543,6 +625,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
                         }
                         stagedMeta.writeText(json.encodeToString(PreparedPage(
                             source, offsets, paragraphs, cues, cues.maxOfOrNull(SpeechCue::precision) ?: TimingPrecision.PARAGRAPH,
+                            sourceCues = sourceCues,
                         )))
                     }
                     currentCoroutineContext().ensureActive()
@@ -771,7 +854,9 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
 
     private fun pdfFile(book: Audiobook, index: Int, language: String, voice: String?, pinned: Boolean): File {
         val root = if (pinned) File(files, "offline") else cache
-        return File(root, "${book.id}/${cacheKey(book, language, voice)}-$index.wav")
+        // Refresh temporary narration for sentence timing; keep existing offline downloads usable.
+        val revision = if (pinned) "" else "read-v2-"
+        return File(root, "${book.id}/$revision${cacheKey(book, language, voice)}-$index.wav")
     }
 
     private fun cacheKey(book: Audiobook, language: String, voice: String?): String {

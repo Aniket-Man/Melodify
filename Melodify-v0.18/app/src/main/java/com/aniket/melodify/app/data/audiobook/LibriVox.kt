@@ -92,6 +92,7 @@ internal object LibriVox {
             .addQueryParameter("format", "json").addQueryParameter("sort_order", "asc")
             .addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString())
             .apply {
+                if (field == CatalogField.AUTHOR) addQueryParameter("coverart", "1")
                 if (field != CatalogField.BROWSE && query.isNotBlank()) {
                     addQueryParameter(field.name.lowercase(Locale.ROOT),
                         if (field == CatalogField.TITLE) "^${query.trimStart('^')}" else query)
@@ -103,8 +104,19 @@ internal object LibriVox {
         return rows.objects().mapNotNull { row ->
             val id = row.text("id").takeIf { it.matches(catalogId) } ?: return@mapNotNull null
             val title = row.text("title").take(400).takeIf(String::isNotBlank) ?: return@mapNotNull null
-            CatalogEdition(id, title, row.authorNames(), row.text("language").take(80), officialProject(row, id))
+            val cover = sequenceOf(row.text("coverart_thumbnail"), row.text("coverart_jpg"))
+                .mapNotNull(::authorCoverUrl).firstOrNull()
+            CatalogEdition(id, title, row.authorNames(), row.text("language").take(80), officialProject(row, id), cover)
         } to rows.length()
+    }
+
+    private fun authorCoverUrl(raw: String): String? {
+        val url = raw.toHttpUrlOrNull() ?: return null
+        val trusted = url.host == "librivox.org" || url.host.endsWith(".librivox.org") || isArchiveHost(url.host)
+        if (!trusted || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+            url.port != (if (url.isHttps) 443 else 80)
+        ) return null
+        return url.newBuilder().scheme("https").port(443).build().toString()
     }
 
     fun approvedEdition(id: String): Boolean = id in editions

@@ -374,6 +374,7 @@ internal fun LyricGroupRow(
         }
     }
     val activation: () -> Float = remember(activationState) { { activationState.value } }
+    val narrationFocus = LocalNarrationFocus.current
     val rowTheme = themeSpec.takeUnless { lyricsStyle == LyricsStyle.WAVE }
     val haptic = LocalHapticFeedback.current
     Column(
@@ -416,7 +417,12 @@ internal fun LyricGroupRow(
                 } * (1f - browseReveal)
                 val effectiveAlpha = rowAlpha + (themeSpec.activeLineAlpha - rowAlpha) * overlap
                 alpha = effectiveAlpha + (maxOf(effectiveAlpha, 0.72f) - effectiveAlpha) * browseReveal
-                val effectiveBlur = blur * (1f - overlap)
+                val audible = !narrationFocus || positionState().let { position ->
+                    activeState.value == index && position >= group.startMs && (!group.endKnown || position < group.endMs)
+                }
+                if (narrationFocus && !audible && browseReveal < .1f) alpha = minOf(alpha, .20f)
+                val effectiveBlur = if (narrationFocus && !audible && browseReveal < .1f)
+                    maxOf(blur, 5f) else blur * (1f - overlap)
                 alpha *= blurCache.fallbackAlpha(effectiveBlur)
                 renderEffect = blurCache.effect(effectiveBlur)
                 val effectiveScale = scale + (themeSpec.activeLineScale - scale) * overlap

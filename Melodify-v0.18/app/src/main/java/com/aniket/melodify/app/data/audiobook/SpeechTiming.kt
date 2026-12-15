@@ -78,3 +78,13 @@ internal fun verifiedSpeechCues(
         }
     }
 }
+
+/** Keep offsets into the exact synthesis input, including text with no terminal punctuation. */
+internal fun sentenceRanges(text: String, locale: Locale): List<IntRange> =
+    BreakIterator.getSentenceInstance(locale).ranges(text).mapNotNull { range ->
+        val start = range.firstOrNull { !text[it].isWhitespace() } ?: return@mapNotNull null
+        start..(range.lastOrNull { !text[it].isWhitespace() } ?: return@mapNotNull null)
+    }
+
+internal fun markerProgress(positionMs: Long, startMs: Long, endMs: Long): Float =
+    if (endMs <= startMs) 0f else ((positionMs - startMs).toDouble() / (endMs - startMs)).coerceIn(0.0, 1.0).toFloat()

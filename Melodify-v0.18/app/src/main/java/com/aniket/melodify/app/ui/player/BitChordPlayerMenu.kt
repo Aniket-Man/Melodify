@@ -176,6 +176,7 @@ internal fun NowPlayingGlassMenu(
     onClosed: () -> Unit,
     title: String = stringResource(R.string.pd_song_options_cd),
     preferredWidth: Dp = 280.dp,
+    glassEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -203,7 +204,8 @@ internal fun NowPlayingGlassMenu(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val shape = RoundedCornerShape(28.dp)
-    val panelSurface = Modifier.nowPlayingGlassSurface(backdrop)
+    val panelSurface = if (glassEnabled) Modifier.nowPlayingGlassSurface(backdrop)
+        else Modifier.clip(shape).background(scheme.surfaceContainerHigh)
     val foreground = scheme.onSurface
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val inset = WindowInsets.safeDrawing

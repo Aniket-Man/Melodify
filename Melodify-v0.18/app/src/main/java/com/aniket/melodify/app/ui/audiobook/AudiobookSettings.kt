@@ -165,20 +165,11 @@ internal fun AudiobookSettingsScreen(
             BookLanguagePicker("Translate into", target, subtitle = {
                 if (vm.library.supportsTranslation(source, it)) "Available with ML Kit" else "No ML Kit translation pack"
             }) { target = it }
-            TranslationPackSetup(vm, source, target, showOriginalNote = true, showWifiToggle = false, showDownload = false)
+            TranslationPackSetup(vm, source, target, showOriginalNote = true, showWifiToggle = false)
             VoiceAvailability(target, vm.library::voices)
-            if (target != "en" && vm.library.supportsTranslation("en", target)) {
-                val installed = models
-                if (installed != null) {
-                    if (target in installed) {
-                        BookOptionButton("Remove ${languageName(target)} translation pack", "Installed", enabled = !busy) {
-                            removeTranslation = target
-                        }
-                    } else {
-                        BookOptionButton("Download ${languageName(target)} translation pack", "Size varies by model", enabled = !busy) {
-                            vm.installModel(target)
-                        }
-                    }
+            if (target != "en" && models?.contains(target) == true) {
+                BookOptionButton("Remove ${languageName(target)} translation pack", "Installed", enabled = !busy) {
+                    removeTranslation = target
                 }
             }
             if (busy) {

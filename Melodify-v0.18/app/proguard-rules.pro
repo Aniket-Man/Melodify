@@ -98,3 +98,8 @@
 # PDFBox checks for the optional JP2Android decoder and throws a handled
 # MissingImageReaderException if absent. Melodify does not bundle JP2Android.
 -dontwarn com.gemalto.jp2.JP2Decoder
+
+# MlKitInitProvider discovers both registrars by manifest name and calls the
+# no-arg constructors reflectively. The v5.4.18 release DEX lost both constructors.
+-keep class com.google.mlkit.common.internal.CommonComponentRegistrar { public <init>(); }
+-keep class com.google.mlkit.nl.translate.NaturalLanguageTranslateRegistrar { public <init>(); }

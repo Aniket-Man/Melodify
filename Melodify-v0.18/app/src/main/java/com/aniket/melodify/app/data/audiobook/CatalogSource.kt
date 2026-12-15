@@ -18,7 +18,7 @@ import okhttp3.Request
 
 internal enum class CatalogField { BROWSE, TITLE, AUTHOR }
 
-internal data class CatalogEdition(val id: String, val title: String, val author: String, val language: String, val url: String) {
+internal data class CatalogEdition(val id: String, val title: String, val author: String, val language: String, val url: String, val cover: String? = null) {
     val playableInApp: Boolean get() = LibriVox.approvedEdition(id)
 }
 internal data class CatalogPage(val editions: List<CatalogEdition>, val next: Int?, val cached: Boolean)
@@ -37,12 +37,16 @@ internal class CatalogSource(private val directory: File, private val http: OkHt
     private val gate = Mutex()
     private var nextRequest = 0L
 
-    suspend fun page(field: CatalogField, query: String, offset: Int): CatalogPage = withContext(Dispatchers.IO) {
+    suspend fun page(
+        field: CatalogField, query: String, offset: Int, fetchOnline: Boolean = true,
+    ): CatalogPage = withContext(Dispatchers.IO) {
         val url = LibriVox.browseEndpoint(offset, PAGE_SIZE, field, Normalizer.normalize(query, Normalizer.Form.NFC))
         val file = File(directory, digest(url.toString()))
         val saved = try {
             file.takeIf(File::isFile)?.readText()?.let(LibriVox::parseListing)
         } catch (_: Exception) { null }
+        if (!fetchOnline) return@withContext saved?.let { pageFrom(it, offset, true) }
+            ?: CatalogPage(emptyList(), null, true)
         if (saved != null && System.currentTimeMillis() - file.lastModified() < FRESH_MS) {
             return@withContext pageFrom(saved, offset, false)
         }

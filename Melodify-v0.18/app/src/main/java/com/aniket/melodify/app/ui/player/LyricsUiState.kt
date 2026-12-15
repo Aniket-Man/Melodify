@@ -24,3 +24,7 @@ sealed interface LyricsUiState {
 
 /** Music always follows as before. Audiobooks can opt out without changing music settings. */
 internal val LocalReadAlongFollow = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+internal val LocalBookPlayerTransport = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+internal val LocalNarrationFocus = androidx.compose.runtime.staticCompositionLocalOf { false }

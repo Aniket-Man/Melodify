@@ -1,11 +1,6 @@
 package com.aniket.melodify.app.ui.audiobook
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -18,20 +13,17 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.aniket.melodify.app.ui.player.NowPlayingMenuRow
+import com.aniket.melodify.app.ui.player.NowPlayingMenuDivider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aniket.melodify.app.data.audiobook.BookBookmark
@@ -40,11 +32,13 @@ import com.aniket.melodify.app.data.audiobook.savedPassagePiece
 import com.aniket.melodify.app.data.audiobook.savedBookVariant
 import com.aniket.melodify.app.ui.player.LyricsStyle
 import com.aniket.melodify.app.ui.player.LyricsStyleDialog
-import com.aniket.melodify.app.ui.player.NowPlayingGlassMenu
-import com.aniket.melodify.app.ui.theme.LocalLiquidGlass
-import com.aniket.melodify.app.ui.theme.isLiquidGlassBackdropSupported
 
-internal data class SharedBookActions(val read: () -> Unit, val options: () -> Unit, val author: () -> Unit)
+internal data class SharedBookActions(
+    val reader: (@Composable () -> Unit)?,
+    val menu: @Composable (dismiss: () -> Unit, openReader: () -> Unit) -> Unit,
+    val author: () -> Unit,
+    val readerControlsVisible: Boolean,
+)
 internal val LocalSharedBookActions = androidx.compose.runtime.staticCompositionLocalOf<SharedBookActions?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,71 +61,53 @@ internal fun SharedAudiobookPlayer(
     val online by vm.online.collectAsStateWithLifecycle()
     val notice by vm.message.collectAsStateWithLifecycle()
     val error by vm.playback.error.collectAsStateWithLifecycle()
-    var read by rememberSaveable(cursor?.id) { mutableStateOf(false) }
     var panel by rememberSaveable(cursor?.id) { mutableStateOf<String?>(null) }
     var follow by rememberSaveable(cursor?.id) { mutableStateOf(cursor?.id?.let(vm.library::followOverride)) }
     var bookmarked by rememberSaveable(cursor?.id) { mutableStateOf(false) }
     var theater by rememberSaveable(cursor?.id) { mutableStateOf(false) }
-    val actions = SharedBookActions(read = { if (book?.isPdf == true) read = true }, options = { panel = "menu" }, author = { panel = "author" })
+    var readerControlsVisible by remember(cursor?.id) { mutableStateOf(true) }
+    val inlineReader: (@Composable () -> Unit)? = if (book?.isPdf == true && cursor != null) {
+        @Composable {
+            androidx.compose.runtime.DisposableEffect(book.id) {
+                onDispose { readerControlsVisible = true }
+            }
+            BookReadAlong(vm, book, cursor, settings.lyricsStyle, settings.lyricsFontScale,
+                follow ?: reader.follow, reader.originalPage, pauseAutoHide = panel != null,
+                theater = theater, onTheaterChange = { theater = it }, onFontScaleChange = onFontScaleChange,
+                sharedTransport = com.aniket.melodify.app.ui.player.LocalBookPlayerTransport.current,
+                onControlsVisible = { readerControlsVisible = it },
+                design = settings.nowPlayingDesign, seekbarStyle = settings.seekbarStyle,
+                wavySeekbar = settings.wavySeekbarEnabled,
+            )
+        }
+    } else null
+    val actions = SharedBookActions(reader = inlineReader, menu = { dismiss, openReader ->
+        fun select(value: String) { dismiss(); panel = value }
+        if (book != null && cursor != null) {
+            NowPlayingMenuRow(Icons.AutoMirrored.Rounded.MenuBook, if (book.isPdf) "Go to page" else "Chapters",
+                book.sectionTitle(cursor.index)) { select("chapters") }
+            NowPlayingMenuRow(Icons.Rounded.Settings, "Playback speed", "${state.speed}×") { select("speed") }
+            NowPlayingMenuRow(Icons.Rounded.Timer, "Sleep timer", state.sleepTimerRemainingMs?.let(::bookTime)) { select("sleep") }
+            if (book.isPdf) {
+                NowPlayingMenuDivider()
+                NowPlayingMenuRow(Icons.Rounded.Settings, "Language and voice", languageName(cursor.language)) { select("language") }
+                NowPlayingMenuRow(Icons.AutoMirrored.Rounded.MenuBook, "Read Along") { dismiss(); openReader() }
+                NowPlayingMenuRow(Icons.Rounded.Settings, "Read Along settings") { select("readingSettings") }
+            }
+            NowPlayingMenuDivider()
+            NowPlayingMenuRow(Icons.Rounded.Bookmark, "Add bookmark") { dismiss(); vm.playback.bookmark(); bookmarked = true }
+            NowPlayingMenuRow(Icons.Rounded.Bookmark, "View bookmarks") { select("bookmarks") }
+            NowPlayingMenuRow(Icons.Rounded.Download, "Keep offline", enabled = online || book.isPdf) { select("offline") }
+            NowPlayingMenuRow(Icons.AutoMirrored.Rounded.MenuBook, "Book details") {
+                dismiss(); onCollapse(); onOpenBook(book.id)
+            }
+            NowPlayingMenuRow(Icons.Rounded.Person, "About the author", book.author.takeIf(String::isNotBlank),
+                enabled = book.author.isNotBlank() && !book.author.equals("Unknown author", true)) { select("author") }
+        }
+    }, author = { panel = "author" }, readerControlsVisible = readerControlsVisible)
     CompositionLocalProvider(LocalSharedBookActions provides actions) { content() }
     if (book == null || cursor == null) return
 
-    if (read && book.isPdf) {
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            com.aniket.melodify.app.playback.PlaybackUiDemand.needsHighFrequency = true
-            onDispose { com.aniket.melodify.app.playback.PlaybackUiDemand.needsHighFrequency = false }
-        }
-        BookReadAlong(vm, book, cursor, settings.lyricsStyle, settings.lyricsFontScale,
-            follow ?: reader.follow, reader.originalPage, pauseAutoHide = panel != null,
-            theater = theater, onTheaterChange = { theater = it }, onOptions = actions.options, onFontScaleChange = onFontScaleChange,
-            dismiss = { read = false })
-    }
-    if (panel == "menu") {
-        val menu: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Audiobook options", style = MaterialTheme.typography.titleLarge)
-                Text("Playback", style = MaterialTheme.typography.titleSmall)
-                BookOptionButton(if (book.isPdf) "Go to page" else "Chapters", book.sectionTitle(cursor.index),
-                    Icons.AutoMirrored.Rounded.MenuBook) { panel = "chapters" }
-                BookOptionButton("Playback speed", "${state.speed}×", Icons.Rounded.Settings) { panel = "speed" }
-                BookOptionButton("Sleep timer", state.sleepTimerRemainingMs?.let(::bookTime), Icons.Rounded.Timer) { panel = "sleep" }
-                if (book.isPdf) {
-                    Text("PDF narration", style = MaterialTheme.typography.titleSmall)
-                    BookOptionButton("Language and voice", languageName(cursor.language), Icons.Rounded.Settings) { panel = "language" }
-                    BookOptionButton("Read Along", if (theater) "Theater" else "Open reader", Icons.AutoMirrored.Rounded.MenuBook) {
-                        panel = null
-                        read = true
-                    }
-                    BookOptionButton("Read Along settings", if (follow ?: reader.follow) "Follow audio" else "Manual follow",
-                        Icons.Rounded.Settings) { panel = "readingSettings" }
-                }
-                Text("Library", style = MaterialTheme.typography.titleSmall)
-                BookOptionButton("Add bookmark", icon = Icons.Rounded.Bookmark) {
-                    vm.playback.bookmark(); panel = null; bookmarked = true
-                }
-                BookOptionButton("View bookmarks", icon = Icons.Rounded.Bookmark) { panel = "bookmarks" }
-                BookOptionButton("Keep offline", if (!online && !book.isPdf) "Connect to download" else null,
-                    Icons.Rounded.Download, enabled = online || book.isPdf) { panel = "offline" }
-                BookOptionButton("Book details", icon = Icons.AutoMirrored.Rounded.MenuBook) {
-                    panel = null; read = false; onCollapse(); onOpenBook(book.id)
-                }
-                BookOptionButton("About the author", book.author.takeIf(String::isNotBlank), Icons.Rounded.Person,
-                    enabled = book.author.isNotBlank() && !book.author.equals("Unknown author", true)) { panel = "author" }
-            }
-        }
-        if (LocalLiquidGlass.current && isLiquidGlassBackdropSupported()) {
-            Dialog(onDismissRequest = { panel = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-                    NowPlayingGlassMenu(anchor = null, backdrop = null, closing = false,
-                        onDismiss = { panel = null }, onClosed = { panel = null },
-                        title = "Audiobook options", preferredWidth = 392.dp) { menu() }
-                }
-            }
-        } else ModalBottomSheet(onDismissRequest = { panel = null }) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())) { menu() }
-        }
-    }
     when (panel) {
         "chapters" -> if (book.isPdf) PageDialog(book.pages, cursor.index + 1, { panel = null }) {
             panel = null
@@ -196,11 +172,11 @@ internal fun SharedAudiobookPlayer(
             )
         }
         "author" -> BookAuthorScreen(book, books, onDismiss = { panel = null }, onOpenBook = {
-            panel = null; read = false; onCollapse(); onOpenBook(it)
+            panel = null; onCollapse(); onOpenBook(it)
         })
     }
     val message = error ?: notice ?: "Bookmark added".takeIf { bookmarked }
-    if (message != null && !read) AlertDialog(onDismissRequest = {
+    if (message != null && panel == null) AlertDialog(onDismissRequest = {
         vm.dismissMessage(); bookmarked = false
     }, title = { Text("Audiobooks") }, text = { Text(message) }, confirmButton = {
         TextButton(onClick = { vm.dismissMessage(); bookmarked = false }) { Text("OK") }

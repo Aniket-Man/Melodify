@@ -60,3 +60,44 @@ internal fun pdfGlowCue(
     val verified = regions.getOrNull(active).orEmpty().takeIf { it.all(ReadRect::isUsable) }.orEmpty()
     return if (verified.isEmpty()) PdfGlowCue(spokenPassage = passage) else PdfGlowCue(rects = verified)
 }
+
+internal data class ReadGlyph(val start: Int, val end: Int, val box: ReadRect)
+internal data class PdfSentenceMarker(val rects: List<ReadRect>, val spokenPassage: String? = null, val progressive: Boolean = false)
+
+internal fun pdfSentenceCue(
+    active: Int,
+    sentence: SpeechCue?,
+    source: List<String>,
+    regions: List<List<ReadRect>>,
+    glyphs: List<List<ReadGlyph>>,
+    narrated: List<String>,
+    verifiedSource: Boolean = false,
+): PdfSentenceMarker {
+    val passage = narrated.getOrNull(active)?.takeIf(String::isNotBlank) ?: return PdfSentenceMarker(emptyList())
+    val original = source.getOrNull(active)
+    if (sentence == null || original == null || (!verifiedSource && original != passage) ||
+        sentence.start !in original.indices || sentence.end !in (sentence.start + 1)..original.length) {
+        // A translation without explicit source cues cannot be aligned by text similarity.
+        val fallback = if (original == passage) regions.getOrNull(active).orEmpty().filter(ReadRect::isUsable) else emptyList()
+        return if (fallback.isEmpty()) PdfSentenceMarker(emptyList(), passage) else PdfSentenceMarker(fallback)
+    }
+    val hits = glyphs.getOrNull(active).orEmpty().filter { it.start < sentence.end && it.end > sentence.start }
+    val spoken = if (verifiedSource && original != passage) passage else original.substring(sentence.start, sentence.end)
+    val covered = (sentence.start until sentence.end).all { index ->
+        original[index].isWhitespace() || hits.any { index >= it.start && index < it.end } }
+    if (hits.isEmpty() || !covered || hits.any { it.start < sentence.start || it.end > sentence.end || !it.box.isUsable() }) {
+        val fullPassage = original.take(sentence.start).isBlank() && original.drop(sentence.end).isBlank()
+        val fallback = regions.getOrNull(active).orEmpty().filter(ReadRect::isUsable)
+        return if (fullPassage && fallback.isNotEmpty()) PdfSentenceMarker(fallback, progressive = true)
+            else PdfSentenceMarker(emptyList(), spoken)
+    }
+    val lines = mutableListOf<ReadRect>()
+    hits.forEach { glyph ->
+        val box = glyph.box.clipped()
+        val last = lines.lastOrNull()
+        if (last != null && minOf(last.bottom, box.bottom) > maxOf(last.top, box.top) &&
+            box.left >= last.left && box.left - last.right < .035f
+        ) lines[lines.lastIndex] = last.union(box) else lines += box
+    }
+    return PdfSentenceMarker(lines, progressive = true)
+}

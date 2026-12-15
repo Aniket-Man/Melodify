@@ -60,9 +60,11 @@ fun ArtworkImage(
     transformations: List<Transformation> = emptyList(),
     onAspect: ((Float) -> Unit)? = null,
     artworkViewModel: ArtworkViewModel = LocalArtworkViewModel.current ?: hiltViewModel(),
+    contentScale: ContentScale = ContentScale.Crop,
+    useOnlineArtworkLookup: Boolean = true,
 ) {
     val context = LocalContext.current
-    val lookupEnabled = LocalArtworkLookupEnabled.current
+    val lookupEnabled = useOnlineArtworkLookup && LocalArtworkLookupEnabled.current
     val key = remember(name, artist) { ArtworkNormalizer.cacheKey(name, artist) }
     // Collect ONLY this row's slot of the shared resolved-map. Collecting the
     // whole map meant every resolution anywhere recomposed every visible
@@ -94,7 +96,7 @@ fun ArtworkImage(
     }
 
     val highResUrl = resolvedUrl?.takeIf { it.isNotBlank() }
-    val useHighRes = highResUrl != null && !resolvedFailed
+    val useHighRes = useOnlineArtworkLookup && highResUrl != null && !resolvedFailed
 
     // High-resolution master artwork from Spotify -> Apple Music -> Tidal -> Deezer takes priority.
     // While resolving in background, embeddedUrl (upscaled) is shown seamlessly.
@@ -150,7 +152,7 @@ fun ArtworkImage(
             AsyncImage(
                 model = model,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 alignment = alignment,
                 placeholder = retainedPainter,
                 error = retainedPainter,
@@ -178,7 +180,7 @@ fun ArtworkImage(
             Image(
                 painter = retainedPainter,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 alignment = alignment,
                 modifier = Modifier.fillMaxSize(),
             )

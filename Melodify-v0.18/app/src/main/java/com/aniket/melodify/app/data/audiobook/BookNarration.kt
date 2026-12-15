@@ -69,7 +69,7 @@ internal class BookNarration(private val context: Context) {
         try {
             val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
             try {
-                kotlinx.coroutines.withTimeout(120_000L) {
+                kotlinx.coroutines.withTimeout(240_000L) {
                     translator.downloadModelIfNeeded(conditions).awaitResult(
                         if (wifiOnly) "Couldn’t download the language packs. Connect to Wi-Fi or turn off Wi-Fi only to allow mobile data."
                         else "Couldn’t download the language packs. Check your connection and retry.",
@@ -88,8 +88,25 @@ internal class BookNarration(private val context: Context) {
         if (narrationLanguageCode(source) == narrationLanguageCode(target)) return true
         val from = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(source).language) ?: return false
         val to = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(target).language) ?: return false
-        val available = installedModels() + TranslateLanguage.ENGLISH
-        return from in available && to in available
+        val available = try {
+            withTimeoutOrNull(8_000L) { installedModels() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: BookException) {
+            null
+        }
+        if (available != null) {
+            val builtIn = available + TranslateLanguage.ENGLISH
+            return from in builtIn && to in builtIn
+        }
+        // A failed inventory call does not mean the actual translation model is missing.
+        // This checks an installed model without downloading anything or reading the PDF.
+        val translator = Translation.getClient(translationOptions(source, target))
+        return try {
+            withTimeoutOrNull(6_000L) { translator.translate("1").awaitResult("Couldn’t check translation packs.") } != null
+        } finally {
+            translator.close()
+        }
     }
 
     suspend fun installedModels(): Set<String> = RemoteModelManager.getInstance()
@@ -140,6 +157,7 @@ internal class BookNarration(private val context: Context) {
         language: String,
         voiceName: String?,
         destination: File,
+        utteranceRanges: List<List<IntRange>>? = null,
     ): NarrationTiming = ttsMutex.withLock {
         val tts = engine()
         val candidates = localVoices(tts, language)
@@ -154,27 +172,38 @@ internal class BookNarration(private val context: Context) {
         try {
             WavPage(destination).use { wav ->
                 for ((index, paragraph) in paragraphs.withIndex()) {
-                    var previousEnd = 0
                     offsets += wav.durationMs
                     val limit = minOf(2_500, TextToSpeech.getMaxSpeechInputLength())
-                    for (chunk in BookText.chunks(paragraph, voice.locale, limit)) {
-                        val id = UUID.randomUUID().toString()
-                        val result = PendingSpeech()
-                        pending[id] = result
-                        try {
-                            if (tts.synthesizeToFile(chunk, Bundle(), segment, id) != TextToSpeech.SUCCESS ||
-                                withTimeoutOrNull(45_000L) { result.finished.await() } != true
-                            ) throw BookException("The offline voice couldn’t prepare audio. Try another installed voice.")
-                            val startMs = wav.durationMs
-                            val pcm = wav.append(segment)
-                            val start = paragraph.indexOf(chunk, previousEnd)
-                            if (start >= 0) {
-                                cues += verifiedSpeechCues(chunk, voice.locale, index, start, startMs, pcm, result.markers())
-                                previousEnd = start + chunk.length
+                    val sentences = utteranceRanges?.getOrNull(index) ?: sentenceRanges(paragraph, voice.locale)
+                    for (sentence in sentences.ifEmpty { listOf(paragraph.indices) }) {
+                        if (sentence.isEmpty()) continue
+                        val sentenceText = paragraph.substring(sentence)
+                        val sentenceStartMs = wav.durationMs
+                        var previousEnd = sentence.first
+                        for (chunk in BookText.chunks(sentenceText, voice.locale, limit)) {
+                            if (chunk.isBlank()) continue
+                            val id = UUID.randomUUID().toString()
+                            val result = PendingSpeech()
+                            pending[id] = result
+                            try {
+                                if (tts.synthesizeToFile(chunk, Bundle(), segment, id) != TextToSpeech.SUCCESS ||
+                                    withTimeoutOrNull(45_000L) { result.finished.await() } != true
+                                ) throw BookException("The offline voice couldn’t prepare audio. Try another installed voice.")
+                                val startMs = wav.durationMs
+                                val pcm = wav.append(segment)
+                                val start = paragraph.indexOf(chunk, previousEnd)
+                                if (start >= 0 && start + chunk.length <= sentence.last + 1) {
+                                    cues += verifiedSpeechCues(chunk, voice.locale, index, start, startMs, pcm, result.markers())
+                                        .filter { it.precision == TimingPrecision.WORD }
+                                    previousEnd = start + chunk.length
+                                }
+                            } finally {
+                                if (pending.remove(id) != null && !result.finished.isCompleted) tts.stop()
                             }
-                        } finally {
-                            if (pending.remove(id) != null && !result.finished.isCompleted) tts.stop()
                         }
+                        if (wav.durationMs > sentenceStartMs) cues += SpeechCue(
+                            index, sentence.first, sentence.last + 1, sentenceStartMs, wav.durationMs, TimingPrecision.SENTENCE,
+                        )
                     }
                 }
                 wav.finish()
@@ -240,7 +269,10 @@ internal class BookNarration(private val context: Context) {
     private suspend fun <T> Task<T>.awaitResult(message: String): T = suspendCancellableCoroutine { continuation ->
         addOnCompleteListener { task ->
             if (task.isSuccessful) continuation.resume(task.result)
-            else continuation.resumeWithException(BookException(message))
+            else {
+                val code = (task.exception as? com.google.mlkit.common.MlKitException)?.errorCode
+                continuation.resumeWithException(BookException(if (code == null) message else "$message (ML Kit code $code)"))
+            }
         }
     }
 }

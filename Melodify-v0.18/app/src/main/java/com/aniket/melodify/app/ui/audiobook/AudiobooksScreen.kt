@@ -239,10 +239,11 @@ internal fun AudiobooksScreen(
                     viewModel, detail, progressById[detail.id], bookmarks, work, online, preparing,
                     headerInset = headerInset,
                     related = related,
+                    allBooks = books,
                     onOpenRelated = { next ->
-                        if (next.id != detail.id) {
+                        if (next != detail.id) {
                             bookTrail = ArrayList(bookTrail + detail.id)
-                            selectedId = next.id
+                            selectedId = next
                         }
                     },
                 )
@@ -454,8 +455,16 @@ private fun BookDetails(
     preparing: Boolean,
     headerInset: Dp,
     related: List<Audiobook>,
-    onOpenRelated: (Audiobook) -> Unit,
+    allBooks: List<Audiobook>,
+    onOpenRelated: (String) -> Unit,
 ) {
+    var showAuthor by rememberSaveable(book.id) { mutableStateOf(false) }
+    if (showAuthor) {
+        BookAuthorScreen(book, allBooks, onDismiss = { showAuthor = false }, onOpenBook = {
+            showAuthor = false
+            onOpenRelated(it)
+        }, vm = vm)
+    }
     var downloadIndex by rememberSaveable(book.id) { mutableStateOf<Int?>(null) }
     var askDownload by rememberSaveable(book.id) { mutableStateOf(false) }
     var languageDialog by rememberSaveable(book.id) { mutableStateOf(false) }
@@ -513,8 +522,9 @@ private fun BookDetails(
                     fontWeight = FontWeight.Bold)
                 Text(book.title, style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                if (book.author.isNotBlank()) Text(book.author, textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                if (book.author.isNotBlank()) TextButton(onClick = { showAuthor = true }) {
+                    Text(book.author, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                }
                 val readers = remember(book.sections) { book.sections.map { it.reader }.filter(String::isNotBlank).distinct() }
                 if (!book.isPdf && readers.isNotEmpty()) Text(
                     if (readers.size == 1) "Read by ${readers.first()}" else "Read by ${readers.size} narrators",
@@ -614,7 +624,7 @@ private fun BookDetails(
                     items(related, key = Audiobook::id) { suggestion ->
                         Column(
                             Modifier.width(116.dp).clip(MaterialTheme.shapes.medium)
-                                .clickable { onOpenRelated(suggestion) },
+                                .clickable { onOpenRelated(suggestion.id) },
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             AudiobookBrowseCover(suggestion, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -916,6 +926,8 @@ internal fun BookLanguageDialog(
     var target by rememberSaveable(book.id) { mutableStateOf(currentLanguage) }
     var chosen by rememberSaveable(book.id) { mutableStateOf(currentVoice) }
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val notice by vm.message.collectAsStateWithLifecycle()
+    LaunchedEffect(target) { vm.dismissMessage() }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text("Narration language") },
@@ -931,9 +943,10 @@ internal fun BookLanguageDialog(
                     }
                 }) { target = it; chosen = if (it == book.language) book.voice else null }
                 ScanAccessStatus(vm, book.language)
-                Text("Translation", style = MaterialTheme.typography.titleMedium)
+                Text("ML Kit translation", style = MaterialTheme.typography.titleMedium)
                 val readiness = TranslationPackSetup(vm, book.language, target, showOriginalNote = true)
-                Text("Offline reading voice", style = MaterialTheme.typography.titleMedium)
+                notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("Android offline reading voice", style = MaterialTheme.typography.titleMedium)
                 val voiceName = NarrationVoiceSetup(target, chosen, vm.library::voices, { chosen = it }, { vm.preview(target, it) })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(

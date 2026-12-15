@@ -1,15 +1,9 @@
 package com.aniket.melodify.app.ui.audiobook
 
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import com.aniket.melodify.app.data.audiobook.SpeechCue
-import com.aniket.melodify.app.data.audiobook.TimingPrecision
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
@@ -24,14 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -46,9 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -57,27 +42,19 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aniket.melodify.app.data.audiobook.Audiobook
 import com.aniket.melodify.app.data.audiobook.BookCursor
 import com.aniket.melodify.app.data.audiobook.BookException
 import com.aniket.melodify.app.data.audiobook.PdfReadPage
 import com.aniket.melodify.app.data.audiobook.PreparedPage
-import com.aniket.melodify.app.data.audiobook.pdfGlowCue
+import com.aniket.melodify.app.data.audiobook.pdfSentenceCue
+import com.aniket.melodify.app.data.audiobook.markerProgress
 import com.aniket.melodify.app.ui.theme.LiquidGlassPreset
 import com.aniket.melodify.app.ui.theme.LocalLiquidGlass
 import com.aniket.melodify.app.ui.theme.isLiquidGlassBackdropSupported
 import com.aniket.melodify.app.ui.theme.liquidGlassChrome
-import com.aniket.melodify.app.ui.theme.liquidGlassSource
-import com.aniket.melodify.app.ui.theme.rememberLayerBackdrop
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -87,26 +64,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aniket.melodify.app.data.lyrics.LyricLine
 import com.aniket.melodify.app.ui.player.LyricsStyle
 import com.aniket.melodify.app.ui.player.LyricsUiState
 import com.aniket.melodify.app.ui.player.ModernLyricsPanel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -121,12 +88,16 @@ internal fun BookReadAlong(
     pauseAutoHide: Boolean,
     theater: Boolean,
     onTheaterChange: (Boolean) -> Unit,
-    onOptions: () -> Unit,
     onFontScaleChange: (Float) -> Unit,
-    dismiss: () -> Unit,
+    sharedTransport: Boolean = false,
+    onControlsVisible: (Boolean) -> Unit,
+    design: com.aniket.melodify.app.data.local.NowPlayingDesign,
+    seekbarStyle: com.aniket.melodify.app.data.local.SeekbarStyle,
+    wavySeekbar: Boolean,
 ) {
     val player = vm.playback.player
     val playerState by player.stateWithoutProgress.collectAsStateWithLifecycle()
+    val playhead = player.progressState.collectAsStateWithLifecycle()
     val preparing by vm.playback.preparing.collectAsStateWithLifecycle()
     val error by vm.playback.error.collectAsStateWithLifecycle()
     val relink = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -137,6 +108,8 @@ internal fun BookReadAlong(
     var following by rememberSaveable(book.id) { mutableStateOf(autoFollow) }
     var retry by remember { mutableStateOf<(() -> Unit)?>(null) }
     var controls by remember { mutableStateOf(true) }
+    val controlsCallback by rememberUpdatedState(onControlsVisible)
+    LaunchedEffect(controls) { controlsCallback(controls) }
     var activity by remember { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
     val manualReadingScroll = remember {
@@ -176,6 +149,7 @@ internal fun BookReadAlong(
     val timing = if (cursor.passage == null) page else clip
     var active by remember(book.id, cursor, timing, currentPage, preparing, playerState.isBuffering) { mutableIntStateOf(-1) }
     var cue by remember(book.id, cursor, timing, currentPage, preparing, playerState.isBuffering) { mutableStateOf<SpeechCue?>(null) }
+    var exactSource by remember(book.id, cursor, timing, currentPage, preparing, playerState.isBuffering) { mutableStateOf(false) }
     LaunchedEffect(player, cursor, timing, currentPage, preparing, playerState.isBuffering) {
         if (!currentPage || preparing || playerState.isBuffering || timing?.timingsValid() != true) return@LaunchedEffect
         val narrated = timing.displayText(translation)
@@ -183,12 +157,15 @@ internal fun BookReadAlong(
             if (player.state.value.current != playerState.current) {
                 active = -1
                 cue = null
+                exactSource = false
                 return@collect
             }
             val paragraph = timing.paragraphAt(progress.positionMs)
             active = cursor.passage ?: paragraph
-            cue = narrated?.getOrNull(paragraph)?.let {
-                timing.activeCue(paragraph, progress.positionMs, it, progress.durationMs)
+            val matched = timing.activeSourceSentence(paragraph, progress.positionMs)
+            exactSource = matched != null
+            cue = matched ?: narrated?.getOrNull(paragraph)?.takeUnless { translation || cursor.passage != null }?.let {
+                timing.activeSentence(paragraph, progress.positionMs, it)
             }
         }
     }
@@ -220,125 +197,100 @@ internal fun BookReadAlong(
             if (index == cursor.passage) clipText.orEmpty() else if (translation) "" else source[index]
         }
     } else page?.displayText(translation)
-    val timed = remember(page, displayed, currentPage, cursor.id, viewed) {
-        if (cursor.passage == null && page != null && displayed != null && page.timingsValid() && currentPage && !preparing) {
-            LyricsUiState.Success(
-                lines = displayed.mapIndexed { i, line -> LyricLine(
-                    timeMs = page.startsMs[i],
-                    durationMs = page.startsMs.getOrNull(i + 1)?.let { it - page.startsMs[i] } ?: 0,
-                    text = line,
-                ) },
-                isSynced = true, source = "PDF narration", trackKey = "${cursor.id}:$viewed",
-            )
+    val timed = remember(timing, translation, currentPage, cursor, preparing) {
+        val text = timing?.displayText(translation)
+        if (timing != null && currentPage && !preparing && timing.timingsValid() && text != null) {
+            val lines = timing.readerSegments(text).map { (start, end, line) ->
+                LyricLine(timeMs = start, durationMs = (end - start).coerceAtLeast(0), text = line)
+            }
+            if (lines.isNotEmpty()) LyricsUiState.Success(lines = lines, isSynced = true,
+                source = "PDF narration", trackKey = "${cursor.id}:$viewed:${cursor.passage}:${cursor.piece}") else null
         } else null
     }
 
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val palette = MaterialTheme.colorScheme
-        val glass = LocalLiquidGlass.current && isLiquidGlassBackdropSupported()
-        val backdrop = rememberLayerBackdrop { drawRect(palette.surface); drawContent() }
-        Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().liquidGlassSource(backdrop.takeIf { glass })) {
-                    Box(Modifier.fillMaxWidth().height(115.dp).background(palette.secondaryContainer.copy(alpha = if (glass) .35f else 0f)))
+    val glass = LocalLiquidGlass.current && isLiquidGlassBackdropSupported()
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        FlowRow(Modifier.fillMaxWidth().liquidGlassChrome(MaterialTheme.shapes.large, enabled = glass,
+            preset = LiquidGlassPreset.Header),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.Center) {
+            FilterChip(selected = !original, onClick = { original = false; reveal() }, label = { Text("Text") })
+            FilterChip(selected = original, onClick = { original = true; reveal() }, label = { Text("Original PDF") })
+            if (controls) {
+                TextButton(onClick = { onTheaterChange(!theater); reveal() }) {
+                    Text(if (theater) "Exit Theater" else "Theater")
                 }
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
-                    FlowRow(Modifier.fillMaxWidth().liquidGlassChrome(MaterialTheme.shapes.large, enabled = glass,
-                        preset = LiquidGlassPreset.Header, backdrop = backdrop),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.Center) {
-                        TextButton(onClick = dismiss) { Text("Close Read Along") }
-                        FilterChip(selected = !original, onClick = { original = false; reveal() }, label = { Text("Text") })
-                        FilterChip(selected = original, onClick = { original = true; reveal() }, label = { Text("Original PDF") })
-                        if (controls) {
-                            TextButton(onClick = { onTheaterChange(!theater); reveal() }) {
-                                Text(if (theater) "Exit Theater" else "Theater")
-                            }
-                            IconButton(onClick = onOptions) { Icon(Icons.Rounded.MoreVert, "Audiobook options") }
-                        }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(manualReadingScroll).pointerInput(book.id) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.changedToDownIgnoreConsumed() || it.pressed }) reveal()
+                }
+            }
+        }) {
+            tabs.SaveableStateProvider(if (original) "original" else "text") {
+                when {
+                    original -> OriginalPage(vm, book, viewed, source,
+                        displayed.orEmpty(), active, following, lyricsStyle,
+                        sentence = cue, verifiedSource = exactSource, progressMs = { playhead.value.positionMs },
+                        pdfScroll, pdfHorizontal, showZoom = controls, seek = ::seek,
+                        findPdfAgain = { relink.launch(arrayOf("application/pdf")) })
+                    timed != null -> CompositionLocalProvider(
+                        com.aniket.melodify.app.ui.player.LocalReadAlongFollow provides following,
+                            com.aniket.melodify.app.ui.player.LocalNarrationFocus provides true,
+                    ) { ModernLyricsPanel(
+                        state = playerState, player = player, lyricsState = timed,
+                        lyricsStyle = lyricsStyle, lyricsFontScale = fontScale,
+                        onLyricsFontScaleChange = onFontScaleChange,
+                        isFullscreen = true, controlsAutoHideSeconds = 0,
+                        controlsVisibleState = true,
+                        bookReading = true,
+                        modifier = Modifier.fillMaxSize(),
+                    ) }
+                    else -> Column(Modifier.align(Alignment.Center).padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (page != null && translation && displayed == null)
+                            "This saved audio has no matching translated text. The original page is still available."
+                            else "Read Along appears once this page’s narration has been prepared.")
+                        if (!currentPage) Button(onClick = { seek(null) }) { Text("Go to this page") }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(manualReadingScroll).pointerInput(book.id) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.any { it.changedToDownIgnoreConsumed() || it.pressed }) reveal()
-                            }
-                        }
-                    }) {
-                        tabs.SaveableStateProvider(if (original) "original" else "text") {
-                            when {
-                                original -> OriginalPage(vm, book, viewed, source,
-                                    displayed.orEmpty(), active, following, lyricsStyle,
-                                    pdfScroll, pdfHorizontal, showZoom = controls, seek = ::seek,
-                                    findPdfAgain = { relink.launch(arrayOf("application/pdf")) })
-                                currentPage && source.isNotEmpty() && (cursor.passage != null || timing?.cues?.isNotEmpty() == true) -> PassageText(
-                                    if (cursor.passage == null) page?.text ?: source else source,
-                                    displayed.orEmpty(), active, cue, following, translation, book.language,
-                                    cursor.language, fontScale, lyricsStyle, onManualScroll = { following = false }, seek = ::seek,
-                                )
-                                timed != null -> CompositionLocalProvider(
-                                    com.aniket.melodify.app.ui.player.LocalReadAlongFollow provides following,
-                                ) { ModernLyricsPanel(
-                                    state = playerState, player = player, lyricsState = timed,
-                                    lyricsStyle = lyricsStyle, lyricsFontScale = fontScale,
-                                    onLyricsFontScaleChange = onFontScaleChange,
-                                    isFullscreen = true, controlsAutoHideSeconds = 0,
-                                    controlsVisibleState = true,
-                                    bookReading = true,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) }
-                                else -> Column(Modifier.align(Alignment.Center).padding(16.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(if (page != null && translation && displayed == null)
-                                        "This saved audio has no matching translated text. The original page is still available."
-                                        else "Read Along appears once this page’s narration has been prepared.")
-                                    if (!currentPage) Button(onClick = { seek(null) }) { Text("Go to this page") }
-                                }
-                            }
-                        }
+                }
+            }
+        }
+        if (controls || preparing || error != null) {
+            Column(Modifier.fillMaxWidth().pointerInput(book.id) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed }) reveal()
                     }
-                    if (controls || preparing || error != null) {
-                        Column(Modifier.fillMaxWidth().pointerInput(book.id) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.any { it.pressed }) reveal()
-                                }
-                            }
-                        }) {
-                            if (preparing || playerState.isBuffering) {
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
-                                Text("Preparing page…", style = MaterialTheme.typography.labelMedium)
-                            }
-                            if (error != null) {
-                                Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                                retry?.let { TextButton(onClick = it) { Text("Retry") } }
-                            }
-                            if (!following || !currentPage) TextButton(onClick = {
-                                viewed = cursor.index; following = true; reveal()
-                            }) { Text("Back to audio") }
-                            if (controls) {
-                                Text("Page ${viewed + 1} of ${book.pages}", style = MaterialTheme.typography.labelMedium)
-                                BookSeekBar(player)
-                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(enabled = cursor.index > 0, onClick = {
-                                        vm.playback.play(book, chapter = cursor.index - 1, preservePlayIntent = true); reveal()
-                                    }) { Text("Previous") }
-                                    IconButton(onClick = { player.seekTo((player.progressState.value.positionMs - 10_000).coerceAtLeast(0)); reveal() }) {
-                                        Icon(Icons.Rounded.Replay10, "Back 10 seconds")
-                                    }
-                                    TextButton(onClick = { player.togglePlayPause(); reveal() }) { Text(if (playerState.isPlaying) "Pause" else "Play") }
-                                    IconButton(onClick = {
-                                        val p = player.progressState.value
-                                        player.seekTo((p.positionMs + 10_000).coerceAtMost(p.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)); reveal()
-                                    }) { Icon(Icons.Rounded.Forward10, "Forward 10 seconds") }
-                                    TextButton(enabled = cursor.index + 1 < book.sectionCount, onClick = {
-                                        vm.playback.play(book, chapter = cursor.index + 1, preservePlayIntent = true); reveal()
-                                    }) { Text("Next") }
-                                }
-                            }
-                        }
-                    }
+                }
+            }) {
+                if (preparing || playerState.isBuffering) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Preparing page…", style = MaterialTheme.typography.labelMedium)
+                }
+                if (error != null) {
+                    Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    retry?.let { TextButton(onClick = it) { Text("Retry") } }
+                }
+                if (!following || !currentPage) TextButton(onClick = {
+                    viewed = cursor.index; following = true; reveal()
+                }) { Text("Back to audio") }
+                if (controls && !sharedTransport) {
+                    Text("Page ${viewed + 1} of ${book.pages}", style = MaterialTheme.typography.labelMedium)
+                    com.aniket.melodify.app.ui.player.SeekBar(
+                        progressState = player.progressState, isPlaying = playerState.isPlaying,
+                        trackKey = "${cursor.id}:${cursor.index}:${cursor.passage}:${cursor.piece}",
+                        seekbarStyle = seekbarStyle, wavyEnabled = wavySeekbar,
+                        onSeek = player::seekTo, isTranslucent = glass,
+                        fallbackDurationMs = playerState.durationMs,
+                    )
+                    com.aniket.melodify.app.ui.player.MainControls(
+                        state = playerState, player = player, isTranslucent = glass, design = design,
+                    )
                 }
             }
         }
@@ -368,77 +320,6 @@ private fun rememberReaderAccessibility(): Boolean {
 }
 
 @Composable
-private fun PassageText(
-    source: List<String>, spoken: List<String>, active: Int, cue: SpeechCue?, follow: Boolean, translated: Boolean,
-    originalLanguage: String, narrationLanguage: String, fontScale: Float, lyricsStyle: LyricsStyle,
-    onManualScroll: () -> Unit, seek: (Int) -> Unit,
-) {
-    val list = rememberLazyListState()
-    val latestScroll by rememberUpdatedState(onManualScroll)
-    LaunchedEffect(list) {
-        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) latestScroll() }
-    }
-    LaunchedEffect(active, follow, source.size) {
-        if (follow && active in source.indices) list.scrollToItem(active + 1)
-    }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Text(
-                if (translated) "${languageName(narrationLanguage)} narration · ${languageName(originalLanguage)} PDF"
-                else "${languageName(originalLanguage)} · Original narration",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        }
-        itemsIndexed(source) { index, original ->
-            var showOriginal by rememberSaveable(original) { mutableStateOf(false) }
-            val selected = active == index
-            val text = spoken.getOrNull(index)?.takeIf(String::isNotBlank)
-            val colors = MaterialTheme.colorScheme
-            val highlight = cue?.takeIf { selected && text != null && it.start in text.indices && it.end <= text.length }
-            val glow = if (selected && lyricsStyle != LyricsStyle.OLD)
-                Shadow(colors.primary.copy(alpha = .48f), blurRadius = if (lyricsStyle == LyricsStyle.HALO) 10f else 6f)
-            else null
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = if (selected && highlight == null) colors.secondaryContainer else colors.surface,
-                modifier = Modifier.fillMaxWidth().semantics { if (selected) stateDescription = "Now reading" },
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    if (selected) Text(
-                        when (highlight?.precision) {
-                            TimingPrecision.WORD -> "Now reading · Word timing"
-                            TimingPrecision.SENTENCE -> "Now reading · Sentence timing"
-                            else -> "Now reading · Paragraph timing"
-                        }, style = MaterialTheme.typography.labelMedium,
-                    )
-                    SelectionContainer {
-                        val body = text ?: if (translated) "Translation available when prepared" else original
-                        Text(buildAnnotatedString {
-                            append(body)
-                            if (highlight != null) addStyle(SpanStyle(
-                                color = colors.onPrimaryContainer, background = colors.primaryContainer,
-                                fontWeight = FontWeight.SemiBold, shadow = glow,
-                            ), highlight.start, highlight.end)
-                        }, style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = (17 * fontScale).sp, lineHeight = (27 * fontScale).sp,
-                            shadow = glow.takeIf { highlight == null },
-                        ))
-                    }
-                    Row {
-                        TextButton(onClick = { seek(index) }) { Text("Listen here") }
-                        if (translated) TextButton(onClick = { showOriginal = !showOriginal }) {
-                            Text("${if (showOriginal) "Hide" else "Show"} ${languageName(originalLanguage)}")
-                        }
-                    }
-                    if (showOriginal) SelectionContainer { Text(original, style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun OriginalPage(
     vm: AudiobooksViewModel,
     book: Audiobook,
@@ -448,6 +329,9 @@ private fun OriginalPage(
     active: Int,
     following: Boolean,
     lyricsStyle: LyricsStyle,
+    sentence: SpeechCue?,
+    verifiedSource: Boolean,
+    progressMs: () -> Long,
     scroll: androidx.compose.foundation.ScrollState,
     horizontal: androidx.compose.foundation.ScrollState,
     showZoom: Boolean,
@@ -476,7 +360,9 @@ private fun OriginalPage(
             TextButton(enabled = zoom > 1f, onClick = { zoom = (zoom - .5f).coerceAtLeast(1f) }) { Text("Zoom out") }
             TextButton(enabled = zoom < 2.5f, onClick = { zoom = (zoom + .5f).coerceAtMost(2.5f) }) { Text("Zoom in") }
         }
-        val cue = remember(active, ready, narrated) { pdfGlowCue(active, ready.regions, narrated) }
+        val cue = remember(active, ready, narrated, sentence, source, verifiedSource) {
+            pdfSentenceCue(active, sentence, source, ready.regions, ready.glyphs, narrated, verifiedSource)
+        }
         cue.spokenPassage?.let { passage ->
             key(index, active, passage) { SpokenPassageGlow(passage, lyricsStyle) }
         }
@@ -489,7 +375,7 @@ private fun OriginalPage(
             val density = androidx.compose.ui.platform.LocalDensity.current
             val imageHeightPx = with(density) { height.toPx() }
             val activeRects = cue.rects
-            LaunchedEffect(following, index, active, ready, zoom) {
+            LaunchedEffect(following, index, active, ready, zoom, sentence?.start) {
                 if (following && activeRects.isNotEmpty()) {
                     scroll.scrollTo((activeRects.first().top * imageHeightPx - 120).toInt().coerceIn(0, scroll.maxValue))
                 }
@@ -507,7 +393,8 @@ private fun OriginalPage(
                 )) {
                     Image(image, "Original PDF page ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                     if (activeRects.isNotEmpty()) {
-                        PdfGlyphGlow(ready.bitmap, activeRects, lyricsStyle, highlight, Modifier.fillMaxSize())
+                        PageHighlighter(activeRects, sentence.takeIf { cue.progressive }, progressMs,
+                            lyricsStyle, highlight, Modifier.fillMaxSize())
                     }
                 }
             }
@@ -515,27 +402,32 @@ private fun OriginalPage(
     }
 }
 
-/** Masks the original dark glyph pixels. Never paint a colored rectangle over a PDF. */
+/** Reveal a translucent marker behind the visible ink, using the audio playhead, not a timer. */
 @Composable
-private fun PdfGlyphGlow(
-    bitmap: android.graphics.Bitmap,
+private fun PageHighlighter(
     rects: List<com.aniket.melodify.app.data.audiobook.ReadRect>,
+    sentence: SpeechCue?,
+    positionMs: () -> Long,
     style: LyricsStyle,
     color: Color,
     modifier: Modifier,
 ) {
     val pulse = rememberPdfGlowPulse(style)
-    // Discard the old mask immediately on seek, passage change, or confidence recovery.
-    val mask by key(bitmap, rects) { pdfGlyphMask(bitmap, rects) }
-    val image = mask ?: return
-    Box(modifier) {
-        Image(image, null, Modifier.fillMaxSize().blur(if (style == LyricsStyle.HALO) 7.dp else 4.dp)
-            .graphicsLayer { alpha = pulse.value }, contentScale = ContentScale.FillBounds,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color))
-        Image(image, null, Modifier.fillMaxSize().graphicsLayer {
-            alpha = if (style == LyricsStyle.OLD) .62f else .42f + .45f * pulse.value
-        }, contentScale = ContentScale.FillBounds,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color))
+    val weights = remember(rects) { rects.map { it.right - it.left } }
+    val total = remember(weights) { weights.sum() }
+    Canvas(modifier) {
+        val fraction = sentence?.let { markerProgress(positionMs(), it.fromMs, it.untilMs) } ?: 1f
+        var remaining = total * fraction
+        rects.forEachIndexed { i, rect ->
+            val painted = remaining.coerceIn(0f, weights[i])
+            if (painted > 0f) drawRoundRect(
+                color.copy(alpha = if (style == LyricsStyle.OLD) .27f else .20f + .10f * pulse.value),
+                topLeft = Offset(rect.left * size.width, rect.top * size.height),
+                size = Size(painted * size.width, (rect.bottom - rect.top) * size.height),
+                cornerRadius = CornerRadius(2.dp.toPx()),
+            )
+            remaining -= weights[i]
+        }
     }
 }
 
@@ -579,37 +471,3 @@ private fun rememberPdfGlowPulse(style: LyricsStyle): State<Float> {
         )
     } else rememberUpdatedState(.82f)
 }
-
-@Composable
-private fun pdfGlyphMask(
-    bitmap: android.graphics.Bitmap,
-    rects: List<com.aniket.melodify.app.data.audiobook.ReadRect>,
-): State<androidx.compose.ui.graphics.ImageBitmap?> =
-    produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, bitmap, rects) {
-        value = null
-        value = withContext(Dispatchers.Default) {
-            val w = bitmap.width
-            val h = bitmap.height
-            if (w < 1 || h < 1 || w.toLong() * h > 8_000_000L) return@withContext null
-            val target = IntArray(w * h)
-            rects.forEach { rect ->
-                val l = (rect.left * w).toInt().coerceIn(0, w - 1)
-                val r = (rect.right * w).toInt().coerceIn(l + 1, w)
-                val t = (rect.top * h).toInt().coerceIn(0, h - 1)
-                val b = (rect.bottom * h).toInt().coerceIn(t + 1, h)
-                val row = IntArray(r - l)
-                for (y in t until b) {
-                    bitmap.getPixels(row, 0, row.size, l, y, row.size, 1)
-                    for (x in row.indices) {
-                        val pixel = row[x]
-                        val luminance = (android.graphics.Color.red(pixel) * 54 +
-                            android.graphics.Color.green(pixel) * 183 + android.graphics.Color.blue(pixel) * 19) / 256
-                        val ink = (215 - luminance).coerceIn(0, 185)
-                        val index = y * w + l + x
-                        target[index] = maxOf(android.graphics.Color.alpha(target[index]), ink) shl 24
-                    }
-                }
-            }
-            android.graphics.Bitmap.createBitmap(target, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-        }
-    }

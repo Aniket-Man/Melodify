@@ -25,7 +25,7 @@ import kotlinx.coroutines.ensureActive
 @kotlinx.serialization.Serializable
 internal data class PdfSourcePage(val text: List<String>, val regions: List<List<ReadRect>>? = null)
 
-internal data class PdfReadPage(val bitmap: Bitmap, val regions: List<List<ReadRect>>)
+internal data class PdfReadPage(val bitmap: Bitmap, val regions: List<List<ReadRect>>, val glyphs: List<List<ReadGlyph>> = emptyList())
 
 internal class PdfBooks(private val context: Context) {
     private val ocr = PdfOcr(context)
@@ -98,10 +98,12 @@ internal class PdfBooks(private val context: Context) {
         val uri = Uri.parse(requireNotNull(book.document))
         return withDocument(uri) { pdf ->
             if (index !in 0 until pdf.numberOfPages) throw BookException("That page is unavailable.")
-            val regions = verified ?: when {
+            var glyphs: List<List<ReadGlyph>> = emptyList()
+            val regions = when {
                 source.isEmpty() -> emptyList()
-                BookText.isReadable(text(pdf, index)) -> selectableRegions(pdf, index, source)
-                else -> ocr.regions(uri, index, book.language, source)
+                BookText.isReadable(text(pdf, index)) ->
+                    selectableRegions(pdf, index, source) { glyphs = it }.ifEmpty { verified.orEmpty() }
+                else -> verified ?: ocr.regions(uri, index, book.language, source)
             }
             val descriptor = resolver.openFileDescriptor(uri, "r")
                 ?: throw BookException("Melodify can’t access this PDF. Choose Find PDF again.")
@@ -120,7 +122,7 @@ internal class PdfBooks(private val context: Context) {
                     try {
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        PdfReadPage(bitmap, regions)
+                        PdfReadPage(bitmap, regions, glyphs)
                     } catch (error: Exception) {
                         bitmap.recycle()
                         throw error
@@ -130,7 +132,9 @@ internal class PdfBooks(private val context: Context) {
         }
     }
 
-    private fun selectableRegions(pdf: PDDocument, index: Int, source: List<String>): List<List<ReadRect>> {
+    private fun selectableRegions(
+        pdf: PDDocument, index: Int, source: List<String>, details: ((List<List<ReadGlyph>>) -> Unit)? = null,
+    ): List<List<ReadRect>> {
         val page = pdf.getPage(index)
         val crop = page.cropBox
         // Only draw when the extraction and Android renderer can share this coordinate space.
@@ -138,6 +142,8 @@ internal class PdfBooks(private val context: Context) {
             crop.lowerLeftX != 0f || crop.lowerLeftY != 0f || page.userUnit != 1f) return emptyList()
         val groups = mutableListOf<Pair<String, List<ReadRect>>>()
         val words = StringBuilder()
+        val glyphGroups = mutableListOf<List<ReadGlyph>>()
+        val glyphs = mutableListOf<ReadGlyph>()
         val line = mutableListOf<ReadRect>()
         val lines = mutableListOf<ReadRect>()
         var unreliable = false
@@ -147,14 +153,23 @@ internal class PdfBooks(private val context: Context) {
         }
         fun finishParagraph() {
             finishLine()
-            if (words.isNotBlank()) groups += words.toString() to lines.toList()
+            if (words.isNotBlank()) {
+                groups += words.toString() to lines.toList()
+                glyphGroups += glyphs.toList()
+            }
+            glyphs.clear()
             words.clear()
             lines.clear()
         }
         val stripper = object : PDFTextStripper() {
             override fun writeString(text: String, textPositions: List<TextPosition>) {
+                var offset = words.length
+                val exact = details != null && textPositions.joinToString("") { it.unicode.orEmpty() } == text
                 words.append(text)
                 for (position in textPositions) {
+                    val chars = position.unicode.orEmpty()
+                    val begin = offset
+                    offset += chars.length
                     if (position.dir != 0f) unreliable = true
                     val x = position.x
                     val y = position.y
@@ -162,7 +177,10 @@ internal class PdfBooks(private val context: Context) {
                         x / crop.width, (y - position.height - 1f) / crop.height,
                         (x + position.width) / crop.width, (y + 2f) / crop.height,
                     )
-                    if (box.isUsable()) line += box.clipped() else if (!position.unicode.isNullOrBlank()) unreliable = true
+                    if (box.isUsable()) {
+                        line += box.clipped()
+                        if (exact && chars.isNotBlank()) glyphs += ReadGlyph(begin, offset, box.clipped())
+                    } else if (chars.isNotBlank()) unreliable = true
                 }
             }
 
@@ -176,6 +194,10 @@ internal class PdfBooks(private val context: Context) {
         stripper.getText(pdf)
         finishParagraph()
         if (unreliable) return emptyList()
+        if (details != null && groups.size == source.size) details(groups.mapIndexed { i, group ->
+            // Do not reuse offsets if normalization, OCR, or PDF ordering changed the text.
+            if (group.first == source[i]) glyphGroups[i] else emptyList()
+        })
         return verifiedParagraphRegions(source, groups)
     }
 

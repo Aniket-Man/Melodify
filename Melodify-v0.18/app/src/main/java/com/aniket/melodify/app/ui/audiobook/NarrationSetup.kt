@@ -82,6 +82,7 @@ internal fun TranslationPackSetup(
     val reader by vm.library.readerSettings.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var refresh by remember(source, target) { mutableIntStateOf(0) }
+    var confirmed by remember(source, target) { mutableStateOf(false) }
     var readiness by remember(source, target) { mutableStateOf(when {
         !supported -> PackReadiness.UNSUPPORTED
         !translated -> PackReadiness.ORIGINAL
@@ -89,6 +90,7 @@ internal fun TranslationPackSetup(
     }) }
     LaunchedEffect(source, target, supported, translated, refresh, busy) {
         if (supported && translated && !busy) {
+            if (confirmed) return@LaunchedEffect
             readiness = PackReadiness.CHECKING
             readiness = try {
                 if (vm.library.modelsReady(source, target)) PackReadiness.INSTALLED else PackReadiness.MISSING
@@ -107,17 +109,23 @@ internal fun TranslationPackSetup(
             style = MaterialTheme.typography.bodySmall,
         )
         PackReadiness.CHECKING -> Text("Checking translation packs…")
-        PackReadiness.ERROR -> {
-            Text("Couldn’t check the installed translation packs.")
-            BookOptionButton("Check packs again", enabled = !busy) { refresh++ }
-        }
         PackReadiness.INSTALLED -> Text("Translation packs installed · works offline")
-        PackReadiness.MISSING -> {
-            Text("Translation packs aren’t installed. You can download them even if a reading voice is missing.",
-                style = MaterialTheme.typography.bodySmall)
+        PackReadiness.ERROR, PackReadiness.MISSING -> {
+            Text(
+                if (readiness == PackReadiness.ERROR) "Couldn’t read the pack list. You can still download the translation."
+                else "Download the translation separately from the Android reading voice.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (showWifiToggle) ToggleLine("Download packs on Wi-Fi only", reader.wifiOnlyTranslation, vm.library::setTranslationWifiOnly)
-            if (showDownload) BookOptionButton("Download translation packs", "${languageName(source)} → ${languageName(target)}", enabled = !busy) {
-                vm.installTranslationPacks(source, target, reader.wifiOnlyTranslation) { refresh++ }
+            if (showDownload) BookOptionButton("Download translation packs",
+                "${languageName(source)} → ${languageName(target)}", enabled = !busy) {
+                vm.installTranslationPacks(source, target, reader.wifiOnlyTranslation) {
+                    confirmed = true
+                    readiness = PackReadiness.INSTALLED
+                }
+            }
+            if (readiness == PackReadiness.ERROR) TextButton(enabled = !busy, onClick = { refresh++ }) {
+                Text("Check packs again")
             }
         }
     }
@@ -200,15 +208,15 @@ internal fun NarrationVoiceSetup(
         selected == null -> Text("No installed offline ${languageName(language)} voice was found. Android’s voice engine supplies voices; availability varies by phone.")
         else -> VoicePicker(result.voices, selected.name, onSelect, onPreview)
     }
-    if (!result.checking && selected == null) {
-        BookOptionButton("Open Android voice downloads") {
+    if (!result.checking) {
+        BookOptionButton(if (selected == null) "Open Android voice downloads" else "Manage Android voices") {
             val installed = runCatching { context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }.isSuccess
             if (!installed) {
                 val settings = runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }.isSuccess
                 if (!settings) runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
             }
         }
-        BookOptionButton("Check voices again") { refresh++ }
+        if (selected == null) BookOptionButton("Check voices again") { refresh++ }
     }
     return selected?.name
 }
