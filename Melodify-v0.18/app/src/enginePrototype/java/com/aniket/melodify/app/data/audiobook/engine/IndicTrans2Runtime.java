@@ -22,6 +22,8 @@ public final class IndicTrans2Runtime implements AutoCloseable {
         try (OrtSession.SessionOptions settings = new OrtSession.SessionOptions()) {
             settings.setIntraOpNumThreads(Math.max(1, Math.min(4, threads)));
             settings.setInterOpNumThreads(1);
+            // Compare pinned INT8 fixtures without platform-dependent graph fusion.
+            settings.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT);
             e = env.createSession(verifiedPack.resolve("encoder_model.onnx").toString(), settings);
             i = env.createSession(verifiedPack.resolve("decoder_model.onnx").toString(), settings);
             c = env.createSession(verifiedPack.resolve("decoder_with_past_model.onnx").toString(), settings);
