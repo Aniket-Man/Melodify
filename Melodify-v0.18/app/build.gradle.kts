@@ -398,7 +398,11 @@ android {
         debug {
             if (testNativeAudiobooks) {
                 externalNativeBuild {
-                    cmake { arguments += "-DMELODIFY_SENTENCEPIECE_PROTOTYPE=ON" }
+                    cmake {
+                        arguments += "-DMELODIFY_SENTENCEPIECE_PROTOTYPE=ON"
+                        // The app only needs these libraries, not the SentencePiece CLI programs.
+                        targets.addAll(listOf("lastwave_audio", "melodify_sentencepiece"))
+                    }
                 }
             }
             if (providers.gradleProperty("hybridSideBySide").orNull == "true") {
