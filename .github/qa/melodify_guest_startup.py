@@ -19,15 +19,26 @@ def tap(node):
 def crash():
     return adb("logcat","-d","-b","crash","-v","threadtime",check=False)
 def checkpoint(mode, label):
-    crash_log = crash()
-    (temp/f"guest-{mode}-crash.log").write_text(crash_log)
-    foreground = adb("shell","dumpsys","activity","activities")
-    resumed = [l for l in foreground.splitlines() if "ResumedActivity" in l or "topResumedActivity" in l]
-    if pkg in crash_log or not any(pkg in l for l in resumed):
-        raise AssertionError(f"{mode} {label}: Melodify not healthy in foreground: {resumed!r}\n{crash_log[-12000:]}")
-    raw, nodes = view()
-    (temp/f"guest-{mode}-{label}.xml").write_text(raw)
-    assert any("Audiobooks" in n.get("text","") or "Audiobooks" in n.get("content-desc","") for n in nodes), f"{mode} {label}: missing Home Audiobooks tab"
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        crash_log = crash()
+        (temp/f"guest-{mode}-crash.log").write_text(crash_log)
+        foreground = adb("shell","dumpsys","activity","activities")
+        resumed = [l for l in foreground.splitlines() if "ResumedActivity" in l or "topResumedActivity" in l]
+        if pkg in crash_log or not any(pkg in l for l in resumed):
+            raise AssertionError(f"{mode} {label}: Melodify not healthy in foreground: {resumed!r}\n{crash_log[:6000]}")
+        raw, nodes = view()
+        (temp/f"guest-{mode}-{label}.xml").write_text(raw)
+        if any("Audiobooks" in n.get("text","") or "Audiobooks" in n.get("content-desc","") for n in nodes):
+            print(f"PASS: {mode} {label}: Home is open")
+            return
+        if any(n.get("text", "").strip() == "Get better recommendations" for n in nodes):
+            dismiss = next((n for n in nodes if n.get("text", "").strip() == "OK, thanks"), None)
+            if dismiss is not None:
+                print(f"{mode} {label}: dismissing optional recommendations dialog")
+                tap(dismiss)
+        time.sleep(1)
+    raise AssertionError(f"{mode} {label}: missing Home Audiobooks tab")
 def run_case(mode):
     adb("shell","pm","clear",pkg)
     adb("logcat","-c")
