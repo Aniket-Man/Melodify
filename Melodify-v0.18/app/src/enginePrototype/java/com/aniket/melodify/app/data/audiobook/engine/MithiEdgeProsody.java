@@ -110,17 +110,21 @@ public final class MithiEdgeProsody implements AutoCloseable {
         private final Map<String,JSONObject> levels=new HashMap<>();
         DepthWeights(Path schema,Path binary)throws IOException{
             if(Files.size(schema)>100_000||Files.size(binary)>4_000_000)throw new IOException("Unexpected depth model size");
-            JSONObject config=new JSONObject(new String(Files.readAllBytes(schema),java.nio.charset.StandardCharsets.UTF_8));
-            if(config.getInt("d")!=HIDDEN)throw new IOException("Unexpected hidden width");
-            JSONArray arr=config.getJSONArray("tensors");
-            for(int i=0;i<arr.length();i++){
-                JSONObject x=arr.getJSONObject(i);
-                if(levels.put(x.getString("name")+":"+x.getString("part"),x)!=null)throw new IOException("Duplicate tensor");
-            }
-            data=ByteBuffer.wrap(Files.readAllBytes(binary)).order(ByteOrder.LITTLE_ENDIAN);
-            for(int i=0;i<HEADS;i++){
-                w1[i]=matrix("w1_"+i,DEPTH,HIDDEN);b1[i]=floats("b1_"+i,DEPTH);
-                w2[i]=matrix("w2_"+i,REL[i],DEPTH);b2[i]=floats("b2_"+i,REL[i]);emb[i]=matrix("emb_"+i,ABS[i],HIDDEN);
+            try {
+                JSONObject config=new JSONObject(new String(Files.readAllBytes(schema),java.nio.charset.StandardCharsets.UTF_8));
+                if(config.getInt("d")!=HIDDEN)throw new IOException("Unexpected hidden width");
+                JSONArray arr=config.getJSONArray("tensors");
+                for(int i=0;i<arr.length();i++){
+                    JSONObject x=arr.getJSONObject(i);
+                    if(levels.put(x.getString("name")+":"+x.getString("part"),x)!=null)throw new IOException("Duplicate tensor");
+                }
+                data=ByteBuffer.wrap(Files.readAllBytes(binary)).order(ByteOrder.LITTLE_ENDIAN);
+                for(int i=0;i<HEADS;i++){
+                    w1[i]=matrix("w1_"+i,DEPTH,HIDDEN);b1[i]=floats("b1_"+i,DEPTH);
+                    w2[i]=matrix("w2_"+i,REL[i],DEPTH);b2[i]=floats("b2_"+i,REL[i]);emb[i]=matrix("emb_"+i,ABS[i],HIDDEN);
+                }
+            } catch (JSONException error) {
+                throw new IOException("Invalid depth model JSON",error);
             }
         }
         float[] floats(String k,int... dims)throws IOException{
@@ -143,12 +147,16 @@ public final class MithiEdgeProsody implements AutoCloseable {
         int offset(String key,String part,String type,int[] dims,int length)throws IOException{
             JSONObject t=levels.get(key+":"+part);
             if(t==null||!type.equals(t.optString("dtype")))throw new IOException("Missing depth tensor "+key);
-            JSONArray d=t.getJSONArray("shape");
-            if(d.length()!=dims.length)throw new IOException("Unexpected depth tensor rank");
-            for(int i=0;i<dims.length;i++)if(d.getInt(i)!=dims[i])throw new IOException("Unexpected depth tensor dimension");
-            int off=t.getInt("offset");
-            if(off<0||off>data.capacity()-length)throw new IOException("Invalid depth tensor slice");
-            return off;
+            try {
+                JSONArray d=t.getJSONArray("shape");
+                if(d.length()!=dims.length)throw new IOException("Unexpected depth tensor rank");
+                for(int i=0;i<dims.length;i++)if(d.getInt(i)!=dims[i])throw new IOException("Unexpected depth tensor dimension");
+                int off=t.getInt("offset");
+                if(off<0||off>data.capacity()-length)throw new IOException("Invalid depth tensor slice");
+                return off;
+            } catch (JSONException error) {
+                throw new IOException("Invalid depth tensor metadata",error);
+            }
         }
         static double gelu(double x){
             // Abramowitz-Stegun erf approximation; max absolute error <1.5e-7 in erf.

@@ -2,6 +2,7 @@ package com.aniket.melodify.app.data.audiobook.engine;
 
 import ai.onnxruntime.OrtException;
 import org.json.JSONObject;
+import org.json.JSONException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,8 +26,9 @@ public final class IndicTrans2TextEngine implements AutoCloseable {
         sourceDict=dictionary(pack.resolve("dict.SRC.json"));
         JSONObject dst=dictionary(pack.resolve("dict.TGT.json"));
         Map<Integer,String> inverse=new HashMap<>();
-        for(String piece:dst.keySet()){
-            int id=dst.getInt(piece);
+        for(Iterator<String> pieces=dst.keys();pieces.hasNext();){
+            String piece=pieces.next();
+            int id=tokenId(dst,piece);
             if(id<0||inverse.put(id,piece)!=null)throw new IOException("Invalid Indic vocabulary");
         }
         targetDict=Collections.unmodifiableMap(inverse);
@@ -41,7 +43,18 @@ public final class IndicTrans2TextEngine implements AutoCloseable {
         src=s;tgt=d;
     }
     private static JSONObject dictionary(Path p)throws IOException {
-        return new JSONObject(new String(Files.readAllBytes(p),StandardCharsets.UTF_8));
+        try {
+            return new JSONObject(new String(Files.readAllBytes(p),StandardCharsets.UTF_8));
+        } catch (JSONException error) {
+            throw new IOException("Invalid Indic vocabulary JSON",error);
+        }
+    }
+    private static int tokenId(JSONObject dictionary,String piece)throws IOException {
+        try {
+            return dictionary.getInt(piece);
+        } catch (JSONException error) {
+            throw new IOException("Invalid Indic token ID",error);
+        }
     }
     public synchronized String translateEnglishSentence(String text, String language)throws IOException,OrtException {
         String tag;
@@ -56,7 +69,7 @@ public final class IndicTrans2TextEngine implements AutoCloseable {
         List<String> p=src.encode(pre);
         if(p.size()>253)throw new IOException("Sentence requires chunking");
         int[] ids=new int[p.size()+3];
-        ids[0]=sourceDict.getInt("eng_Latn");ids[1]=sourceDict.getInt(tag);
+        ids[0]=tokenId(sourceDict,"eng_Latn");ids[1]=tokenId(sourceDict,tag);
         ids[ids.length-1]=2;
         for(int j=0;j<p.size();j++)ids[j+2]=sourceDict.optInt(p.get(j),3);
         int[] translated=runtime.infer(ids,255);
