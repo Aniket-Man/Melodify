@@ -76,7 +76,19 @@ jobs:
           set -euo pipefail
           sdk="$ANDROID_HOME"
           adb="$sdk/platform-tools/adb"
-          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name melodify-native --package "system-images;android-35;google_apis;x86_64" <<< no
+          # Keep avdmanager and the emulator on the same private AVD registry.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/melodify-android-home"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_name=melodify-native
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name "$avd_name" --path "$ANDROID_AVD_HOME/$avd_name.avd" --package "system-images;android-35;google_apis;x86_64" <<< no
+          # avdmanager and newer emulator bundles may resolve the registry differently.
+          # Write the pointer explicitly but don't mask failures to create the device data.
+          test -s "$ANDROID_AVD_HOME/$avd_name.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/$avd_name.avd" > "$ANDROID_AVD_HOME/$avd_name.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx "$avd_name"
           emulator="$sdk/emulator/emulator"
           "$emulator" -version
           "$emulator" -accel-check
