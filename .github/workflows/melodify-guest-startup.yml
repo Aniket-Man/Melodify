@@ -33,19 +33,16 @@ jobs:
           sudo chmod a+rw /dev/kvm
           echo no | "$avdmanager" create avd --force -n guest-startup -k "system-images;android-35;google_apis;x86_64" --device pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd guest-startup -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim >"$RUNNER_TEMP/guest-emulator.log" 2>&1 </dev/null &
-      - name: Build a minified x86_64 test APK with a disposable signing key
+      - name: Build the x86_64 release variant with an ephemeral QA key
+        env:
+          RELEASE_STORE_PASSWORD: guest-qa-local
+          RELEASE_KEY_ALIAS: release_key
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/build.gradle.kts")
-          s = p.read_text()
-          old = '        debug {\n'
-          assert s.count(old) == 1
-          p.write_text(s.replace(old, old + '            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n'))
-          PY
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/guest-qa.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$RELEASE_STORE_FILE" -storepass "$RELEASE_STORE_PASSWORD" -keypass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" -keyalg RSA -keysize 2048 -dname 'CN=Melodify Ephemeral QA' -validity 2
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -PtargetAbis=x86_64 --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease -PtargetAbis=x86_64 --no-daemon --stacktrace
       - name: Exercise guest login and guest relaunch
         run: python3 ../.github/qa/melodify_guest_startup.py
       - uses: actions/upload-artifact@v4

@@ -62,7 +62,7 @@ for _ in range(120):
     time.sleep(3)
 else: raise SystemExit("Emulator did not boot")
 adb("shell","input","keyevent","82")
-apps=list(Path("app/build/outputs/apk/debug").rglob("*.apk"))
+apps=list(Path("app/build/outputs/apk/release").rglob("*.apk"))
 assert len(apps)==1, apps
 adb("install", "-r", str(apps[0]), timeout=120)
 failures=[]
