@@ -754,6 +754,20 @@ internal fun LandscapeArtworkPane(
                         )
                     }
                 }
+            } else if (track.mediaType == com.aniket.melodify.app.playback.MediaType.AUDIOBOOK_SECTION) {
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    PlayerArtwork(
+                        track = track,
+                        modifier = Modifier.size(
+                            (maxWidth * 0.90f).coerceAtMost(520.dp),
+                            (maxHeight * 0.90f).coerceAtMost(560.dp),
+                        ).graphicsLayer {
+                            translationX = shownArtworkX
+                            rotationZ = shownArtworkX / 80f
+                        },
+                        corner = 14.dp,
+                    )
+                }
             } else if (fullBleed || isVideoActive) {
                 Box(
                     modifier = Modifier

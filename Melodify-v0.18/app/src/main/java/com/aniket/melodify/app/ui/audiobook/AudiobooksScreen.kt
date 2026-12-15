@@ -516,7 +516,14 @@ private fun BookDetails(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                AudiobookBrowseCover(book, Modifier.width(158.dp).aspectRatio(2f / 3f))
+                val coverKey = book.cover ?: LibriVox.coverUrl(book.id)
+                var coverAspect by remember(book.id, coverKey) { mutableStateOf(2f / 3f) }
+                val coverWidth = minOf(158.dp, 237.dp * coverAspect)
+                AudiobookBrowseCover(
+                    book,
+                    Modifier.size(coverWidth, coverWidth / coverAspect),
+                    onAspect = { coverAspect = it },
+                )
                 Text(if (book.isPdf) "MY PDF" else "LIBRIVOX AUDIOBOOK",
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold)
@@ -714,7 +721,11 @@ internal fun BookCover(book: Audiobook, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AudiobookBrowseCover(book: Audiobook, modifier: Modifier = Modifier) {
+internal fun AudiobookBrowseCover(
+    book: Audiobook,
+    modifier: Modifier = Modifier,
+    onAspect: ((Float) -> Unit)? = null,
+) {
     val artwork = book.cover?.takeIf(String::isNotBlank) ?: LibriVox.coverUrl(book.id)
     var fallback by remember(artwork) { mutableStateOf(true) }
     val theme = MaterialTheme.colorScheme
@@ -736,7 +747,13 @@ internal fun AudiobookBrowseCover(book: Audiobook, modifier: Modifier = Modifier
                 model = artwork, contentDescription = null,
                 contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
                 onLoading = { fallback = true },
-                onSuccess = { fallback = false },
+                onSuccess = { success ->
+                    fallback = false
+                    val drawable = success.result.drawable
+                    if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                        onAspect?.invoke((drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight).coerceIn(.25f, 4f))
+                    }
+                },
                 onError = { fallback = true },
             )
         }

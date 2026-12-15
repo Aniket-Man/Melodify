@@ -113,16 +113,16 @@ jobs:
         run: rm -f app/build/signing/release.keystore
 
   publish:
-    # One-time automatic publication for the approved audiobook release; later releases are manual.
+    # One-time automatic publication for the approved audiobook artwork release; later releases are manual.
     needs: signed-apk
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'e9a7d2b6694e86935f2fc9414623d9ffb2b6359f' &&
-       github.event.head_commit.message == 'Align Discord test fixtures with current Melodify artwork behavior for v5.4.19' &&
-       needs.signed-apk.outputs.version_name == '5.4.19' &&
-       needs.signed-apk.outputs.version_code == '60')
+       github.event.before == 'ebfb60660cbc0f40b8437be3dce96eb16048f883' &&
+       github.event.head_commit.message == 'Fit audiobook covers without frames and sharpen the Home collage for v5.4.20' &&
+       needs.signed-apk.outputs.version_name == '5.4.20' &&
+       needs.signed-apk.outputs.version_code == '61')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -165,19 +165,19 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS.txt)
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 60 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 61 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
           ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --draft)
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             cat > /tmp/melodify-release-notes.md <<'NOTES'
-          ## What’s fixed
-          - Fixed release packaging that prevented PDF translation packs from being checked.
-          - Moved Text and Original PDF Read Along into the existing player, with timed sentence marking where alignment is available.
-          - Added author profiles, related books, and background loading of profile metadata and artwork.
+          ## Audiobook artwork
+          - Fit book covers to their original proportions in the player and Book Details without the oversized frame.
+          - Keep the cover collage in the Audiobooks tab sharp while preserving legibility.
+          - Music and podcast artwork are unchanged.
 
-          This ARM64 release updates Melodify v5.4.18 with the same application ID and signing key. No reinstall or data reset is required.
+          This ARM64 release updates Melodify v5.4.19 with the same application ID and signing key. No reinstall or data reset is required.
           NOTES
             ARGS+=(--notes-file /tmp/melodify-release-notes.md)
           else

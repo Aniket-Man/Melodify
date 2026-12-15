@@ -488,7 +488,7 @@ internal fun FullPlayer(
     // (LandscapeArtworkPane), so the portrait hero must not paint behind it.
     val fullBleedBlocked = isTabletLandscape
     val referencePlayer = bitChordPortrait && !showSyncedVideo
-    val showFullBleed = canvasFullBleedEnabled && (!bitChordPortrait || isCanvasActive) && !showSyncedVideo && !fullBleedBlocked
+    val showFullBleed = bookActions == null && canvasFullBleedEnabled && (!bitChordPortrait || isCanvasActive) && !showSyncedVideo && !fullBleedBlocked
     val showSleeveCanvas = isCanvasActive && !showFullBleed && !showSyncedVideo
     // activeCanvas is the single gate every render branch below keys off, so it also
     // carries the Animated Album Canvas toggle. The ViewModel nulls canvasState
@@ -1826,7 +1826,7 @@ internal fun FullPlayer(
                                     wavySeekbarEnabled = wavySeekbarEnabled,
                                     showSleeveCanvas = showSleeveCanvas,
                                     canvas = activeCanvas ?: canvas,
-                                    canvasFullBleed = canvasFullBleedEnabled,
+                                    canvasFullBleed = canvasFullBleedEnabled && bookActions == null,
                                     hideArtwork = isFullBleedVideo,
                                     ambientColor = ambientColor,
                                     isLiked = isLiked,
@@ -2056,6 +2056,22 @@ internal fun FullPlayer(
                                                         bitChordVideo = bitChordStyle,
                                                     )
                                                 }
+                                            } else if (bookActions != null) {
+                                                // The art owns the visible bounds. Do not draw the music sleeve behind it.
+                                                PlayerArtwork(
+                                                    track = track,
+                                                    modifier = Modifier
+                                                        .size(
+                                                            width = (maxWidth - 12.dp).coerceIn(0.dp, if (isTablet) 460.dp else 350.dp),
+                                                            height = (maxHeight - 12.dp).coerceIn(0.dp, if (isTablet) 460.dp else 370.dp),
+                                                        )
+                                                        .graphicsLayer {
+                                                            translationX = shownArtworkX
+                                                            rotationZ = shownArtworkX / 80f
+                                                            alpha = sleeveAlpha
+                                                        },
+                                                    corner = 14.dp,
+                                                )
                                             } else {
                                             val glowAlpha by animateFloatAsState(
                                                 targetValue = if (state.isPlaying) 0.65f else 0.35f,

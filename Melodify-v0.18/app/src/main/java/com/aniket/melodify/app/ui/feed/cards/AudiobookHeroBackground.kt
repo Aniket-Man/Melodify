@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,7 +48,6 @@ private val featuredClassics = listOf(
 @Composable
 internal fun AudiobookHeroBackground(
     active: Boolean,
-    softened: Boolean,
     scrollOffsetY: () -> Float,
 ) {
     val context = LocalContext.current
@@ -87,7 +85,7 @@ internal fun AudiobookHeroBackground(
             targetState = start,
             animationSpec = tween(if (reduceMotion) 0 else 480),
             label = "featured-audiobook-covers",
-            modifier = Modifier.fillMaxSize().then(if (softened) Modifier.blur(5.dp) else Modifier),
+            modifier = Modifier.fillMaxSize(),
         ) { first ->
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val coverWidth = (maxWidth / 4.25f).coerceIn(54.dp, 142.dp)
@@ -111,9 +109,9 @@ internal fun AudiobookHeroBackground(
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to background.copy(alpha = .53f),
-                    .30f to background.copy(alpha = .36f),
-                    .61f to background.copy(alpha = .55f),
+                    0f to background.copy(alpha = .32f),
+                    .30f to background.copy(alpha = .17f),
+                    .61f to background.copy(alpha = .46f),
                     1f to background,
                 ),
             ),

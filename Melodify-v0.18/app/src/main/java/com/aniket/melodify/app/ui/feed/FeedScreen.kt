@@ -508,7 +508,6 @@ fun FeedScreen(
                     .then(if (captureFeedGlass && feedBackdrop != null) Modifier.liquidGlassSource(feedBackdrop) else Modifier)) {
                     com.aniket.melodify.app.ui.feed.cards.AudiobookHeroBackground(
                         active = feedVisible && !scrolling && audiobookListState.firstVisibleItemIndex == 0,
-                        softened = useFeedGlass,
                         scrollOffsetY = {
                             if (audiobookListState.firstVisibleItemIndex > 0) Float.MAX_VALUE
                             else audiobookListState.firstVisibleItemScrollOffset.toFloat()
