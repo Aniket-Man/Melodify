@@ -416,6 +416,7 @@ internal fun FullPlayer(
     val clipboard = LocalClipboardManager.current
 
     val track = state.current ?: return
+    val bookActions = com.aniket.melodify.app.ui.audiobook.LocalSharedBookActions.current
     val supportArtworkVisible = LocalSupportPrompt.current?.artworkVisible == true
     val supportArtworkAlpha by animateFloatAsState(
         targetValue = if (supportArtworkVisible) 0f else 1f,
@@ -427,8 +428,10 @@ internal fun FullPlayer(
     var likeAnimationTrigger by remember(lyricsTrackKey(track)) { mutableIntStateOf(0) }
     val likeMotion = remember { PlayerLikeMotion() }
     val onArtworkLike = hapticClick(HapticFeedbackType.Confirm) {
-        likeAnimationTrigger++
-        onDoubleTapLike()
+        if (bookActions == null) {
+            likeAnimationTrigger++
+            onDoubleTapLike()
+        }
     }
     val onHeartClick = {
         if (!isLiked) likeAnimationTrigger++
@@ -1579,7 +1582,7 @@ internal fun FullPlayer(
                                     }
                                 }
                                 if (!bitChordPortrait || currentTab != FullPlayerTab.NOW_PLAYING) LiquidGlassSurface(
-                                    onClick = hapticClick { showTrackMenu = true },
+                                    onClick = hapticClick { if (bookActions != null) bookActions.options() else showTrackMenu = true },
                                     shape = CircleShape,
                                     color = liquidGlassContainerColor(headerBtnColor),
                                     contentColor = headerBtnFg,
@@ -1592,7 +1595,7 @@ internal fun FullPlayer(
                                 ) {
                                     Icon(
                                         if (bitChordStyle) Icons.Rounded.MoreHoriz else Icons.Rounded.MoreVert,
-                                        textContext.getString(R.string.pd_song_options_cd),
+                                        if (bookActions != null) "Audiobook options" else textContext.getString(R.string.pd_song_options_cd),
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -2258,7 +2261,7 @@ internal fun FullPlayer(
                                     if (showMiniLyricsSlot) {
                                         Spacer(Modifier.height(6.dp))
                                     }
-                                    NowPlayingBestPart(player, state, lyricsState, lyricsOffsetMs)
+                                    if (bookActions == null) NowPlayingBestPart(player, state, lyricsState, lyricsOffsetMs)
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -2325,7 +2328,7 @@ internal fun FullPlayer(
                                         // Player Lyrics swaps Like + Lyrics for the lyrics screen's Full Screen + options pair.
                                         if (bitChordPortrait) {
                                             LiquidGlassSurface(
-                                                onClick = hapticClick { showTrackMenu = true },
+                                                onClick = hapticClick { if (bookActions != null) bookActions.options() else showTrackMenu = true },
                                                 shape = CircleShape,
                                                 color = liquidGlassContainerColor(playerForeground.copy(alpha = .16f)),
                                                 contentColor = playerForeground,
@@ -2334,7 +2337,7 @@ internal fun FullPlayer(
                                                 ),
                                                 modifier = trackMenuAnchorModifier.size(48.dp),
                                             ) {
-                                                Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.pd_song_options_cd),
+                                                Icon(Icons.Rounded.MoreHoriz, if (bookActions != null) "Audiobook options" else stringResource(R.string.pd_song_options_cd),
                                                     modifier = Modifier.size(22.dp))
                                             }
                                         } else AnimatedContent(
@@ -2367,7 +2370,7 @@ internal fun FullPlayer(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                PlayerLikeButton(
+                                                if (bookActions == null) PlayerLikeButton(
                                                     liked = isLiked,
                                                     onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onHeartClick),
                                                     size = 48.dp,

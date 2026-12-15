@@ -153,7 +153,9 @@ internal fun ModernSyncedLyricsList(
     // the new line read their own staggered slice of it.
     val trail = remember(stage) { Animatable(1f) }
     val lastActive = remember(stage) { intArrayOf(activeState.value) }
-    LaunchedEffect(stage, activeIndex) {
+    val followReading = com.aniket.melodify.app.ui.player.LocalReadAlongFollow.current
+    LaunchedEffect(stage, activeIndex, followReading) {
+        if (!followReading) return@LaunchedEffect
         val from = lastActive[0]
         lastActive[0] = activeIndex
         val target = activeIndex.toFloat()

@@ -391,6 +391,12 @@ fun PlayerHost(
     // Lyrics shown inline on Now Playing. Kept beside currentTab, not as a tab,
     // so the regular lyrics tab returns to it on back.
     var playerLyrics by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.current?.mediaType) {
+        if (state.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
+            currentTab = FullPlayerTab.NOW_PLAYING
+            playerLyrics = false
+        }
+    }
     // Only line-synced lyrics need the 60 ms playhead; on Now Playing each
     // tick redrew the whole full player to move the seek bar under a pixel.
     val lyricsOpen = expanded &&
@@ -748,9 +754,8 @@ fun PlayerHost(
                             // The player's only back handler: leave Player Lyrics first, then close.
                             onBack = { if (playerLyrics) playerLyrics = false else expanded = false },
                         ) {
-                            if (state.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
-                                com.aniket.melodify.app.ui.audiobook.AudiobookPlayer(onCollapse = { expanded = false })
-                            } else ExpandedPlayer(
+                            val bookMedia = state.current?.mediaType == MediaType.AUDIOBOOK_SECTION
+                            val sharedDesign: @Composable () -> Unit = { ExpandedPlayer(
                                 viewModel = viewModel,
                                 currentTab = currentTab,
                                 onTabChange = { currentTab = it },
@@ -764,7 +769,16 @@ fun PlayerHost(
                                 },
                                 onDragStatusChange = { isPlayerDragging = it },
                                 isOpen = expanded,
-                            )
+                            ) }
+                            if (bookMedia) {
+                                com.aniket.melodify.app.ui.audiobook.SharedAudiobookPlayer(
+                                    onCollapse = { expanded = false },
+                                    onOpenBook = viewModel::openAudiobookDetails,
+                                    onStyleChange = viewModel::setLyricsStyle,
+                                    onFontScaleChange = viewModel::setLyricsFontScale,
+                                    content = sharedDesign,
+                                )
+                            } else sharedDesign()
                         }
                     }
                 }
@@ -845,16 +859,21 @@ internal fun ExpandedPlayer(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
     val currentTrack = state.current
+    val bookActions = com.aniket.melodify.app.ui.audiobook.LocalSharedBookActions.current
+    val isBook = currentTrack?.mediaType == MediaType.AUDIOBOOK_SECTION
+    val displayTrack = if (isBook) currentTrack?.copy(
+        title = currentTrack.album?.takeIf(String::isNotBlank) ?: currentTrack.title,
+    ) else currentTrack
     // Same test Liked Songs storage uses: normalized title|artist OR YouTube id.
     val isLiked = currentTrack != null &&
         currentTrack.toGeneratedTrack().isLikedIn(likedTrackKeys)
     val youTubeLiked by viewModel.youTubeLiked.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.liveLyricsOffsetMs.collectAsStateWithLifecycle()
     FullPlayer(
-        state = state,
+        state = if (isBook) state.copy(current = displayTrack) else state,
         progressState = viewModel.progressState,
         player = viewModel.player,
-        lyricsState = lyricsState,
+        lyricsState = if (isBook) LyricsUiState.Idle else lyricsState,
         lyricsProviderStatuses = lyricsProviderStatuses,
         onProbeLyricsProviders = viewModel::probeLyricsProviders,
         lyricsStyle = settings.lyricsStyle,
@@ -865,7 +884,7 @@ internal fun ExpandedPlayer(
         nowPlayingMediaGlassEnabled = settings.nowPlayingMediaGlassEnabled,
         nowPlayingDesign = settings.nowPlayingDesign,
         useTrackMenuBlur = settings.useMenuBlur,
-        autoplaySimilarEnabled = settings.autoplaySimilarEnabled,
+        autoplaySimilarEnabled = !isBook && settings.autoplaySimilarEnabled,
         onSetAutoplaySimilarEnabled = viewModel::setPlayerAutoplay,
         musicVideoFullBleed = settings.musicVideoFullBleed,
         nowPlayingMonetMode = settings.nowPlayingMonetMode,
@@ -880,24 +899,24 @@ internal fun ExpandedPlayer(
         onSetLyricsCentered = viewModel::setLyricsCentered,
         lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
         translationLanguage = settings.translationLanguage,
-        nowPlayingMiniLyricsEnabled = settings.nowPlayingMiniLyricsEnabled,
-        canvas = canvas,
+        nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
+        canvas = if (isBook) null else canvas,
         canvasEnabled = settings.canvasEnabled,
         canvasFullBleedEnabled = settings.canvasFullBleed,
         canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
         currentTab = currentTab,
-        onTabChange = onTabChange,
-        playerLyrics = playerLyrics,
-        onPlayerLyricsChange = onPlayerLyricsChange,
+        onTabChange = { tab -> if (isBook && tab == FullPlayerTab.LYRICS) bookActions?.read?.invoke() else onTabChange(tab) },
+        playerLyrics = !isBook && playerLyrics,
+        onPlayerLyricsChange = { open -> if (isBook) { if (open) bookActions?.read?.invoke() } else onPlayerLyricsChange(open) },
         onRetryLyrics = onRetryLyrics,
         onCollapse = onCollapse,
-        onOpenArtist = onOpenArtist,
+        onOpenArtist = { name -> if (isBook) bookActions?.author?.invoke() else onOpenArtist(name) },
         isLiked = isLiked,
         // One saved state drives the heart and YouTube sync.
-        onToggleLiked = { currentTrack?.let(viewModel::toggleLiked) },
-        onDoubleTapLike = { currentTrack?.let(viewModel::like) },
-        youTubeLiked = youTubeLiked,
-        onToggleYouTubeLike = { currentTrack?.let(viewModel::toggleYouTubeLike) },
+        onToggleLiked = { if (!isBook) currentTrack?.let(viewModel::toggleLiked) },
+        onDoubleTapLike = { if (!isBook) currentTrack?.let(viewModel::like) },
+        youTubeLiked = if (isBook) null else youTubeLiked,
+        onToggleYouTubeLike = { if (!isBook) currentTrack?.let(viewModel::toggleYouTubeLike) },
         onDragStatusChange = onDragStatusChange,
         isOpen = isOpen,
         onSelectLyricsProvider = viewModel::selectLyricsProvider,

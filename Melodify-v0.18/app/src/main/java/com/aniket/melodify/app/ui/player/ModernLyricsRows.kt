@@ -117,7 +117,9 @@ internal fun ModernSyncedLyricsList(
         onSeek(timeMs)
     }
 
-    LaunchedEffect(stage, themeSpec, isPlaying) {
+    val followReading = LocalReadAlongFollow.current
+    LaunchedEffect(stage, themeSpec, isPlaying, followReading) {
+        if (!followReading) return@LaunchedEffect
         var recovering = false
         var lastUserScroll = 0L
         var lastFrameNanos = 0L

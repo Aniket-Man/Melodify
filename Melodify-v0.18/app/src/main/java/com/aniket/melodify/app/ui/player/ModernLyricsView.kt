@@ -193,13 +193,14 @@ fun ModernLyricsPanel(
     onTryAnotherLyricsSource: (() -> Unit)? = null,
     resolvedArtworkUrl: String? = null,
     sharedTransport: Boolean = false,
+    bookReading: Boolean = false,
 ) {
     val playerForeground = LocalPlayerForeground.current
     val track = state.current ?: return
 
     var showShareDialog by rememberSaveable { mutableStateOf(false) }
     var shareLineIndex by rememberSaveable { mutableIntStateOf(-1) }
-    val canShareLyrics = lyricsState is LyricsUiState.Success &&
+    val canShareLyrics = !bookReading && lyricsState is LyricsUiState.Success &&
         !lyricsState.isInstrumental &&
         (lyricsState.lines.any { it.text.isNotBlank() } || !lyricsState.plainLyrics.isNullOrBlank())
 
@@ -238,7 +239,7 @@ fun ModernLyricsPanel(
     val translationTrackKey = state.current?.let { track ->
         track.videoId ?: "${track.artist}|${track.title}"
     }.orEmpty()
-    val translatableLines = (lyricsState as? LyricsUiState.Success)
+    val translatableLines = (lyricsState.takeUnless { bookReading } as? LyricsUiState.Success)
         ?.takeIf { it.isSynced && it.lines.isNotEmpty() && !it.isInstrumental }
         ?.lines
 
@@ -512,7 +513,7 @@ fun ModernLyricsPanel(
                                             contentColor = playerForeground.copy(alpha = 0.92f),
                                         ) {
                                             Text(
-                                                text = syncLabel,
+                                                text = if (bookReading) "Synced narration" else syncLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     letterSpacing = 0.6.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -580,7 +581,7 @@ fun ModernLyricsPanel(
             }
         }
 
-        ModernLyricsControlsHost(
+        if (!bookReading) ModernLyricsControlsHost(
             state = state,
             progressFlow = progressFlow,
             progressInitial = progressInitial,

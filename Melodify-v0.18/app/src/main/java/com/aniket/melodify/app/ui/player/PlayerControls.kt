@@ -698,6 +698,7 @@ internal fun PlayerUtilityControls(
     modifier: Modifier = Modifier,
 ) {
     val textContext = LocalContext.current
+    val isBook = state.current?.mediaType == com.aniket.melodify.app.playback.MediaType.AUDIOBOOK_SECTION
     val colors = MaterialTheme.colorScheme
     val glass = LocalLiquidGlass.current
     val translucent = isTranslucent || glass
@@ -727,10 +728,12 @@ internal fun PlayerUtilityControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerModeButton(
-                active = state.shuffleEnabled,
-                description = if (state.shuffleEnabled) textContext.getString(R.string.player_shuffle_on) else textContext.getString(R.string.player_shuffle_off),
-                icon = Icons.Rounded.Shuffle,
-                onClick = player::toggleShuffle,
+                active = !isBook && state.shuffleEnabled,
+                description = if (isBook) "Back 10 seconds" else if (state.shuffleEnabled) textContext.getString(R.string.player_shuffle_on) else textContext.getString(R.string.player_shuffle_off),
+                icon = if (isBook) Icons.Rounded.Replay10 else Icons.Rounded.Shuffle,
+                onClick = if (isBook) ({
+                    player.seekTo((player.progressState.value.positionMs - 10_000).coerceAtLeast(0))
+                }) else player::toggleShuffle,
                 background = segmentColor,
                 foreground = pillForeground,
                 shape = RoundedCornerShape(
@@ -768,14 +771,17 @@ internal fun PlayerUtilityControls(
                 haptic = HapticFeedbackType.ContextClick,
             )
             PlayerModeButton(
-                active = state.repeatMode != Player.REPEAT_MODE_OFF,
-                description = when (state.repeatMode) {
+                active = !isBook && state.repeatMode != Player.REPEAT_MODE_OFF,
+                description = if (isBook) "Forward 10 seconds" else when (state.repeatMode) {
                     Player.REPEAT_MODE_ONE -> textContext.getString(R.string.player_repeat_one)
                     Player.REPEAT_MODE_ALL -> textContext.getString(R.string.player_repeat_all)
                     else -> textContext.getString(R.string.player_repeat_off)
                 },
-                icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                onClick = player::cycleRepeatMode,
+                icon = if (isBook) Icons.Rounded.Forward10 else if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                onClick = if (isBook) ({
+                    val p = player.progressState.value
+                    player.seekTo((p.positionMs + 10_000).coerceAtMost(p.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE))
+                }) else player::cycleRepeatMode,
                 background = segmentColor,
                 foreground = pillForeground,
                 shape = RoundedCornerShape(

@@ -8,7 +8,6 @@ import android.net.Uri
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -22,8 +21,11 @@ internal class PdfOcr(private val context: Context) {
 
     suspend fun install(language: String) = installLock.withLock {
         val pack = pack(language)
-        if (model(pack).isFile) return@withLock
+        if (isInstalled(language)) return@withLock
         folder.mkdirs()
+        if (folder.usableSpace < pack.bytes + 80L * 1024 * 1024) {
+            throw BookException("Free up device storage before downloading this scan pack.")
+        }
         val temp = File.createTempFile("ocr-", ".part", folder)
         try {
             val url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${pack.code}.traineddata"
@@ -39,13 +41,13 @@ internal class PdfOcr(private val context: Context) {
                         val count = source.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 8 * 1024 * 1024) throw BookException("The scan pack is too large.")
+                        if (total > pack.bytes) throw BookException("The scan pack has an unexpected size.")
                         digest.update(buffer, 0, count)
                         sink.write(buffer, 0, count)
                     }
                 }
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (hash != pack.sha || !temp.renameTo(model(pack))) {
+                if (temp.length() != pack.bytes || hash != pack.sha || !temp.renameTo(model(pack))) {
                     throw BookException("The scan pack couldn’t be verified or saved. Try again.")
                 }
             }
@@ -54,22 +56,24 @@ internal class PdfOcr(private val context: Context) {
         }
     }
 
-    fun isInstalled(language: String): Boolean = model(pack(language)).isFile
+    fun isInstalled(language: String): Boolean =
+        scanPack(language)?.let { model(it).isFile && model(it).length() == it.bytes } == true
 
     suspend fun remove(language: String) = installLock.withLock {
         val existing = model(pack(language))
         if (existing.isFile && !existing.delete()) throw BookException("The scan pack couldn’t be removed.")
     }
 
-    fun recognize(uri: Uri, index: Int, language: String): String =
-        recognizePage(uri, index, language, includeRegions = false).first
+    fun recognize(
+        uri: Uri, index: Int, language: String, cancelled: () -> Boolean,
+    ): Pair<String, List<Pair<String, List<ReadRect>>>> =
+        recognizePage(uri, index, language, includeRegions = true, cancelled = cancelled)
 
     fun regions(uri: Uri, index: Int, language: String, paragraphs: List<String>): List<List<ReadRect>> {
         if (paragraphs.isEmpty()) return emptyList()
         return try {
-            val (recognized, groups) = recognizePage(uri, index, language, includeRegions = true)
-            if (BookText.paragraphs(recognized) != paragraphs) emptyList()
-            else verifiedParagraphRegions(paragraphs, groups)
+            val (_, lines) = recognizePage(uri, index, language, includeRegions = true)
+            verifiedParagraphRegions(paragraphs, lines)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: java.io.IOException) {
@@ -80,10 +84,10 @@ internal class PdfOcr(private val context: Context) {
     }
 
     private fun recognizePage(
-        uri: Uri, index: Int, language: String, includeRegions: Boolean,
+        uri: Uri, index: Int, language: String, includeRegions: Boolean, cancelled: () -> Boolean = { false },
     ): Pair<String, List<Pair<String, List<ReadRect>>>> {
         val pack = pack(language)
-        if (!model(pack).isFile) throw BookException("This page needs scanning. Edit book details and select Set up PDF scanning for its original language.")
+        if (!isInstalled(language)) throw BookException("This page needs scanning. Edit book details and select Set up PDF scanning for its original language.")
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
             ?: throw BookException("Melodify can’t access this PDF. Choose Find PDF again.")
         // PdfRenderer takes ownership on success only.
@@ -102,11 +106,14 @@ internal class PdfOcr(private val context: Context) {
                 try {
                     bitmap.eraseColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    val tess = TessBaseAPI()
+                    lateinit var tess: TessBaseAPI
+                    tess = TessBaseAPI { if (cancelled()) tess.stop() }
                     try {
                         if (!tess.init(root.path, pack.code)) throw BookException("The scan pack couldn’t open.")
                         tess.setImage(bitmap)
+                        if (cancelled()) throw kotlinx.coroutines.CancellationException()
                         val text = tess.getUTF8Text().orEmpty().trim()
+                        if (cancelled()) throw kotlinx.coroutines.CancellationException()
                         if (tess.meanConfidence() < 40 || !BookText.isReadable(text)) {
                             throw BookException("Page ${index + 1} is blank or couldn’t be read clearly. Try another page.")
                         }
@@ -126,15 +133,7 @@ internal class PdfOcr(private val context: Context) {
     private fun regionsFor(tess: TessBaseAPI, width: Int, height: Int): List<Pair<String, List<ReadRect>>> {
         val iterator = tess.resultIterator ?: return emptyList()
         val line = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
-        val paragraph = TessBaseAPI.PageIteratorLevel.RIL_PARA
         val result = mutableListOf<Pair<String, List<ReadRect>>>()
-        val text = StringBuilder()
-        val rects = mutableListOf<ReadRect>()
-        fun finish() {
-            if (text.isNotBlank()) result += text.toString() to rects.toList()
-            text.clear()
-            rects.clear()
-        }
         try {
             iterator.begin()
             var count = 0
@@ -142,28 +141,23 @@ internal class PdfOcr(private val context: Context) {
                 if (++count > 1500) return emptyList()
                 val lineText = iterator.getUTF8Text(line).orEmpty().trim()
                 if (lineText.isEmpty()) continue
-                if (iterator.isAtBeginningOf(paragraph)) finish()
-                if (iterator.confidence(line) < 65f) return emptyList()
-                val box = iterator.getBoundingRect(line) ?: return emptyList()
-                val rect = ReadRect(box.left.toFloat() / width, box.top.toFloat() / height,
-                    box.right.toFloat() / width, box.bottom.toFloat() / height)
-                if (!rect.isUsable()) return emptyList()
-                rects += rect.clipped()
-                text.append(lineText).append(' ')
+                val box = iterator.getBoundingRect(line)
+                val bounds = if (box == null || iterator.confidence(line) < 65f) emptyList()
+                    else {
+                        val rect = ReadRect(box.left.toFloat() / width, box.top.toFloat() / height,
+                            box.right.toFloat() / width, box.bottom.toFloat() / height)
+                        if (rect.isUsable()) listOf(rect.clipped()) else emptyList()
+                    }
+                // Keep the text of uncertain lines for ordering, but never trust their geometry.
+                result += lineText to bounds
             } while (iterator.next(line))
-            finish()
         } finally {
             iterator.delete()
         }
         return result
     }
 
-    private data class Pack(val code: String, val sha: String)
-    private fun model(pack: Pack) = File(folder, "${pack.code}.traineddata")
-    private fun pack(language: String) = when (Locale.forLanguageTag(language).language) {
-        "en" -> Pack("eng", "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2")
-        "hi" -> Pack("hin", "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825")
-        "bn" -> Pack("ben", "31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964")
-        else -> throw BookException("On-device scanning supports English, Hindi, and Bengali. Select the PDF’s original language.")
-    }
+    private fun model(pack: OcrPack) = File(folder, "${pack.code}.traineddata")
+    private fun pack(language: String): OcrPack = scanPack(language)
+        ?: throw BookException("Melodify has no scan pack for this language. Select the PDF’s original language.")
 }

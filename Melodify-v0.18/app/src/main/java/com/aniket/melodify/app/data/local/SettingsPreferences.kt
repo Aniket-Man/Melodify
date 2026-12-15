@@ -450,6 +450,7 @@ val DEFAULT_SECTION_ORDER: List<String> = listOf(
     "yt:Featured playlist for you",
     "yt:Live performances",
     "podcast_shelf",
+    "audiobook_shelf",
     "moods_and_genres",
     "yt:Similar to",
     "yt:Music video for you",
@@ -486,7 +487,8 @@ enum class HomeSection(val id: String, val titleRes: Int, val subtitleRes: Int) 
     ALBUMS("albums_in_rotation", com.aniket.melodify.app.R.string.home_section_albums_title, com.aniket.melodify.app.R.string.home_section_albums_sub),
     CHARTS("trending_charts", com.aniket.melodify.app.R.string.home_section_charts_title, com.aniket.melodify.app.R.string.home_section_charts_sub),
     NEW_RELEASES("new_releases", com.aniket.melodify.app.R.string.home_section_releases_title, com.aniket.melodify.app.R.string.home_section_releases_sub),
-    PODCASTS("podcast_shelf", com.aniket.melodify.app.R.string.home_section_podcasts_title, com.aniket.melodify.app.R.string.home_section_podcasts_sub);
+    PODCASTS("podcast_shelf", com.aniket.melodify.app.R.string.home_section_podcasts_title, com.aniket.melodify.app.R.string.home_section_podcasts_sub),
+    AUDIOBOOKS("audiobook_shelf", com.aniket.melodify.app.R.string.home_section_audiobooks_title, com.aniket.melodify.app.R.string.home_section_audiobooks_sub);
 
     companion object {
         fun fromId(id: String?): HomeSection? =

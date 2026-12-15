@@ -22,7 +22,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class BookCursor(val id: String, val index: Int, val language: String, val voice: String?)
+internal data class BookCursor(
+    val id: String,
+    val index: Int,
+    val language: String,
+    val voice: String?,
+    val passage: Int? = null,
+    val piece: Int = 0,
+)
+
+private const val PASSAGE_OFFSET = "|passage="
+internal fun savedBookVariant(value: String): String = value.substringBefore(PASSAGE_OFFSET)
+internal fun savedPassagePiece(value: String): Int? =
+    value.substringAfter(PASSAGE_OFFSET, "").toIntOrNull()?.takeIf { it >= 0 }
+internal fun isPassageOffset(value: String): Boolean = savedPassagePiece(value) != null
+internal fun BookCursor.progressVariant(): String =
+    "$language/${voice.orEmpty()}" + if (passage == null) "" else "$PASSAGE_OFFSET$piece"
+
+internal fun bookSectionQueueIndex(queue: List<PlayableTrack>, id: String, section: Int): Int =
+    queue.indexOfFirst { it.cursor()?.let { cursor -> cursor.id == id && cursor.index == section } == true }
 
 internal fun PlayableTrack.cursor(): BookCursor? {
     if (mediaType != MediaType.AUDIOBOOK_SECTION) return null
@@ -32,35 +50,53 @@ internal fun PlayableTrack.cursor(): BookCursor? {
         index = uri.pathSegments.firstOrNull()?.toIntOrNull() ?: return null,
         language = uri.getQueryParameter("lang").orEmpty(),
         voice = uri.getQueryParameter("voice"),
+        passage = uri.getQueryParameter("passage")?.toIntOrNull(),
+        piece = uri.getQueryParameter("piece")?.toIntOrNull() ?: 0,
     )
 }
 
-internal fun Audiobook.queue(language: String, voice: String?): List<PlayableTrack> =
-    (0 until sectionCount).map { index ->
-        val section = sections.getOrNull(index)
-        val uri = Uri.Builder().scheme(AUDIOBOOK_SCHEME).authority(id).appendPath(index.toString())
-            .appendQueryParameter("lang", language)
-            .apply { voice?.let { appendQueryParameter("voice", it) } }
-            .build()
-        PlayableTrack(
-            title = if (isPdf) "Page ${index + 1}" else sectionTitle(index),
-            artist = author.ifBlank { "Unknown author" },
-            album = title,
-            artworkUrl = cover,
-            internalTrackId = "book:$id:$index",
-            playbackUrl = uri.toString(),
-            playbackMimeType = if (isPdf) "audio/wav" else "audio/mpeg",
-            durationMs = section?.durationMs,
-            mediaType = MediaType.AUDIOBOOK_SECTION,
-            trackNumber = index + 1,
-        )
+internal fun Audiobook.queue(
+    language: String, voice: String?, splitPage: Int? = null, passages: List<PassageAddress> = emptyList(),
+): List<PlayableTrack> = buildList {
+    for (index in 0 until sectionCount) {
+        if (index == splitPage && passages.isNotEmpty()) {
+            passages.forEach { add(queueTrack(index, language, voice, it)) }
+        } else add(queueTrack(index, language, voice, null))
     }
+}
+
+private fun Audiobook.queueTrack(index: Int, language: String, voice: String?, passage: PassageAddress?): PlayableTrack {
+    val section = sections.getOrNull(index)
+    val uri = Uri.Builder().scheme(AUDIOBOOK_SCHEME).authority(id).appendPath(index.toString())
+        .appendQueryParameter("lang", language)
+        .apply {
+            voice?.let { appendQueryParameter("voice", it) }
+            passage?.let {
+                appendQueryParameter("passage", it.paragraph.toString())
+                appendQueryParameter("piece", it.piece.toString())
+            }
+        }
+        .build()
+    return PlayableTrack(
+        title = if (isPdf) "Page ${index + 1}" else sectionTitle(index),
+        artist = author.ifBlank { "Unknown author" },
+        album = title,
+        artworkUrl = cover ?: LibriVox.coverUrl(id),
+        internalTrackId = "book:$id:$index" + passage?.let { ":${it.paragraph}:${it.piece}" }.orEmpty(),
+        playbackUrl = uri.toString(),
+        playbackMimeType = if (isPdf) "audio/wav" else "audio/mpeg",
+        durationMs = section?.durationMs,
+        mediaType = MediaType.AUDIOBOOK_SECTION,
+        trackNumber = index + 1,
+    )
+}
 
 @Singleton
 internal class AudiobookPlayback @Inject constructor(
     private val library: AudiobookLibrary,
     val player: MusicPlayer,
     private val scope: CoroutineScope,
+    private val network: com.aniket.melodify.app.data.network.NetworkMonitor,
 ) {
     private val _preparing = MutableStateFlow(false)
     val preparing = _preparing.asStateFlow()
@@ -94,23 +130,56 @@ internal class AudiobookPlayback @Inject constructor(
             }
         }
         scope.launch {
+            kotlinx.coroutines.flow.combine(player.state, network.activeRoute) { state, route ->
+                val track = state.current
+                if (track?.cursor() != null && track.playbackMimeType == "audio/mpeg" &&
+                    route.isUnmetered && state.isPlaying && !state.isBuffering &&
+                    hasBookPreloadBuffer(state.positionMs, state.bufferedPositionMs, state.durationMs, state.speed)
+                ) state.queue.getOrNull(state.currentIndex + 1) else null
+            }.distinctUntilChanged().collectLatest { next ->
+                if (next == null) return@collectLatest
+                try {
+                    player.prefetchBookChapter(next)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A speculative request cannot alter the playing chapter.
+                }
+            }
+        }
+        scope.launch {
             kotlinx.coroutines.flow.combine(
-                player.state.map { state -> state.current?.cursor()?.takeIf { state.isPlaying } },
+                player.state.map { state ->
+                    state.current?.takeIf { state.isPlaying && !state.isBuffering && it.playbackMimeType == "audio/wav" }?.cursor()
+                        ?.let { it to state.speed }
+                },
                 preparing,
-            ) { cursor, preparing -> cursor.takeUnless { preparing } }
-                .distinctUntilChanged().collectLatest { cursor ->
-                    if (cursor == null) return@collectLatest
+            ) { current, preparing -> current.takeUnless { preparing } }
+                .distinctUntilChanged().collectLatest { current ->
+                    val (cursor, speed) = current ?: return@collectLatest
                     val book = library.book(cursor.id)?.takeIf(Audiobook::isPdf) ?: return@collectLatest
-                    delay(300)
-                    val next = cursor.index + 1
-                    if (next < book.pages) {
-                        try {
-                            library.preparePage(book, next, cursor.language, cursor.voice)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            // An explicit seek or Media3 load surfaces the error for the selected page.
+                    try {
+                        val state = player.state.value
+                        val nearby = state.queue.subList(
+                            (state.currentIndex + 1).coerceIn(0, state.queue.size), state.queue.size,
+                        ).asSequence().mapNotNull(PlayableTrack::cursor).takeWhile { it.index == cursor.index }
+                        var readyMs = (state.durationMs - state.positionMs).coerceAtLeast(0L)
+                        for (next in nearby) {
+                            val part = next.passage ?: break
+                            val file = library.preparePassage(book, next.index, part, next.language, next.voice, next.piece)
+                            readyMs += withContext(Dispatchers.IO) { library.audioDuration(file) }
+                            if (readyMs >= narrationBufferTarget(speed)) return@collectLatest
                         }
+                        for (page in narrationLookAhead(cursor.index, book.pages)) {
+                            val file = library.preparePage(book, page, cursor.language, cursor.voice)
+                            readyMs += withContext(Dispatchers.IO) { library.audioDuration(file) }
+                            if (readyMs >= narrationBufferTarget(speed)) break
+                            delay(125)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The resolver or next explicit action reports the reason when this page is needed.
                     }
                 }
         }
@@ -124,6 +193,7 @@ internal class AudiobookPlayback @Inject constructor(
         language: String? = null,
         voice: String? = null,
         preservePlayIntent: Boolean = false,
+        restorePiece: Int? = null,
     ) {
         val generation = ++requestGeneration
         request?.cancel()
@@ -137,7 +207,7 @@ internal class AudiobookPlayback @Inject constructor(
             }
             val active = before.current?.cursor()?.takeIf { it.id == book.id }
             val saved = library.progressFor(book.id)
-            val savedVariant = saved?.variant.orEmpty()
+            val savedVariant = savedBookVariant(saved?.variant.orEmpty())
             val preferences = library.readerSettings.value
             val preferred = preferences.language.takeIf { book.isPdf && !it.isBlank() }
             val target = language ?: active?.language ?: savedVariant.substringBefore('/').ifBlank { preferred ?: book.language }
@@ -158,46 +228,69 @@ internal class AudiobookPlayback @Inject constructor(
                 _preparing.value = false
                 return@launch
             }
-            val variant = library.variant(target, selectedVoice)
             _preparing.value = true
             try {
-                if (book.isPdf) library.preparePage(book, index, target, selectedVoice)
-                if (generation != requestGeneration || player.state.value.current != before.current) return@launch
-                val oldPosition = player.state.value.positionMs
-                val oldParagraph = if (book.isPdf && active != null && active.index == index &&
-                    (active.language != target || active.voice != selectedVoice)) withContext(Dispatchers.IO) {
-                    library.preparedPage(book, index, active.language, active.voice)
-                        ?.takeIf(PreparedPage::timingsValid)?.paragraphAt(oldPosition)
+                val switching = book.isPdf && active != null && (active.language != target || active.voice != selectedVoice)
+                val oldPosition = before.positionMs
+                val oldStart = if (switching && active != null && active.index == index) {
+                    active.passage ?: library.passageMetadata(book, active)?.takeIf(PreparedPage::timingsValid)
+                        ?.paragraphAt(oldPosition)
+                        ?: throw BookException("The current paragraph could not be matched. Your place was kept.")
                 } else null
-                val anchor = paragraph ?: when {
-                    chapter != null -> null
-                    active != null && book.isPdf && (active.language != target || active.voice != selectedVoice) ->
-                        oldParagraph ?: throw BookException("The current paragraph could not be matched. Keep the current language or choose a page.")
-                    savedVariant.isNotBlank() && savedVariant != variant -> saved?.paragraph
-                    else -> null
-                }
-                val fromAnchor = anchor?.let {
-                    withContext(Dispatchers.IO) { library.preparedPage(book, index, target, selectedVoice)?.seekStart(it) }
-                }
-                if (anchor != null && fromAnchor == null) {
-                    throw BookException("This paragraph couldn’t be located in the new audio. Your place was kept.")
-                }
-                val resume = fromAnchor ?: position ?: if (chapter == null) {
-                    if (active != null && anchor == null) oldPosition
-                    else saved?.positionMs?.takeIf { savedVariant == variant || !book.isPdf } ?: 0
-                } else 0
-                // A song selected while the voice was preparing wins over this earlier tap.
-                val live = player.state.value
-                if (generation == requestGeneration && live.current == before.current) {
-                    if (paragraph != null && active != null && active.index == index && active.language == target && active.voice == selectedVoice) {
-                        player.seekTo(resume)
-                    } else {
-                        player.playAudiobookQueue(
-                            book.queue(target, selectedVoice), index, resume,
-                            if (active != null) live.speed else saved?.speed ?: preferences.speed,
-                            playWhenReady = !preservePlayIntent || active == null || live.isPlaying,
-                        )
+                var voiceForQueue = selectedVoice
+                var queueStart = index
+                var passages = emptyList<PassageAddress>()
+                var resume = position ?: if (chapter != null) 0L else if (active != null) oldPosition else saved?.positionMs ?: 0L
+                val requestedAnchor = paragraph ?: oldStart
+                    ?: active?.passage?.takeIf { chapter == null }
+                    ?: saved?.paragraph?.takeIf { active == null && chapter == null && saved.section == index }
+                if (book.isPdf) {
+                    val existing = withContext(Dispatchers.IO) {
+                        library.preparedPage(book, index, target, selectedVoice)
                     }
+                    val variant = library.variant(target, selectedVoice)
+                    val storedPiece = restorePiece ?: if (chapter == null && !switching) {
+                        if (active != null) active.piece.takeIf { active.passage != null }
+                        else savedPassagePiece(saved?.variant.orEmpty())?.takeIf { savedVariant == variant }
+                    } else null
+                    val clipOffset = storedPiece != null
+                    if (existing != null && !clipOffset) {
+                        val needsAnchor = paragraph != null || switching || (chapter == null && active == null && savedVariant != variant)
+                        if (needsAnchor && requestedAnchor != null) resume = existing.seekStart(requestedAnchor)
+                            ?: throw BookException("This paragraph couldn’t be located in the new audio. Your place was kept.")
+                    } else {
+                        val source = library.sourcePage(book, index)
+                        val part = requestedAnchor ?: 0
+                        if (part !in source.indices) throw BookException("This paragraph couldn’t be located in the PDF. Choose a page.")
+                        if (voiceForQueue == null) {
+                            voiceForQueue = library.voices(target).firstOrNull()?.name
+                                ?: throw BookException("No matching offline voice is installed. Install a voice in Android settings or choose another voice.")
+                        }
+                        passages = narrationPassages(source, book.language)
+                        val savedAddress = PassageAddress(part, storedPiece ?: 0)
+                        val located = passages.indexOf(savedAddress).takeIf { it >= 0 }
+                        val item = located ?: passages.indexOf(PassageAddress(part))
+                        if (item < 0) throw BookException("This paragraph couldn’t be located in the PDF. Choose a page.")
+                        val file = library.preparePassage(book, index, part, target, voiceForQueue, passages[item].piece)
+                        val duration = withContext(Dispatchers.IO) { library.audioDuration(file) }
+                        resume = if (clipOffset && located != null) {
+                            resume.coerceIn(0, (duration - 1).coerceAtLeast(0))
+                        } else 0L
+                        queueStart = index + item
+                    }
+                }
+                val live = player.state.value
+                val liveCursor = live.current?.cursor()
+                val stillSameContext = live.current == before.current ||
+                    (active != null && liveCursor?.id == active.id && liveCursor.language == active.language &&
+                        liveCursor.voice == active.voice && liveCursor.index == active.index)
+                if (generation == requestGeneration && stillSameContext) {
+                    player.playAudiobookQueue(
+                        book.queue(target, voiceForQueue, index.takeIf { passages.isNotEmpty() }, passages),
+                        queueStart, resume,
+                        if (active != null) live.speed else saved?.speed ?: preferences.speed,
+                        playWhenReady = !preservePlayIntent || active == null || player.bookPlayIntent(),
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -223,16 +316,16 @@ internal class AudiobookPlayback @Inject constructor(
         val now = player.state.value
         val cursor = now.current?.cursor() ?: return@launch
         val book = library.book(cursor.id) ?: return@launch
-        val paragraph = library.preparedPage(book, cursor.index, cursor.language, cursor.voice)?.paragraphAt(now.positionMs) ?: 0
+        val paragraph = cursor.passage ?: library.passageMetadata(book, cursor)?.paragraphAt(now.positionMs) ?: 0
         library.addBookmark(BookBookmark(
             UUID.randomUUID().toString(), cursor.id, cursor.index, paragraph, now.positionMs,
-            library.variant(cursor.language, cursor.voice),
+            cursor.progressVariant(),
         ))
     }
 
     private suspend fun checkpoint(cursor: BookCursor, state: MusicPlayerState) = withContext(Dispatchers.IO) {
         val book = library.book(cursor.id) ?: return@withContext
-        val paragraph = library.preparedPage(book, cursor.index, cursor.language, cursor.voice)?.paragraphAt(state.positionMs) ?: 0
+        val paragraph = cursor.passage ?: library.passageMetadata(book, cursor)?.paragraphAt(state.positionMs) ?: 0
         library.saveProgress(BookProgress(
             bookId = cursor.id,
             section = cursor.index,
@@ -241,7 +334,7 @@ internal class AudiobookPlayback @Inject constructor(
             speed = state.speed,
             updatedAt = System.currentTimeMillis(),
             paragraph = paragraph,
-            variant = library.variant(cursor.language, cursor.voice),
+            variant = cursor.progressVariant(),
         ))
     }
 }

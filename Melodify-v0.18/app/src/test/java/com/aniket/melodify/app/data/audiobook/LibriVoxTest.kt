@@ -31,10 +31,36 @@ class LibriVoxTest {
     }
 
     @Test fun downloadsOnlyAnApprovedEditionFromArchive() {
-        assertTrue(LibriVox.approvedAudio("lv-254", "https://archive.org/download/solo_pride_librivox/chapter.mp3"))
-        assertFalse(LibriVox.approvedAudio("lv-254", "http://archive.org/download/solo_pride_librivox/chapter.mp3"))
-        assertFalse(LibriVox.approvedAudio("lv-254", "https://archive.org.example/download/solo_pride_librivox/chapter.mp3"))
-        assertFalse(LibriVox.approvedAudio("lv-200", "https://archive.org/download/solo_pride_librivox/chapter.mp3"))
+        assertTrue(LibriVox.approvedAudio(Audiobook("lv-254", "", "", "en"), "https://archive.org/download/solo_pride_librivox/chapter.mp3"))
+        assertFalse(LibriVox.approvedAudio(Audiobook("lv-254", "", "", "en"), "http://archive.org/download/solo_pride_librivox/chapter.mp3"))
+        assertFalse(LibriVox.approvedAudio(Audiobook("lv-254", "", "", "en"), "https://archive.org.example/download/solo_pride_librivox/chapter.mp3"))
+        assertFalse(LibriVox.approvedAudio(Audiobook("lv-200", "", "", "en"), "https://archive.org/download/solo_pride_librivox/chapter.mp3"))
+    }
+
+    @Test fun browsingAnUnvettedEditionKeepsPlaybackOnTheOfficialSite() {
+        val (results, count) = LibriVox.parseListing(catalog.replace("254", "253"))
+        assertEquals(1, count)
+        val result = results.single()
+        assertEquals("253", result.id)
+        assertFalse(result.playableInApp)
+        assertTrue(result.url.startsWith("https://librivox.org/"))
+        assertFalse(LibriVox.approvedAudio(Audiobook("lv-253", "", "", "en"),
+            "https://archive.org/download/solo_pride_librivox/chapter.mp3"))
+        assertTrue(LibriVox.parseListing(catalog).first.single().playableInApp)
+    }
+
+    @Test fun bundledCatalogUsesOnlyApprovedRecordingAndArtworkLinks() {
+        val seedFolder = java.io.File("src/main/assets/librivox")
+        assertEquals(LibriVox.ids.toSet(), seedFolder.listFiles().orEmpty().map { it.nameWithoutExtension }.toSet())
+        for (id in LibriVox.ids) {
+            val book = LibriVox.parse(id, java.io.File(seedFolder, "$id.json").readText())
+            assertEquals("lv-$id", book.id)
+            assertTrue(book.sections.isNotEmpty())
+            assertTrue(book.sections.all { LibriVox.approvedAudio(book, it.audio) })
+            assertTrue(LibriVox.coverUrl(book.id)?.startsWith("https://archive.org/services/img/") == true)
+        }
+        assertNull(LibriVox.coverUrl("unapproved"))
+        assertNull(LibriVox.coverUrl("200"))
     }
 
     private val catalog = """

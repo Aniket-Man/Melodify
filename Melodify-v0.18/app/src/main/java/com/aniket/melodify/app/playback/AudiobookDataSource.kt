@@ -16,9 +16,11 @@ internal const val AUDIOBOOK_SCHEME = "melodify-book"
 internal class AudiobookDataSource(
     private val standard: DataSource.Factory,
     private val books: DataSource.Factory,
+    private val streams: BookStreamCache,
     private val library: dagger.Lazy<AudiobookLibrary>,
 ) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
+    private var retained: java.io.File? = null
     private var active: DataSource? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
@@ -28,19 +30,39 @@ internal class AudiobookDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         val book = dataSpec.uri.scheme == AUDIOBOOK_SCHEME
-        val source = (if (book) books else standard).createDataSource()
-        active = source
-        listeners.forEach(source::addTransferListener)
-        val request = if (book) {
-            val resolved = try {
+        val resolved = if (book) {
+            try {
                 runBlocking(Dispatchers.IO) { library.get().resolve(dataSpec.uri) }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException("Audiobook preparation was interrupted.")
             }
-            dataSpec.withUri(resolved)
-        } else dataSpec
-        return source.open(request)
+        } else dataSpec.uri
+        val remoteBook = book && resolved.scheme == "https"
+        val source = when {
+            remoteBook -> streams.source()
+            book -> books.createDataSource()
+            else -> standard.createDataSource()
+        }
+        active = source
+        listeners.forEach(source::addTransferListener)
+        val request = when {
+            remoteBook -> streams.request(dataSpec, resolved)
+            book -> dataSpec.withUri(resolved)
+            else -> dataSpec
+        }
+        if (book && resolved.scheme == "file") {
+            resolved.path?.let { java.io.File(it) }?.also {
+                library.get().retainAudio(it)
+                retained = it
+            }
+        }
+        return try {
+            source.open(request)
+        } catch (failure: Exception) {
+            runCatching { close() }
+            throw failure
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
@@ -53,6 +75,11 @@ internal class AudiobookDataSource(
     override fun close() {
         val source = active
         active = null
-        source?.close()
+        try {
+            source?.close()
+        } finally {
+            retained?.let { library.get().releaseAudio(it) }
+            retained = null
+        }
     }
 }

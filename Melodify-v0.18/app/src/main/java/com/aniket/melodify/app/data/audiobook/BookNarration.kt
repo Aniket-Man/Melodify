@@ -9,6 +9,8 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -29,13 +31,25 @@ import kotlin.coroutines.resumeWithException
 
 internal class BookNarration(private val context: Context) {
     private val ttsMutex = Mutex()
-    private val pending = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private class PendingSpeech {
+        val finished = CompletableDeferred<Boolean>()
+        private val ranges = mutableListOf<EngineRange>()
+        fun mark(range: EngineRange) = synchronized(ranges) {
+            if (ranges.size <= 3_000) ranges.add(range)
+        }
+        fun markers(): List<EngineRange> = synchronized(ranges) { ranges.toList() }
+    }
+
+    private val pending = ConcurrentHashMap<String, PendingSpeech>()
     private var engine: TextToSpeech? = null
 
     suspend fun voices(language: String): List<Voice> = ttsMutex.withLock { localVoices(engine(), language) }
 
+    fun supportsTranslation(source: String, target: String) =
+        translationStatus(source, target) { supportsLocalTranslation() && TranslateLanguage.fromLanguageTag(it) != null }
+
     suspend fun translate(paragraphs: List<String>, source: String, target: String): List<String> {
-        if (source == target) return paragraphs
+        if (narrationLanguageCode(source) == narrationLanguageCode(target)) return paragraphs
         val translator = Translation.getClient(translationOptions(source, target))
         try {
             return paragraphs.map { paragraph ->
@@ -50,37 +64,72 @@ internal class BookNarration(private val context: Context) {
     }
 
     suspend fun installModels(source: String, target: String, wifiOnly: Boolean) {
-        if (source == target) return
+        if (narrationLanguageCode(source) == narrationLanguageCode(target)) return
         val translator = Translation.getClient(translationOptions(source, target))
         try {
             val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-            translator.downloadModelIfNeeded(conditions).awaitResult("The language packs couldn’t download. Check your connection and try again.")
+            try {
+                kotlinx.coroutines.withTimeout(120_000L) {
+                    translator.downloadModelIfNeeded(conditions).awaitResult(
+                        if (wifiOnly) "Couldn’t download the language packs. Connect to Wi-Fi or turn off Wi-Fi only to allow mobile data."
+                        else "Couldn’t download the language packs. Check your connection and retry.",
+                    )
+                }
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                throw BookException(if (wifiOnly) "The pack download didn’t finish. Check Wi-Fi or allow mobile data and retry."
+                    else "The pack download didn’t finish. Check your internet connection and retry.")
+            }
         } finally {
             translator.close()
         }
     }
 
     suspend fun modelsReady(source: String, target: String): Boolean {
-        if (source == target) return true
+        if (narrationLanguageCode(source) == narrationLanguageCode(target)) return true
         val from = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(source).language) ?: return false
         val to = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(target).language) ?: return false
-        val list = com.google.mlkit.common.model.RemoteModelManager.getInstance()
-            .getDownloadedModels(com.google.mlkit.nl.translate.TranslateRemoteModel::class.java)
-            .awaitResult("Couldn’t check the translation packs.")
-        val available = list.map { it.language }.toSet() + TranslateLanguage.ENGLISH
+        val available = installedModels() + TranslateLanguage.ENGLISH
         return from in available && to in available
     }
 
+    suspend fun installedModels(): Set<String> = RemoteModelManager.getInstance()
+        .getDownloadedModels(TranslateRemoteModel::class.java)
+        .awaitResult("Couldn’t check the translation packs.").map { it.language }.toSet()
+
+    suspend fun installModel(language: String, wifiOnly: Boolean) {
+        val model = downloadableModel(language)
+        val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
+        val done = withTimeoutOrNull(120_000L) {
+            RemoteModelManager.getInstance().download(model, conditions)
+                .awaitResult("The translation pack couldn’t download. Check your connection and available storage.")
+            true
+        }
+        if (done != true) throw BookException("The pack hasn’t finished. Check Wi-Fi and try again.")
+    }
+
+    suspend fun removeModel(language: String) {
+        RemoteModelManager.getInstance().deleteDownloadedModel(downloadableModel(language))
+            .awaitResult("The translation pack couldn’t be removed.")
+    }
+
+    private fun downloadableModel(language: String): TranslateRemoteModel {
+        val code = TranslateLanguage.fromLanguageTag(narrationLanguageCode(language))
+        if (!supportsLocalTranslation() || code == null || code == TranslateLanguage.ENGLISH) {
+            throw BookException("There is no optional ML Kit download for this language on this device.")
+        }
+        return TranslateRemoteModel.Builder(code).build()
+    }
+
+    private fun supportsLocalTranslation(): Boolean = listOf(
+        android.content.pm.PackageManager.FEATURE_LEANBACK,
+        android.content.pm.PackageManager.FEATURE_TELEVISION,
+        android.content.pm.PackageManager.FEATURE_AUTOMOTIVE,
+        android.content.pm.PackageManager.FEATURE_WATCH,
+        android.content.pm.PackageManager.FEATURE_EMBEDDED,
+    ).none(context.packageManager::hasSystemFeature)
+
     private fun translationOptions(source: String, target: String): TranslatorOptions {
-        val features = context.packageManager
-        if (listOf(
-                android.content.pm.PackageManager.FEATURE_LEANBACK,
-                android.content.pm.PackageManager.FEATURE_TELEVISION,
-                android.content.pm.PackageManager.FEATURE_AUTOMOTIVE,
-                android.content.pm.PackageManager.FEATURE_WATCH,
-                android.content.pm.PackageManager.FEATURE_EMBEDDED,
-            ).any(features::hasSystemFeature)
-        ) throw BookException("On-device translation is available on phones and tablets. Choose Original on this device.")
+        if (!supportsLocalTranslation()) throw BookException("On-device translation is available on phones and tablets. Choose Original on this device.")
         val from = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(source).language) ?: throw BookException("Translation is unavailable for this source language.")
         val to = TranslateLanguage.fromLanguageTag(Locale.forLanguageTag(target).language) ?: throw BookException("Translation is unavailable for this narration language.")
         return TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build()
@@ -91,7 +140,7 @@ internal class BookNarration(private val context: Context) {
         language: String,
         voiceName: String?,
         destination: File,
-    ): List<Long> = ttsMutex.withLock {
+    ): NarrationTiming = ttsMutex.withLock {
         val tts = engine()
         val candidates = localVoices(tts, language)
         val voice = (if (voiceName == null) candidates.firstOrNull() else candidates.firstOrNull { it.name == voiceName })
@@ -100,30 +149,38 @@ internal class BookNarration(private val context: Context) {
             throw BookException("The selected offline voice is unavailable.")
         }
         val offsets = mutableListOf<Long>()
+        val cues = mutableListOf<SpeechCue>()
         val segment = File.createTempFile("speech-", ".wav", destination.parentFile)
         try {
             WavPage(destination).use { wav ->
-                for (paragraph in paragraphs) {
+                for ((index, paragraph) in paragraphs.withIndex()) {
+                    var previousEnd = 0
                     offsets += wav.durationMs
                     val limit = minOf(2_500, TextToSpeech.getMaxSpeechInputLength())
                     for (chunk in BookText.chunks(paragraph, voice.locale, limit)) {
                         val id = UUID.randomUUID().toString()
-                        val result = CompletableDeferred<Boolean>()
+                        val result = PendingSpeech()
                         pending[id] = result
                         try {
                             if (tts.synthesizeToFile(chunk, Bundle(), segment, id) != TextToSpeech.SUCCESS ||
-                                withTimeoutOrNull(45_000L) { result.await() } != true
+                                withTimeoutOrNull(45_000L) { result.finished.await() } != true
                             ) throw BookException("The offline voice couldn’t prepare audio. Try another installed voice.")
-                            wav.append(segment)
+                            val startMs = wav.durationMs
+                            val pcm = wav.append(segment)
+                            val start = paragraph.indexOf(chunk, previousEnd)
+                            if (start >= 0) {
+                                cues += verifiedSpeechCues(chunk, voice.locale, index, start, startMs, pcm, result.markers())
+                                previousEnd = start + chunk.length
+                            }
                         } finally {
-                            if (pending.remove(id) != null && !result.isCompleted) tts.stop()
+                            if (pending.remove(id) != null && !result.finished.isCompleted) tts.stop()
                         }
                     }
                 }
                 wav.finish()
             }
             validateAudio(destination)
-            offsets
+            NarrationTiming(offsets, cues)
         } finally {
             segment.delete()
         }
@@ -140,10 +197,13 @@ internal class BookNarration(private val context: Context) {
                 }
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String) = Unit
-                    override fun onDone(utteranceId: String) { pending[utteranceId]?.complete(true) }
+                    override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
+                        pending[utteranceId]?.mark(EngineRange(start, end, frame))
+                    }
+                    override fun onDone(utteranceId: String) { pending[utteranceId]?.finished?.complete(true) }
                     @Deprecated("Engine compatibility")
-                    override fun onError(utteranceId: String) { pending[utteranceId]?.complete(false) }
-                    override fun onError(utteranceId: String, errorCode: Int) { pending[utteranceId]?.complete(false) }
+                    override fun onError(utteranceId: String) { pending[utteranceId]?.finished?.complete(false) }
+                    override fun onError(utteranceId: String, errorCode: Int) { pending[utteranceId]?.finished?.complete(false) }
                 })
                 engine = tts
                 tts
@@ -193,7 +253,7 @@ internal class WavPage(file: File) : AutoCloseable {
     private var frames = 0L
     val durationMs: Long get() = if (bytesPerSecond > 0) frames * 1000 / bytesPerSecond else 0
 
-    fun append(file: File) {
+    fun append(file: File): PcmSegment {
         RandomAccessFile(file, "r").use { input ->
             if (input.tag() != "RIFF") invalid()
             input.little32()
@@ -236,8 +296,12 @@ internal class WavPage(file: File) : AutoCloseable {
                             output.write(buffer, 0, n)
                             remaining -= n
                         }
+                        val pcm = java.nio.ByteBuffer.wrap(requireNotNull(format)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        val blockSize = pcm.getShort(12).toInt()
+                        val sampleRate = pcm.getInt(4)
+                        if (size % blockSize != 0L || sampleRate <= 0 || sampleRate.toLong() * blockSize != bytesPerSecond) invalid()
                         frames += size
-                        return
+                        return PcmSegment(sampleRate, size / blockSize)
                     }
                 }
                 input.seek(end + (size and 1L))

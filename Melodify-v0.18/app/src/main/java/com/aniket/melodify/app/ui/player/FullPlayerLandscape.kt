@@ -367,6 +367,7 @@ internal fun FullPlayerLandscape(
     onEnterFullscreen: () -> Unit = {},
     resolvedArtworkUrl: String? = null,
 ) {
+    val isBook = track.mediaType == com.aniket.melodify.app.playback.MediaType.AUDIOBOOK_SECTION
     val textContext = LocalContext.current
 
     val playerForeground = LocalPlayerForeground.current
@@ -433,7 +434,7 @@ internal fun FullPlayerLandscape(
                 Spacer(Modifier.height(6.dp))
             }
 
-            NowPlayingBestPart(player, state, lyricsState, lyricsOffsetMs)
+            if (!isBook) NowPlayingBestPart(player, state, lyricsState, lyricsOffsetMs)
 
             Row(
                 Modifier
@@ -502,7 +503,7 @@ internal fun FullPlayerLandscape(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PlayerLikeButton(
+                    if (!isBook) PlayerLikeButton(
                         liked = isLiked,
                         onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),
                         size = 50.dp,
@@ -533,7 +534,7 @@ internal fun FullPlayerLandscape(
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Rounded.FormatQuote,
-                                contentDescription = textContext.getString(R.string.player_show_lyrics_cd),
+                                contentDescription = if (isBook) "Read Along" else textContext.getString(R.string.player_show_lyrics_cd),
                                 modifier = Modifier.size(26.dp),
                             )
                         }

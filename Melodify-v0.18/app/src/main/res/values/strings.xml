@@ -373,6 +373,10 @@
     <string name="home_section_releases_sub">Fresh drops and albums</string>
     <string name="home_section_podcasts_title">Podcasts</string>
     <string name="home_section_podcasts_sub">Popular podcast shows</string>
+    <string name="home_section_audiobooks_title">Audiobooks</string>
+    <string name="home_section_audiobooks_sub">Audiobook recommendations from LibriVox</string>
+    <string name="feed_audiobooks_discover">Audiobooks to try</string>
+    <string name="feed_audiobooks_for_you">Audiobooks for you</string>
 
     <!-- Downloads: custom folder + organization -->
     <string name="dl_folder">Download folder</string>

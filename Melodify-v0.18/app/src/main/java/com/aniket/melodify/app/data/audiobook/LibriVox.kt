@@ -4,6 +4,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 internal object LibriVox {
     // Original English texts. Specific recordings checked against the source and the documented
@@ -14,8 +15,25 @@ internal object LibriVox {
     private val editions = mapOf(
         "200" to Edition("alice_in_wonderland_librivox", "Lewis Carroll", 1865),
         "254" to Edition("solo_pride_librivox", "Jane Austen", 1813),
+        "140" to Edition("A_Christmas_Carol", "Charles Dickens", 1843),
+        "332" to Edition("wizard_of_oz", "L. Frank Baum", 1900),
+        "4135" to Edition("adventures_sherlock_holmes_rg_librivox", "Sir Arthur Conan Doyle", 1892),
+        "449" to Edition("treasureisland_librivox", "Robert Louis Stevenson", 1883),
+        "56" to Edition("secret_garden_librivox", "Frances Hodgson Burnett", 1909),
+        "5618" to Edition("timemachine_sjm_librivox", "H. G. Wells", 1895),
+        "175" to Edition("littleprincess_librivox", "Frances Hodgson Burnett", 1905),
+        "443" to Edition("looking-glass_librivox", "Lewis Carroll", 1872),
+        "620" to Edition("0_sense_and_sensibility_librivox", "Jane Austen", 1811),
+        "661" to Edition("persuasion_0708_librivox", "Jane Austen", 1818),
+        "6987" to Edition("invisibleman_1209_librivox_cb", "H. G. Wells", 1897),
     )
     val ids = editions.keys.toList()
+    val starterIds = setOf("200", "254", "140", "332", "4135", "449", "56", "5618")
+
+    // Fixed, vetted Archive item IDs only; never use arbitrary art URLs from the feed.
+    fun coverUrl(bookId: String): String? =
+        editions[bookId.removePrefix("lv-")]?.takeIf { bookId.startsWith("lv-") }
+            ?.let { "https://archive.org/services/img/${it.archive}" }
 
     fun endpoint(id: String) = "https://librivox.org/api/feed/audiobooks/".toHttpUrl().newBuilder()
         .addQueryParameter("id", id)
@@ -61,13 +79,54 @@ internal object LibriVox {
             sections = sections,
             durationMs = data.seconds("totaltimesecs"),
             sourceUrl = "https://librivox.org/$id",
+            synopsis = data.text("description")
+                .replace(Regex("<[^>]+>"), " ")
+                .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                .replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
+                .take(1_200).takeIf(String::isNotBlank),
         )
+    }
+
+    fun browseEndpoint(offset: Int, limit: Int, field: CatalogField, query: String) =
+        "https://librivox.org/api/feed/audiobooks/".toHttpUrl().newBuilder()
+            .addQueryParameter("format", "json").addQueryParameter("sort_order", "asc")
+            .addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString())
+            .apply {
+                if (field != CatalogField.BROWSE && query.isNotBlank()) {
+                    addQueryParameter(field.name.lowercase(Locale.ROOT),
+                        if (field == CatalogField.TITLE) "^${query.trimStart('^')}" else query)
+                }
+            }.build()
+
+    fun parseListing(payload: String): Pair<List<CatalogEdition>, Int> {
+        val rows = JSONObject(payload).optJSONArray("books") ?: invalid()
+        return rows.objects().mapNotNull { row ->
+            val id = row.text("id").takeIf { it.matches(catalogId) } ?: return@mapNotNull null
+            val title = row.text("title").take(400).takeIf(String::isNotBlank) ?: return@mapNotNull null
+            CatalogEdition(id, title, row.authorNames(), row.text("language").take(80), officialProject(row, id))
+        } to rows.length()
+    }
+
+    fun approvedEdition(id: String): Boolean = id in editions
+
+    private val catalogId = Regex("[0-9]{1,10}")
+
+    private fun JSONObject.authorNames(): String = optJSONArray("authors").objects().map {
+        listOf(it.text("first_name"), it.text("last_name")).filter(String::isNotBlank).joinToString(" ")
+    }.filter(String::isNotBlank).distinct().joinToString(", ").take(400)
+
+    private fun officialProject(row: JSONObject, id: String): String {
+        val url = row.text("url_librivox").toHttpUrlOrNull()
+        return if (url != null && url.host == "librivox.org" && url.username.isEmpty() && url.password.isEmpty() &&
+            url.port == (if (url.isHttps) 443 else 80)
+        ) url.newBuilder().scheme("https").port(443).build().toString() else "https://librivox.org/$id"
     }
 
     fun isArchiveHost(host: String): Boolean = host == "archive.org" || host.endsWith(".archive.org")
 
-    fun approvedAudio(bookId: String, url: String): Boolean {
-        val archive = editions[bookId.removePrefix("lv-")]?.archive ?: return false
+    fun approvedAudio(book: Audiobook, url: String): Boolean {
+        if (book.isPdf || !book.id.startsWith("lv-")) return false
+        val archive = editions[book.id.removePrefix("lv-")]?.archive ?: return false
         return archiveUrl(url, "download", archive)
     }
 

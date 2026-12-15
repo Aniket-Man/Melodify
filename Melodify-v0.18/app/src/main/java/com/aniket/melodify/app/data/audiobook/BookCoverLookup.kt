@@ -49,58 +49,81 @@ internal object BookCoverLookup {
     private const val API = "https://openlibrary.org/search.json"
     private const val COVERS = "https://covers.openlibrary.org"
 
+    private fun isbn(value: String): String? {
+        val clean = value.trim().replace(Regex("[\\s-]"), "").uppercase(Locale.ROOT)
+        val valid = when {
+            clean.matches(Regex("[0-9]{13}")) -> clean.mapIndexed { i, c -> c.digitToInt() * if (i % 2 == 0) 1 else 3 }.sum() % 10 == 0
+            clean.matches(Regex("[0-9]{9}[0-9X]")) ->
+                clean.mapIndexed { i, c -> (if (c == 'X') 10 else c.digitToInt()) * (10 - i) }.sum() % 11 == 0
+            else -> false
+        }
+        return clean.takeIf { valid }
+    }
+
     fun requestUrl(title: String, author: String, rawIsbn: String): HttpUrl {
-        val isbn = rawIsbn.trim().replace(Regex("[\\s-]"), "").uppercase(Locale.ROOT)
-        val byIsbn = isbn.matches(Regex("(?:[0-9]{13}|[0-9]{9}[0-9X])"))
-        if (!byIsbn && (title.isBlank() || author.isBlank())) {
-            throw BookException("Enter a title and author, or a valid-looking ISBN, to search for covers.")
+        val code = isbn(rawIsbn)
+        if (rawIsbn.isNotBlank() && code == null) throw BookException("Enter a valid ISBN or clear it to search by title and author.")
+        if (code == null && (title.isBlank() || author.isBlank())) {
+            throw BookException("Enter a title and author, or an ISBN, to search for covers.")
         }
         return API.toHttpUrl().newBuilder().apply {
-            if (byIsbn) addQueryParameter("q", "isbn:$isbn")
+            if (code != null) addQueryParameter("q", "isbn:$code")
             else {
                 addQueryParameter("title", title.trim().take(180))
                 addQueryParameter("author", author.trim().take(180))
             }
-            addQueryParameter("fields", "title,author_name,cover_i")
+            addQueryParameter("fields", "title,author_name,cover_i,isbn")
             addQueryParameter("limit", "5")
         }.build()
     }
 
-    suspend fun choices(book: Audiobook): List<CoverChoice> {
+    fun consentDescription(title: String, author: String, rawIsbn: String): String {
+        val url = requestUrl(title, author, rawIsbn)
+        val code = url.queryParameter("q")?.substringAfter(':')
+        return if (code != null) "Send ISBN $code to Open Library?"
+        else "Send “${url.queryParameter("title")}” by ${url.queryParameter("author")} to Open Library?"
+    }
+
+    suspend fun choices(book: Audiobook): List<CoverChoice> = searchLock.withLock {
         val query = requestUrl(book.title, book.author, book.isbn)
-        if (query.queryParameter("q") != null) {
-            val isbn = query.queryParameter("q")!!.substringAfter(':')
-            val url = "$COVERS/b/isbn/$isbn-M.jpg?default=false".toHttpUrl()
-            bookLookupHttp.newCall(Request.Builder().url(url).head().build()).awaitBookResponse().use {
-                if (it.isSuccessful && it.header("Content-Type").orEmpty().startsWith("image/")) {
-                    return listOf(CoverChoice(book.title, "ISBN $isbn", url))
-                }
-            }
+        previousSearchNanos?.let {
+            delay((1_100 - (System.nanoTime() - it) / 1_000_000).coerceAtLeast(0))
         }
-        val search = if (query.queryParameter("q") != null && book.title.isNotBlank() && book.author.isNotBlank()) {
-            requestUrl(book.title, book.author, "")
-        } else query
-        return searchLock.withLock {
-            previousSearchNanos?.let {
-                delay((1_100 - (System.nanoTime() - it) / 1_000_000).coerceAtLeast(0))
-            }
-            previousSearchNanos = System.nanoTime()
-            bookLookupHttp.newCall(Request.Builder().url(search).build()).awaitBookResponse().use {
-                if (!it.isSuccessful) throw BookException("Cover lookup is unavailable. Try again later or choose an image.")
-                val body = it.body ?: return@use emptyList()
-                val json = JSONObject(body.byteStream().readBounded(128 * 1024).decodeToString())
-                val docs = json.optJSONArray("docs") ?: return@use emptyList()
-                (0 until minOf(docs.length(), 5)).mapNotNull { index ->
-                    val doc = docs.optJSONObject(index) ?: return@mapNotNull null
-                    val id = doc.optLong("cover_i")
-                    val title = doc.optString("title").take(180)
-                    if (id <= 0 || title.isBlank()) return@mapNotNull null
-                    CoverChoice(title, doc.optJSONArray("author_name")?.optString(0).orEmpty().take(180),
-                        "$COVERS/b/id/$id-M.jpg?default=false".toHttpUrl())
-                }.distinctBy { candidate -> candidate.url }
-            }
+        previousSearchNanos = System.nanoTime()
+        bookLookupHttp.newCall(Request.Builder().url(query).build()).awaitBookResponse().use {
+            if (!it.isSuccessful) throw BookException("Cover lookup is unavailable. Try again later or choose an image.")
+            val body = it.body ?: return@use emptyList()
+            matches(book, body.byteStream().readBounded(128 * 1024).decodeToString())
         }
     }
+
+    internal fun matches(book: Audiobook, payload: String): List<CoverChoice> {
+        val code = isbn(book.isbn)
+        val docs = JSONObject(payload).optJSONArray("docs") ?: return emptyList()
+        return (0 until minOf(docs.length(), 5)).mapNotNull { index ->
+            val doc = docs.optJSONObject(index) ?: return@mapNotNull null
+            val title = doc.optString("title").take(180)
+            val authors = doc.optJSONArray("author_name")
+            val authorList = (0 until (authors?.length() ?: 0)).map { authors?.optString(it).orEmpty().take(180) }
+            if (title.isBlank()) return@mapNotNull null
+            val path = if (code != null) {
+                val isbns = doc.optJSONArray("isbn") ?: return@mapNotNull null
+                if ((0 until isbns.length()).none { isbns.optString(it) == code }) return@mapNotNull null
+                "isbn/$code"
+            } else {
+                val id = doc.optLong("cover_i")
+                if (id <= 0 || normalizedBookSearch(title) != normalizedBookSearch(book.title) ||
+                    authorList.none { authorTokens(it) == authorTokens(book.author) }
+                ) return@mapNotNull null
+                "id/$id"
+            }
+            CoverChoice(title, authorList.firstOrNull().orEmpty(), "$COVERS/b/$path-M.jpg?default=false".toHttpUrl())
+        }.distinctBy(CoverChoice::url)
+    }
+
+    private fun authorTokens(name: String): List<String> = normalizedBookSearch(name)
+        .split(Regex("[^\\p{L}\\p{M}0-9]+")).filter(String::isNotBlank).sorted()
+
 }
 
 internal fun java.io.InputStream.readBounded(limit: Int): ByteArray {

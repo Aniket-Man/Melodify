@@ -49,13 +49,30 @@ class ReadAlongTest {
         assertFalse(a.contains(.4f, .19f))
     }
 
-    @Test fun uncertainCoordinatesAndReorderedTextNeverHighlight() {
+    @Test fun uncertainCoordinatesAreSkippedAndReorderedTextNeverHighlights() {
         val valid = ReadRect(.1f, .1f, .9f, .2f)
         val invalid = ReadRect(-1f, .1f, .9f, .2f)
         assertTrue(verifiedParagraphRegions(english,
             listOf("Then go home." to listOf(valid), "First paragraph." to listOf(valid))).isEmpty())
-        assertTrue(verifiedParagraphRegions(english,
-            listOf("First paragraph." to listOf(invalid), "Then go home." to listOf(valid))).isEmpty())
+        assertEquals(listOf(emptyList<ReadRect>(), listOf(valid)), verifiedParagraphRegions(english,
+            listOf("First paragraph." to listOf(invalid), "Then go home." to listOf(valid))))
         assertTrue(verifiedParagraphRegions(english, emptyList()).isEmpty())
+    }
+
+    @Test fun glowFallsBackToActualSpokenPassageThenRecoversVerifiedInk() {
+        val a = ReadRect(.1f, .1f, .9f, .15f)
+        val b = ReadRect(.2f, .2f, .8f, .25f)
+        val regions = listOf(emptyList(), listOf(a, b))
+        assertEquals(PdfGlowCue(spokenPassage = bengali[0]), pdfGlowCue(0, regions, bengali))
+        assertEquals(PdfGlowCue(rects = listOf(a, b)), pdfGlowCue(1, regions, bengali))
+        assertEquals(PdfGlowCue(spokenPassage = bengali[1]), pdfGlowCue(1, emptyList(), bengali))
+    }
+
+    @Test fun glowNeverGuessesGeometryOrDisplaysTextWithoutAPlaybackAnchor() {
+        val bad = ReadRect(-1f, .1f, .9f, .15f)
+        assertEquals(PdfGlowCue(spokenPassage = english[0]), pdfGlowCue(0, listOf(listOf(bad)), english))
+        assertEquals(PdfGlowCue(), pdfGlowCue(-1, emptyList(), english))
+        assertEquals(PdfGlowCue(), pdfGlowCue(2, emptyList(), english))
+        assertEquals(PdfGlowCue(), pdfGlowCue(0, emptyList(), emptyList()))
     }
 }

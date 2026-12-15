@@ -1,5 +1,12 @@
 package com.aniket.melodify.app.ui.search
 
+import com.aniket.melodify.app.ui.audiobook.catalogRows
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalUriHandler
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -38,7 +45,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import com.aniket.melodify.app.ui.recognition.MusicRecognitionButton
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -157,6 +163,8 @@ fun SearchScreen(
     onOpenArtist: (name: String, browseId: String?) -> Unit = { _, _ -> },
     onOpenAlbum: (title: String, artist: String, browseId: String?) -> Unit = { _, _, _ -> },
     onOpenPlaylist: (playlistId: String) -> Unit = {},
+    onOpenBook: (String) -> Unit = {},
+    onOpenPodcast: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val textContext = LocalContext.current
@@ -317,7 +325,7 @@ fun SearchScreen(
                     )
 
                     AnimatedVisibility(
-                        visible = !searchFocused,
+                        visible = !searchFocused && state.scope != SharedSearchScope.MY_PDFS,
                         enter = fadeIn() + expandHorizontally(),
                         exit = fadeOut() + shrinkHorizontally(),
                     ) {
@@ -367,7 +375,9 @@ fun SearchScreen(
 
                 // Modern Segmented Filter Pills
                 SearchFilterPills(
-                    selectedTab = state.tab,
+                    selectedTab = state.tab.takeIf { state.scope == null },
+                    scope = state.scope,
+                    onScope = viewModel::setScope,
                     onTabSelected = viewModel::setTab,
                 )
             }
@@ -375,6 +385,7 @@ fun SearchScreen(
 
         Box(Modifier.fillMaxSize().safeHorizontalContentPadding()) {
             when {
+                state.scope != null -> SharedSearchResults(state, viewModel, onOpenBook, onOpenPodcast)
                 // 1. Live Auto-Complete Suggestions (while actively typing)
                 state.isShowingSuggestions && (state.songSuggestions.isNotEmpty() ||
                     state.suggestions.isNotEmpty() || state.recentSearches.any {
@@ -1145,15 +1156,81 @@ private fun SearchResultRow(
 }
 
 @Composable
+private fun SharedSearchResults(
+    state: SearchUiState, viewModel: SearchViewModel, onBook: (String) -> Unit, onPodcast: (String) -> Unit,
+) {
+    val results by viewModel.shared.collectAsStateWithLifecycle()
+    val books by viewModel.catalog.results.collectAsStateWithLifecycle()
+    val error by viewModel.editionError.collectAsStateWithLifecycle()
+    val links = LocalUriHandler.current
+    val scroll = rememberLazyListState()
+    LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp + LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding())) {
+        if (state.query.isBlank() && state.scope != SharedSearchScope.AUDIOBOOKS) item {
+            Text(if (state.scope == SharedSearchScope.MY_PDFS) "Search your PDFs on this device." else "Search music, podcasts, and books.",
+                Modifier.padding(16.dp))
+        }
+        if (results.pdfs.isNotEmpty() || state.scope == SharedSearchScope.MY_PDFS && state.query.isNotBlank()) {
+            item { Text("My PDFs", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium) }
+            if (results.pdfs.isEmpty()) item {
+                Text(if (results.debouncing) "Searching this device…" else "No imported PDFs match.", Modifier.padding(16.dp))
+            }
+            items(results.pdfs, key = { "pdf-${it.id}" }) { book ->
+                ListItem(headlineContent = { Text(book.title) }, supportingContent = { Text(book.author) },
+                    modifier = Modifier.clickable { onBook(book.id) })
+            }
+        }
+        if (results.localOnly && state.scope != SharedSearchScope.MY_PDFS) item {
+            Text("This search matches a private PDF and stayed on this device.", Modifier.padding(16.dp))
+        }
+        if (!results.localOnly && state.scope == SharedSearchScope.ALL && state.query.isNotBlank()) {
+            for ((tab, rows) in listOf(SearchTab.TRACKS to results.music, SearchTab.PODCASTS to results.podcasts)) {
+                item { Text(if (tab == SearchTab.TRACKS) "Music" else "Podcasts",
+                    Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium) }
+                if (rows.isEmpty()) item {
+                    Text(when {
+                        results.debouncing || tab in results.busy -> "Searching…"
+                        tab in results.failed -> "Search unavailable. Check your connection."
+                        else -> "No matches"
+                    }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+                items(rows.distinctBy { it.videoId }, key = { "${tab.name}-${it.videoId}" }) { item ->
+                    ListItem(headlineContent = { Text(item.name) }, supportingContent = { Text(item.artist.orEmpty()) },
+                        modifier = Modifier.clickable {
+                            val show = item.showId
+                            if (tab == SearchTab.PODCASTS && !show.isNullOrBlank()) onPodcast(show)
+                            else viewModel.playResult(item, tab)
+                        })
+                }
+            }
+        }
+        if (!results.localOnly && (state.scope == SharedSearchScope.AUDIOBOOKS ||
+                state.scope == SharedSearchScope.ALL && state.query.isNotBlank())) {
+            item { Text("LibriVox", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium) }
+            catalogRows(books.copy(loading = books.loading || results.debouncing),
+                { viewModel.openEdition(it, onBook) }, { viewModel.catalog.next() })
+        }
+    }
+    error?.let { edition ->
+        AlertDialog(onDismissRequest = viewModel::dismissEditionError, title = { Text("Recording unavailable in Melodify") },
+            text = { Text("Open the official LibriVox project for this edition.") },
+            confirmButton = { TextButton(onClick = { viewModel.dismissEditionError(); links.openUri(edition.url) }) { Text("Open LibriVox") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissEditionError) { Text("Close") } })
+    }
+}
+
+@Composable
 private fun SearchFilterPills(
-    selectedTab: SearchTab,
+    selectedTab: SearchTab?,
+    scope: SharedSearchScope?,
+    onScope: (SharedSearchScope) -> Unit,
     onTabSelected: (SearchTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tabs = listOf(
         SearchTab.TRACKS to R.string.search_tab_tracks,
-        SearchTab.LOCAL to R.string.search_tab_local,
         SearchTab.PODCASTS to R.string.search_tab_podcasts,
+        SearchTab.LOCAL to R.string.search_tab_local,
         SearchTab.ARTISTS to R.string.search_tab_artists,
         SearchTab.ALBUMS to R.string.search_tab_albums,
         SearchTab.PLAYLISTS to R.string.search_tab_playlists,
@@ -1171,7 +1248,12 @@ private fun SearchFilterPills(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilterChip(scope == SharedSearchScope.ALL, { onScope(SharedSearchScope.ALL) }, label = { Text("All") })
         tabs.forEachIndexed { index, (tab, labelRes) ->
+            if (tab == SearchTab.LOCAL) {
+                FilterChip(scope == SharedSearchScope.AUDIOBOOKS, { onScope(SharedSearchScope.AUDIOBOOKS) }, label = { Text("Audiobooks") })
+                FilterChip(scope == SharedSearchScope.MY_PDFS, { onScope(SharedSearchScope.MY_PDFS) }, label = { Text("My PDFs") })
+            }
             val selected = selectedTab == tab
             val shapes = when (index) {
                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -1187,7 +1269,7 @@ private fun SearchFilterPills(
                 modifier = Modifier.height(36.dp),
             ) {
                 Text(
-                    text = stringResource(labelRes),
+                    text = if (tab == SearchTab.TRACKS) "Music" else stringResource(labelRes),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     ),

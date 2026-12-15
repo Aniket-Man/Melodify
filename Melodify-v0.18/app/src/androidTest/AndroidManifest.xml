@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.aniket.melodify.app.data.audiobook.PdfPipeFixture"
+            android:authorities="com.aniket.melodify.test.audiobook.pdf"
+            android:exported="true" />
+    </application>
+</manifest>

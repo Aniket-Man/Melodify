@@ -21,3 +21,6 @@ sealed interface LyricsUiState {
     data object Empty : LyricsUiState
     data class Error(val message: String) : LyricsUiState
 }
+
+/** Music always follows as before. Audiobooks can opt out without changing music settings. */
+internal val LocalReadAlongFollow = androidx.compose.runtime.staticCompositionLocalOf { true }

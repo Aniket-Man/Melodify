@@ -154,6 +154,7 @@ internal fun MelodifyReferenceControls(
         Spacer(Modifier.height(6.dp))
         BitChordPlayerActionRow(
             lyricsOpen = activeTab == FullPlayerTab.LYRICS,
+            isBook = state.current?.mediaType == com.aniket.melodify.app.playback.MediaType.AUDIOBOOK_SECTION,
             queueOpen = activeTab == FullPlayerTab.QUEUE,
             shuffleEnabled = state.shuffleEnabled,
             repeatMode = state.repeatMode,
@@ -321,6 +322,7 @@ private fun BitChordVolumeRow(value: () -> Float, onValueChange: (Float) -> Unit
 @Composable
 private fun BitChordPlayerActionRow(
     lyricsOpen: Boolean,
+    isBook: Boolean,
     queueOpen: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: Int,
@@ -334,7 +336,7 @@ private fun BitChordPlayerActionRow(
 ) {
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.align(Alignment.CenterStart)) {
-            BitChordGlyph(Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics), 22.dp, 48.dp, onToggleLyrics, lyricsOpen)
+            BitChordGlyph(Icons.Rounded.FormatQuote, if (isBook) "Read Along" else stringResource(R.string.player_lyrics), 22.dp, 48.dp, onToggleLyrics, lyricsOpen)
         }
         AnimatedContent(
             targetState = queueOpen,
@@ -344,7 +346,7 @@ private fun BitChordPlayerActionRow(
             },
             label = "playerBottomPill",
         ) { showQueueModes ->
-            if (showQueueModes) {
+            if (showQueueModes && !isBook) {
                 Row(
                     modifier = Modifier.background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(50)),
                     verticalAlignment = Alignment.CenterVertically,

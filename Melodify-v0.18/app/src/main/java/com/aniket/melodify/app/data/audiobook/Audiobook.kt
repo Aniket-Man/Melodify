@@ -38,6 +38,7 @@ data class Audiobook(
     val sections: List<BookSection> = emptyList(),
     val durationMs: Long? = null,
     val sourceUrl: String? = null,
+    val synopsis: String? = null,
 ) {
     val isPdf: Boolean get() = document != null
     val sectionCount: Int get() = if (isPdf) pages else sections.size
@@ -84,6 +85,9 @@ internal interface AudiobookDao {
 
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun book(id: String): BookRecord?
+
+    @Query("SELECT * FROM books WHERE imported = 1")
+    suspend fun importedBooks(): List<BookRecord>
 
     @Upsert suspend fun saveBook(record: BookRecord)
 

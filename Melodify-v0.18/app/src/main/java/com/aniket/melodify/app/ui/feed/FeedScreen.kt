@@ -61,7 +61,6 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -225,7 +224,8 @@ fun FeedScreen(
     onOpenGenerator: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenNewReleases: () -> Unit = {},
-    onOpenAudiobooks: () -> Unit = {},
+    onBrowseAudiobooks: () -> Unit = {},
+    onOpenAudiobooks: (String?, Boolean) -> Unit = { _, _ -> },
     onOpenPodcasts: () -> Unit = {},
     onOpenPodcastShow: (String) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
@@ -236,6 +236,9 @@ fun FeedScreen(
 ) {
     val liveState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val audiobookListState = rememberLazyListState()
+    var showAudiobooks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val audiobookChip = remember { HomeChip(title = "Audiobooks") }
     var shownFeed by remember(viewModel) { mutableStateOf(liveState.feedData) }
     var shownPages by remember(viewModel) { mutableStateOf(liveState.pagedShelves) }
 
@@ -299,6 +302,14 @@ fun FeedScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val hasFeedContent = state.isChipActive || state.feedData.hasContent
     val showSynthetic = !state.isChipActive
+    val audiobookPicks = rememberHomeAudiobookRecommendations(
+        enabled = showSynthetic && !showAudiobooks && "audiobook_shelf" !in hiddenSections,
+        freezeOrder = listState.isScrollInProgress,
+    )
+    val audiobookTitle = stringResource(if (audiobookPicks.personalized)
+        R.string.feed_audiobooks_for_you else R.string.feed_audiobooks_discover)
+    val openRecommendedBook: (String) -> Unit = { onOpenAudiobooks(it, false) }
+    val openAudiobookTab: () -> Unit = { showAudiobooks = true }
     var lastFeedTapMillis by remember { mutableLongStateOf(0L) }
     var isFeedTapRefreshing by remember { mutableStateOf(false) }
 
@@ -430,7 +441,15 @@ fun FeedScreen(
             if (result == SnackbarResult.ActionPerformed) viewModel.refresh()
         }
     }
-    val isPodcastsActive = state.selectedChip?.title.equals("Podcasts", ignoreCase = true)
+    BackHandler(enabled = showAudiobooks && visible) { showAudiobooks = false }
+    val pinnedChips = remember(state.homeChips, audiobookChip) {
+        state.homeChips.filterNot { it.title.equals(audiobookChip.title, ignoreCase = true) }.toMutableList().apply {
+            val podcasts = indexOfFirst { it.title.equals("Podcasts", ignoreCase = true) }
+            val music = indexOfFirst { it.title.equals("Music", ignoreCase = true) }
+            add(maxOf(podcasts.takeIf { it >= 0 } ?: music, -1) + 1, audiobookChip)
+        }
+    }
+    val isPodcastsActive = !showAudiobooks && state.selectedChip?.title.equals("Podcasts", ignoreCase = true)
     val podcastHeroScrollOffset by remember(listState) {
         derivedStateOf {
             val firstItem = listState.layoutInfo.visibleItemsInfo.firstOrNull()
@@ -468,7 +487,8 @@ fun FeedScreen(
         }
         val useFeedGlass = feedGlass && feedBackdrop != null
         // While the list moves, the header uses its own static glass backdrop.
-        val captureFeedGlass = useFeedGlass && !listState.isScrollInProgress
+        val scrolling = if (showAudiobooks) audiobookListState.isScrollInProgress else listState.isScrollInProgress
+        val captureFeedGlass = useFeedGlass && !scrolling
         var topBarHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val topBarHeight = with(androidx.compose.ui.platform.LocalDensity.current) { topBarHeightPx.toDp() }
         val listTopInset = if (useFeedGlass) topBarHeight else 0.dp
@@ -483,6 +503,29 @@ fun FeedScreen(
                 .fillMaxSize()
                 .adaptiveContentWidth(maxWidth = 920.dp),
         ) {
+            if (showAudiobooks) {
+                Box(Modifier.fillMaxSize()
+                    .then(if (captureFeedGlass && feedBackdrop != null) Modifier.liquidGlassSource(feedBackdrop) else Modifier)) {
+                    com.aniket.melodify.app.ui.feed.cards.AudiobookHeroBackground(
+                        active = feedVisible && !scrolling && audiobookListState.firstVisibleItemIndex == 0,
+                        softened = useFeedGlass,
+                        scrollOffsetY = {
+                            if (audiobookListState.firstVisibleItemIndex > 0) Float.MAX_VALUE
+                            else audiobookListState.firstVisibleItemScrollOffset.toFloat()
+                        },
+                    )
+                    AudiobookHomeFeed(
+                        listState = audiobookListState,
+                        topInset = listTopInset,
+                        onOpenBook = { bookId -> onOpenAudiobooks(bookId, false) },
+                        onImportPdf = { onOpenAudiobooks(null, true) },
+                        onBrowseAll = onBrowseAudiobooks,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = if (useFeedGlass) 0.dp else topBarHeight),
+                    )
+                }
+            } else {
             CompositionLocalProvider(
                 LocalArtworkLookupEnabled provides !listState.isScrollInProgress,
             ) {
@@ -510,7 +553,26 @@ fun FeedScreen(
                         },
                     ),
             ) {
-                if (state.isLoading && !state.isChipActive) {
+                if (!hasFeedContent && audiobookPicks.books.isNotEmpty()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().safeHorizontalContentPadding(),
+                        contentPadding = PaddingValues(top = 8.dp + listTopInset, bottom = FloatingNavDefaults.contentBottomPadding()),
+                    ) {
+                        item(key = "audiobook_shelf", contentType = "audiobook_shelf") {
+                            BookShelf(audiobookTitle, audiobookPicks.books, openRecommendedBook,
+                                onActionClick = openAudiobookTab,
+                                onLongClick = { sectionMenuTarget = "audiobook_shelf" to audiobookTitle })
+                        }
+                        item(key = "music_feed_unavailable") {
+                            if (state.isLoading) FeedLoadingSkeleton()
+                            else FeedEmptyState(
+                                message = "Music recommendations are unavailable right now.",
+                                onRetry = viewModel::loadFeed, onOpenSearch = onOpenSearch,
+                            )
+                        }
+                    }
+                } else if (state.isLoading && !state.isChipActive) {
                 Box(Modifier.padding(top = listTopInset)) { FeedLoadingSkeleton() }
             } else if (!hasFeedContent) {
                 Box(Modifier.padding(top = listTopInset)) {
@@ -620,7 +682,8 @@ fun FeedScreen(
 
                 fun isSectionIdHidden(id: String): Boolean {
                     if (id == "hero_greeting" || id == "infinite_radio" || id == "quick_tiles" || id == "hero") return false
-                    if (id in allHiddenIds || id in hiddenSections) return true
+                    if (id in allHiddenIds || id in hiddenSections ||
+                        (id == "podcast_shelf" && "podcasts" in allHiddenIds)) return true
                     if (id == "new_releases" && ("new_releases" in hiddenSections || "yt:New releases" in allHiddenIds)) return true
                     if (id.startsWith("yt:")) {
                         val ytTitle = id.removePrefix("yt:").trim()
@@ -730,6 +793,7 @@ fun FeedScreen(
                         key == "trending_charts" || key == "charts" ||
                             key == "new_releases" -> showSynthetic
                         key == "podcast_shelf" || key == "podcasts" -> showSynthetic && podcastsEnabled
+                        key == "audiobook_shelf" -> showSynthetic && audiobookPicks.books.isNotEmpty()
                         key == "moods_and_genres" -> true
                         key.startsWith("yt:") -> resolveNativeShelf(key) != null
                         else -> false
@@ -742,6 +806,7 @@ fun FeedScreen(
                 val (orderedFeedSections, ytShelfBySectionKey) = remember(
                     showSynthetic, allHiddenIds, pinnedHomeSections, homeSectionsOrder,
                     quickTiles, podcastsEnabled, state.feedData.podcastShows, displayTags, previewQueues,
+                    audiobookPicks.books.isNotEmpty(),
                     isInfiniteRadioVisible, isQuickTilesVisible, combinedQuickPicks, currentFreshFinds,
                     state.feedData.becauseYouListenTo,
                     state.feedData.jumpBackIn, state.feedData.mixes,
@@ -756,15 +821,21 @@ fun FeedScreen(
                     fun ytShelf(key: String): HomeShelf? =
                         if (key in ytResolved) ytResolved[key] else resolveNativeShelf(key).also { ytResolved[key] = it }
 
-                    val allCandidateKeys = (DEFAULT_SECTION_ORDER + homeSectionsOrder + remainingShelfKeys).distinct()
+                    fun canonical(key: String) = if (key == "podcasts") "podcast_shelf" else key
+                    val allCandidateKeys = (DEFAULT_SECTION_ORDER + homeSectionsOrder + remainingShelfKeys)
+                        .map(::canonical).distinct()
                     val candidateKeys = allCandidateKeys.filter { key ->
                         key != "hero_greeting" && !isSectionIdHidden(key)
                     }
                     val baseOrder = if (homeSectionsOrder.isEmpty()) DEFAULT_SECTION_ORDER else {
                         val afterRecommendations = homeSectionsOrder.indexOfLast { it in RECOMMENDATION_SECTIONS } + 1
                         val missingShortcuts = listOf("quick_tiles", "infinite_radio").filterNot(homeSectionsOrder::contains)
-                        homeSectionsOrder.take(afterRecommendations) + missingShortcuts + homeSectionsOrder.drop(afterRecommendations)
-                    }
+                        val updated = homeSectionsOrder.take(afterRecommendations) + missingShortcuts + homeSectionsOrder.drop(afterRecommendations)
+                        val podcastIndex = updated.indexOfFirst { it == "podcast_shelf" || it == "podcasts" }
+                        if ("audiobook_shelf" in updated) updated
+                        else if (podcastIndex >= 0) updated.toMutableList().apply { add(podcastIndex + 1, "audiobook_shelf") }
+                        else updated + "audiobook_shelf"
+                    }.map(::canonical).distinct()
                     val sorted = candidateKeys.sortedWith(compareBy { key ->
                         val exact = baseOrder.indexOf(key)
                         if (exact >= 0) exact else {
@@ -776,7 +847,8 @@ fun FeedScreen(
                             if (ytIdx >= 0) ytIdx else 999
                         }
                     })
-                    val (pinned, unpinned) = sorted.partition { it in pinnedHomeSections }
+                    val pinnedIds = pinnedHomeSections.map(::canonical).toSet()
+                    val (pinned, unpinned) = sorted.partition { it in pinnedIds }
                     val ordered = pinned + unpinned
                     val available = ordered.filter { key ->
                         if (key.startsWith("yt:")) ytShelf(key) != null else isSectionAvailable(key)
@@ -1578,6 +1650,15 @@ fun FeedScreen(
                                         }
                                     }
                                 }
+                                sectionKey == "audiobook_shelf" -> {
+                                    feedSectionItem(key = "audiobook_shelf", contentType = "audiobook_shelf") {
+                                        HomeContainerSection(shape = getContainerShape("audiobook_shelf")) {
+                                            BookShelf(audiobookTitle, audiobookPicks.books, openRecommendedBook,
+                                                onActionClick = openAudiobookTab,
+                                                onLongClick = { sectionMenuTarget = "audiobook_shelf" to audiobookTitle })
+                                        }
+                                    }
+                                }
                                 sectionKey == "moods_and_genres" -> {
                                     feedSectionItem(key = "moods_and_genres", contentType = "moods_and_genres") {
                                         HomeContainerSection(shape = getContainerShape("moods_and_genres")) {
@@ -1721,6 +1802,7 @@ fun FeedScreen(
             }
         }
 
+            }
             // Glass header on top of the feed, with the pinned YTM chip row
             // under it in its original opaque style (not part of the glass).
             val chipStripColor = MaterialTheme.colorScheme.background
@@ -1733,28 +1815,34 @@ fun FeedScreen(
             ExpressiveHeader(
                 title = stringResource(R.string.app_name),
                 titleContent = { MelodifyHomeBrand() },
-                containerColor = if (isPodcastsActive) Color.Transparent else Color.Unspecified,
+                containerColor = if (isPodcastsActive || showAudiobooks) Color.Transparent else Color.Unspecified,
                 backdrop = if (captureFeedGlass) feedBackdrop else null,
                 actions = {
-                    HeaderActionIcon(Icons.AutoMirrored.Rounded.MenuBook, "Audiobooks", onOpenAudiobooks)
                     HeaderActionIcon(Icons.Rounded.Search, "Search", onOpenSearch)
                     IconButton(onClick = onOpenSettings) {
                         com.aniket.melodify.app.ui.home.ProfileAvatar(avatarUrl = state.avatarUrl, modifier = Modifier.size(38.dp))
                     }
                 },
             )
-            if (state.homeChips.isNotEmpty()) {
+            if (pinnedChips.isNotEmpty()) {
                 // Page-coloured strip so the feed scrolling under the glass
                 // never shows through around the chips (looks as before).
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .then(if (useFeedGlass) Modifier.background(chipStripColor) else Modifier),
+                        .then(if (useFeedGlass && !showAudiobooks) Modifier.background(chipStripColor) else Modifier),
                 ) {
                     PinnedChipsBar(
-                        chips = state.homeChips,
-                        selectedChip = state.selectedChip,
-                        onChipClick = viewModel::onHomeChipSelected,
+                        chips = pinnedChips,
+                        selectedChip = if (showAudiobooks) audiobookChip else state.selectedChip,
+                        onChipClick = { chip ->
+                            if (chip == audiobookChip) {
+                                showAudiobooks = true
+                            } else {
+                                showAudiobooks = false
+                                viewModel.onHomeChipSelected(chip)
+                            }
+                        },
                     )
                 }
             }

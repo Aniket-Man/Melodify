@@ -259,8 +259,12 @@ private fun KeptShell(
                 onOpenDownloads = {
                     navController.navigate(Screen.Downloads.route)
                 },
-                onOpenAudiobooks = {
-                    navController.navigate(Screen.Audiobooks.route) { launchSingleTop = true }
+                onBrowseAudiobooks = { navController.navigate("librivox-catalog") },
+                onOpenAudiobooks = { bookId, importPdf ->
+                    val route = if (importPdf) "audiobooks?pane=Import"
+                        else bookId?.let { "audiobooks?bookId=${android.net.Uri.encode(it)}" }
+                            ?: Screen.Audiobooks.route
+                    navController.navigate(route) { launchSingleTop = true }
                 },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
@@ -584,11 +588,14 @@ private fun RootNavHost(navController: NavHostController) {
                     type = androidx.navigation.NavType.StringType
                     defaultValue = ""
                 },
+                androidx.navigation.navArgument("scope") { defaultValue = "" },
             ),
         ) { backStackEntry ->
             PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
                 SearchScreen(
                     onBack = { navController.safePopBackStack(backStackEntry) },
+                    onOpenBook = { id -> navController.navigate("audiobooks?bookId=${android.net.Uri.encode(id)}") },
+                    onOpenPodcast = { id -> navController.navigate(Screen.PodcastShow.createRoute(id)) },
                     onOpenArtist = { name, browseId ->
                         navController.navigate(Screen.ArtistDetail.createRoute(name, browseId))
                     },
@@ -653,11 +660,26 @@ private fun RootNavHost(navController: NavHostController) {
             )
         }
 
-        composable("audiobooks?pane={pane}", arguments = listOf(
+        composable("librivox-catalog") { backStackEntry ->
+            com.aniket.melodify.app.ui.audiobook.CatalogBrowseScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
+                onBook = { navController.navigate("audiobooks?bookId=${android.net.Uri.encode(it)}") },
+            )
+        }
+
+        composable("audiobooks?pane={pane}&bookId={bookId}", arguments = listOf(
             androidx.navigation.navArgument("pane") { defaultValue = "Library" },
+            androidx.navigation.navArgument("bookId") {
+                type = androidx.navigation.NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
         )) { backStackEntry ->
             com.aniket.melodify.app.ui.audiobook.AudiobooksScreen(
                 initialPane = backStackEntry.arguments?.getString("pane") ?: "Library",
+                initialBookId = backStackEntry.arguments?.getString("bookId"),
+                onSearch = { navController.navigate("search?scope=pdfs") },
+                onBrowse = { navController.navigate("librivox-catalog") },
                 onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }

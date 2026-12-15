@@ -15,7 +15,6 @@ import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOut
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
-import java.io.FilterInputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -23,18 +22,23 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+@kotlinx.serialization.Serializable
+internal data class PdfSourcePage(val text: List<String>, val regions: List<List<ReadRect>>? = null)
+
 internal data class PdfReadPage(val bitmap: Bitmap, val regions: List<List<ReadRect>>)
 
 internal class PdfBooks(private val context: Context) {
     private val ocr = PdfOcr(context)
     private val resolver: ContentResolver get() = context.contentResolver
 
-    suspend fun inspect(uri: Uri, suggestedId: String? = null): Pair<Audiobook, String> {
+    suspend fun inspect(
+        uri: Uri, suggestedId: String? = null, displayName: String? = null, knownFingerprint: String? = null,
+    ): Pair<Audiobook, String> {
         val id = suggestedId ?: UUID.randomUUID().toString()
-        val fingerprint = fingerprint(uri)
+        val fingerprint = knownFingerprint ?: fingerprint(uri)
         return withDocument(uri) { pdf ->
-            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            val name = (displayName ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null })
                 ?.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "").orEmpty()
             val title = pdf.documentInformation.title.cleanMetadata().ifBlank { name.ifBlank { "Untitled book" } }
             val author = pdf.documentInformation.author.cleanMetadata()
@@ -70,21 +74,31 @@ internal class PdfBooks(private val context: Context) {
     fun hasOcr(language: String) = ocr.isInstalled(language)
     suspend fun removeOcr(language: String) = ocr.remove(language)
 
-    fun page(book: Audiobook, index: Int): List<String> =
-        withDocument(Uri.parse(requireNotNull(book.document))) { pdf ->
-            if (index !in 0 until pdf.numberOfPages) throw BookException("That page is unavailable.")
-            val selectable = text(pdf, index)
-            val readable = if (BookText.isReadable(selectable)) selectable
-                else ocr.recognize(Uri.parse(book.document), index, book.language)
-            if (readable.length > MAX_PAGE_TEXT) throw BookException("This PDF page contains too much text to prepare.")
-            BookText.paragraphs(readable)
-        }
+    fun page(book: Audiobook, index: Int): List<String> = extractPage(book, index).text
 
-    fun readAlongPage(book: Audiobook, index: Int, source: List<String>): PdfReadPage {
+    fun extractPage(book: Audiobook, index: Int, cancelled: () -> Boolean = { false }): PdfSourcePage {
+        val uri = Uri.parse(requireNotNull(book.document))
+        val selectable = withDocument(uri) { pdf ->
+            if (index !in 0 until pdf.numberOfPages) throw BookException("That page is unavailable.")
+            text(pdf, index)
+        }
+        if (cancelled()) throw CancellationException()
+        if (BookText.isReadable(selectable)) return PdfSourcePage(BookText.paragraphs(selectable))
+        return access {
+            val (recognized, lines) = ocr.recognize(uri, index, book.language, cancelled)
+            if (recognized.length > MAX_PAGE_TEXT) throw BookException("This PDF page contains too much text to prepare.")
+            val paragraphs = BookText.paragraphs(recognized)
+            PdfSourcePage(paragraphs, verifiedParagraphRegions(paragraphs, lines))
+        }
+    }
+
+    fun readAlongPage(
+        book: Audiobook, index: Int, source: List<String>, verified: List<List<ReadRect>>? = null,
+    ): PdfReadPage {
         val uri = Uri.parse(requireNotNull(book.document))
         return withDocument(uri) { pdf ->
             if (index !in 0 until pdf.numberOfPages) throw BookException("That page is unavailable.")
-            val regions = when {
+            val regions = verified ?: when {
                 source.isEmpty() -> emptyList()
                 BookText.isReadable(text(pdf, index)) -> selectableRegions(pdf, index, source)
                 else -> ocr.regions(uri, index, book.language, source)
@@ -253,14 +267,19 @@ internal class PdfBooks(private val context: Context) {
 
     private inline fun <T> withDocument(uri: Uri, block: (PDDocument) -> T): T = access {
         PDFBoxResourceLoader.init(context)
+        val disk = File(context.cacheDir, "audiobook-pdf-scratch").apply { mkdirs() }
+        val budget = disk.usableSpace - PDF_FREE_SPACE_RESERVE
+        if (!disk.isDirectory || budget <= PDF_PARSE_MEMORY) {
+            throw BookException("Free up some device storage before opening this PDF.")
+        }
+        val memory = MemoryUsageSetting.setupMixed(PDF_PARSE_MEMORY, budget).setTempDir(disk)
         stream(uri).use { source ->
-            PDDocument.load(source, MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_BYTES)).use { pdf ->
-                if (pdf.isEncrypted || !pdf.currentAccessPermission.canExtractContent()) {
-                    throw BookException("This PDF is protected. Choose an unrestricted copy you can access.")
+            PDDocument.load(source, memory).use { pdf ->
+                if (!pdf.currentAccessPermission.canExtractContent()) {
+                    throw BookException("This PDF is protected and its permissions restrict text extraction.")
                 }
-                if (pdf.numberOfPages !in 1..MAX_PAGES) {
-                    throw BookException("Choose a PDF with 1–${MAX_PAGES} pages.")
-                }
+                if (pdf.isEncrypted) throw BookException("This PDF is protected by encryption. Choose an unencrypted copy you can access.")
+                if (pdf.numberOfPages < 1) throw BookException("This PDF has no readable pages.")
                 block(pdf)
             }
         }
@@ -273,39 +292,34 @@ internal class PdfBooks(private val context: Context) {
     } catch (error: BookException) {
         throw error
     } catch (_: InvalidPasswordException) {
-        throw BookException("This PDF is protected. Choose an unrestricted copy you can access.")
+        throw BookException("This PDF is password-protected. Choose an unencrypted copy you can access.")
     } catch (_: SecurityException) {
         throw BookException("Melodify can’t access this PDF. Choose Find PDF again.")
     } catch (_: java.io.FileNotFoundException) {
         throw BookException("Melodify can’t access this PDF. Choose Find PDF again.")
-    } catch (_: IOException) {
+    } catch (error: IOException) {
+        val noSpace = generateSequence(error as Throwable) { it.cause }
+            .any { failure ->
+                val message = failure.message.orEmpty()
+                message.contains("No space left", true) || message.contains("ENOSPC", true) ||
+                    message.contains("Maximum allowed scratch file memory", true)
+            }
+        if (noSpace) throw BookException("This PDF needs more temporary space. Free up storage and try again.")
         throw BookException("This PDF is damaged or unsupported. Choose another file.")
     } catch (_: RuntimeException) {
         throw BookException("This PDF is damaged or unsupported. Choose another file.")
     }
 
-    private fun stream(uri: Uri): FilterInputStream {
-        val input = resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException()
-        return object : FilterInputStream(input) {
-            private var count = 0L
-            private fun account(bytes: Int): Int {
-                if (bytes > 0) count += bytes
-                if (count > MAX_PDF_BYTES) throw BookException("Choose a PDF smaller than 32 MB.")
-                return bytes
-            }
-            override fun read(): Int = super.read().also { if (it >= 0) account(1) }
-            override fun read(bytes: ByteArray, offset: Int, length: Int): Int =
-                account(super.read(bytes, offset, length))
-        }
-    }
+    private fun stream(uri: Uri): java.io.InputStream =
+        resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException()
 
     private fun String?.cleanMetadata(): String = this?.trim().orEmpty()
         .takeUnless { it.lowercase() in setOf("untitled", "unknown", "author", "none", "microsoft word") }
         .orEmpty().take(180)
 
     private companion object {
-        const val MAX_PDF_BYTES = 32L * 1024 * 1024
+        const val PDF_PARSE_MEMORY = 8L * 1024 * 1024
+        const val PDF_FREE_SPACE_RESERVE = 64L * 1024 * 1024
         const val MAX_PAGE_TEXT = 28_000
-        const val MAX_PAGES = 1_500
     }
 }

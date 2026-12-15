@@ -8,7 +8,21 @@ internal data class PreparedPage(
     val text: List<String>,
     val startsMs: List<Long>,
     val narratedText: List<String>? = null,
+    val cues: List<SpeechCue> = emptyList(),
+    val precision: TimingPrecision = if (text.isNotEmpty() && startsMs.size == text.size) TimingPrecision.PARAGRAPH else TimingPrecision.UNAVAILABLE,
 ) {
+    fun activeCue(paragraph: Int, positionMs: Long, displayed: String, durationMs: Long = 0): SpeechCue? {
+        if (!timingsValid() || paragraphAt(positionMs) != paragraph ||
+            durationMs > 0 && positionMs >= durationMs || positionMs < 0
+        ) return null
+        return cues.asSequence().filter { cue ->
+            cue.paragraph == paragraph && cue.precision >= TimingPrecision.SENTENCE &&
+                cue.start in displayed.indices && cue.end in (cue.start + 1)..displayed.length &&
+                cue.fromMs >= startsMs[paragraph] && cue.untilMs > cue.fromMs &&
+                positionMs >= cue.fromMs && positionMs < cue.untilMs
+        }.maxByOrNull { it.precision }
+    }
+
     fun displayText(translated: Boolean): List<String>? =
         if (translated) narratedText?.takeIf { it.size == text.size && it.none(String::isBlank) } else text
 

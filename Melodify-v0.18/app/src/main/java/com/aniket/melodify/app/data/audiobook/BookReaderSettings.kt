@@ -6,4 +6,5 @@ data class BookReaderSettings(
     val speed: Float = 1f,
     val follow: Boolean = true,
     val originalPage: Boolean = false,
+    val wifiOnlyTranslation: Boolean = true,
 )

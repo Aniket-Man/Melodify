@@ -1,5 +1,7 @@
 package com.aniket.melodify.app.ui.audiobook
 
+import com.aniket.melodify.app.data.audiobook.BookOfflinePlan
+import com.aniket.melodify.app.data.audiobook.OfflinePhase
 import android.speech.tts.Voice
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +46,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,21 +57,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.background
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import coil.compose.AsyncImage
+import com.aniket.melodify.app.data.audiobook.savedPassagePiece
+import com.aniket.melodify.app.data.audiobook.savedBookVariant
 import com.aniket.melodify.app.data.audiobook.Audiobook
 import com.aniket.melodify.app.data.audiobook.BookBookmark
 import com.aniket.melodify.app.data.audiobook.BookProgress
+import com.aniket.melodify.app.data.audiobook.LibriVox
+import com.aniket.melodify.app.data.audiobook.relatedByAuthor
 import com.aniket.melodify.app.ui.common.ExpressiveHeader
+import com.aniket.melodify.app.ui.common.GlassHeaderLayout
+import com.aniket.melodify.app.ui.theme.isLiquidGlassBackdropSupported
 import com.aniket.melodify.app.ui.player.LocalMiniPlayerScrollClearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -79,14 +98,19 @@ import java.util.Locale
 @Composable
 internal fun AudiobooksScreen(
     onBack: () -> Unit,
+    onSearch: () -> Unit = {},
+    onBrowse: () -> Unit = {},
     initialPane: String = "Library",
+    initialBookId: String? = null,
     viewModel: AudiobooksViewModel = hiltViewModel(),
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val work by viewModel.work.collectAsStateWithLifecycle()
+    val plans by viewModel.offlinePlans.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val copyProgress by viewModel.copyProgress.collectAsStateWithLifecycle()
     val preparing by viewModel.playback.preparing.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val covers by viewModel.covers.collectAsStateWithLifecycle()
@@ -94,11 +118,12 @@ internal fun AudiobooksScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val playbackError by viewModel.playback.error.collectAsStateWithLifecycle()
 
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf(initialBookId) }
+    val openedFromHome = initialBookId != null
+    var bookTrail by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val detailScrollState = rememberSaveableStateHolder()
+    var importOpened by rememberSaveable { mutableStateOf(false) }
     var pane by rememberSaveable { mutableStateOf(initialPane.takeIf { it == "Downloads" } ?: "Library") }
-    var search by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var resultQuery by remember { mutableStateOf("") }
     var pickerId by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerEditsDraft by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
@@ -125,44 +150,48 @@ internal fun AudiobooksScreen(
         }
         pickerId = null
     }
-    val config = androidx.compose.ui.platform.LocalConfiguration.current
-    val compactActions = config.screenWidthDp < 390 || config.fontScale > 1.25f
     val libraryActions: @Composable () -> Unit = {
-        IconButton(onClick = { search = !search; pane = "Library"; if (!search) query = "" }) {
+        IconButton(onClick = onSearch) {
             Icon(Icons.Rounded.Search, "Search audiobooks")
         }
-        TextButton(onClick = { pickerId = null; pickPdf.launch(arrayOf("application/pdf")) }) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-            Text("Add PDF", maxLines = 1, softWrap = false)
+    }
+    val importPdf = {
+        pickerId = null
+        pickPdf.launch(arrayOf("application/pdf"))
+    }
+    LaunchedEffect(initialPane) {
+        if (initialPane == "Import" && !importOpened) {
+            importOpened = true
+            importPdf()
         }
     }
     val back: () -> Unit = {
         when {
+            bookTrail.isNotEmpty() -> {
+                selectedId = bookTrail.last()
+                bookTrail = ArrayList(bookTrail.dropLast(1))
+            }
+            openedFromHome -> onBack()
             detail != null -> selectedId = null
-            search -> { search = false; query = "" }
             pane != "Library" -> pane = "Library"
             else -> onBack()
         }
     }
-    BackHandler(detail != null || search || pane != "Library", onBack = back)
-    LaunchedEffect(online) { if (online) viewModel.refresh() }
-    LaunchedEffect(query) { delay(270); resultQuery = query.trim().lowercase(Locale.ROOT) }
+    BackHandler(detail != null || openedFromHome || pane != "Library", onBack = back)
+    LaunchedEffect(online, initialBookId) { if (initialBookId == null) viewModel.refresh(fetchOnline = online) }
 
-    Scaffold(
-        topBar = {
+    GlassHeaderLayout(
+        modifier = Modifier.fillMaxSize(),
+        header = { headerModifier, backdrop ->
             ExpressiveHeader(
-                title = if (detail != null) "Book details" else if (pane != "Library") pane else "Audiobooks",
+                modifier = headerModifier,
+                backdrop = backdrop,
+                title = detail?.title ?: if (pane != "Library") pane else "Audiobooks",
+                subtitle = detail?.author?.takeIf(String::isNotBlank),
                 onBack = back,
-                bottomContent = if (detail == null && compactActions) {
-                    {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                            libraryActions()
-                        }
-                    }
-                } else null,
                 actions = {
                     if (detail == null) {
-                        if (!compactActions) libraryActions()
+                        libraryActions()
                     } else {
                         Box {
                             IconButton(onClick = { overflow = true }) {
@@ -202,16 +231,23 @@ internal fun AudiobooksScreen(
                 },
             )
         },
-    ) { insets ->
+    ) { headerInset ->
         if (detail != null) {
-            BookDetails(
-                viewModel, detail, progressById[detail.id], bookmarks, work, online, preparing,
-                Modifier.padding(insets),
-            )
-        } else {
-            val visibleBooks = books.filter {
-                resultQuery.isBlank() || "${it.title} ${it.author}".lowercase(Locale.ROOT).contains(resultQuery)
+            val related = remember(detail, books) { relatedByAuthor(detail, books) }
+            detailScrollState.SaveableStateProvider(detail.id) {
+                BookDetails(
+                    viewModel, detail, progressById[detail.id], bookmarks, work, online, preparing,
+                    headerInset = headerInset,
+                    related = related,
+                    onOpenRelated = { next ->
+                        if (next.id != detail.id) {
+                            bookTrail = ArrayList(bookTrail + detail.id)
+                            selectedId = next.id
+                        }
+                    },
+                )
             }
+        } else {
             val continueBook = progress.firstNotNullOfOrNull { saved ->
                 books.firstOrNull { it.id == saved.bookId &&
                     (saved.positionMs > 0L || saved.section > it.firstReadablePage) }
@@ -226,18 +262,10 @@ internal fun AudiobooksScreen(
                 }
             }
             val bottom = LocalMiniPlayerScrollClearance.current
-            LazyColumn(Modifier.fillMaxSize().padding(insets), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (search) {
-                    item {
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it }, singleLine = true,
-                            label = { Text("Book title or author") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        )
-                    }
-                }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = headerInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!online) item { SectionNote("You’re offline. Your PDFs and downloaded chapters are available here.") }
                 if (preparing) item { PreparationStatus("Preparing narration…", viewModel.playback::cancelPreparation) }
-                if (pane == "Library" && resultQuery.isBlank()) {
+                if (pane == "Library") {
                     if (continueBook != null) {
                         item {
                             ContinueCard(continueBook.first, continueBook.second) {
@@ -247,6 +275,7 @@ internal fun AudiobooksScreen(
                     }
                     item {
                         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(false, onBrowse, label = { Text("Browse LibriVox") })
                             FilterChip(false, { pane = "Downloads" }, label = { Text("Downloads") })
                             FilterChip(false, { pane = "History" }, label = { Text("History") })
                         }
@@ -254,10 +283,11 @@ internal fun AudiobooksScreen(
                 }
                 when (pane) {
                     "Downloads" -> {
-                        val shown = (downloaded + books.filter { viewModel.activeWork(it, work) != null }).distinctBy(Audiobook::id)
+                        val shown = (downloaded + books.filter { viewModel.activeWork(it, work) != null || it.id in plans }).distinctBy(Audiobook::id)
                         if (shown.isEmpty()) item { SectionNote("No downloads yet. Open a book to save audio for offline listening.") }
                         items(shown, key = Audiobook::id) { book ->
-                            BookRow(book, workLabel(viewModel.activeWork(book, work)) ?: "Offline audio", { selectedId = book.id })
+                            BookRow(book, offlineLabel(plans[book.id], work) ?: workLabel(viewModel.activeWork(book, work)) ?: "Offline audio",
+                                { selectedId = book.id })
                         }
                     }
                     "History" -> {
@@ -269,15 +299,16 @@ internal fun AudiobooksScreen(
                         }
                     }
                     else -> {
-                        val pdfs = visibleBooks.filter(Audiobook::isPdf)
-                        item { SectionTitle("My PDFs") }
+                        val pdfs = books.filter(Audiobook::isPdf)
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { SectionTitle("My PDFs") }
+                                TextButton(onClick = importPdf) { Text("Import PDF") }
+                            }
+                        }
                         if (pdfs.isEmpty()) {
                             item {
-                                SectionNote(if (resultQuery.isBlank()) "No PDFs yet." else "No PDFs match your search.")
-                                if (resultQuery.isBlank()) TextButton(
-                                    onClick = { pickerId = null; pickPdf.launch(arrayOf("application/pdf")) },
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                ) { Text("Add PDF") }
+                                SectionNote("No PDFs yet.")
                             }
                         }
                         items(pdfs, key = Audiobook::id) { book -> BookRow(book, "PDF narration", { selectedId = book.id }) }
@@ -291,10 +322,8 @@ internal fun AudiobooksScreen(
                         }
                         if (catalog.isBlank() && catalogBooks.isEmpty()) {
                             item { SectionNote(if (online) "No editions available." else "Connect to load the catalog.") }
-                        } else if (visibleBooks.none { !it.isPdf } && resultQuery.isNotBlank()) {
-                            item { SectionNote("No LibriVox titles match your search.") }
                         }
-                        items(visibleBooks.filterNot(Audiobook::isPdf), key = Audiobook::id) { book ->
+                        items(books.filterNot(Audiobook::isPdf), key = Audiobook::id) { book ->
                             BookRow(book, "LibriVox recording", { selectedId = book.id })
                         }
                     }
@@ -306,6 +335,7 @@ internal fun AudiobooksScreen(
 
     if (draft != null) {
         EditBookSheet(
+            vm = viewModel,
             draft = requireNotNull(draft), busy = busy,
             onDismiss = viewModel::closeDraft,
             onCover = { pickerEditsDraft = true; pickCover.launch(arrayOf("image/*")) },
@@ -342,8 +372,20 @@ internal fun AudiobooksScreen(
     if (busy && draft == null) {
         AlertDialog(
             onDismissRequest = viewModel::cancel,
-            title = { Text("Working on your book") },
-            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
+            title = { Text(if (copyProgress != null) "Copying PDF to this device" else "Working on your book") },
+            text = {
+                val progress = copyProgress
+                Column {
+                    val total = progress?.total
+                    if (progress != null && total != null) {
+                        LinearProgressIndicator(progress = { (progress.bytes.toFloat() / total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth())
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (progress != null) Text(android.text.format.Formatter.formatShortFileSize(
+                        androidx.compose.ui.platform.LocalContext.current, progress.bytes,
+                    ) + " copied")
+                }
+            },
             confirmButton = { TextButton(onClick = viewModel::cancel) { Text("Cancel") } },
         )
     }
@@ -383,7 +425,7 @@ private fun ContinueCard(book: Audiobook, saved: BookProgress, resume: () -> Uni
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Continue Listening", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                BookCover(book, Modifier.width(76.dp).aspectRatio(.71f))
+                AudiobookBrowseCover(book, Modifier.width(76.dp).aspectRatio(.71f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(book.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (book.author.isNotBlank()) Text(book.author, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -410,7 +452,9 @@ private fun BookDetails(
     work: List<WorkInfo>,
     online: Boolean,
     preparing: Boolean,
-    modifier: Modifier = Modifier,
+    headerInset: Dp,
+    related: List<Audiobook>,
+    onOpenRelated: (Audiobook) -> Unit,
 ) {
     var downloadIndex by rememberSaveable(book.id) { mutableStateOf<Int?>(null) }
     var askDownload by rememberSaveable(book.id) { mutableStateOf(false) }
@@ -418,45 +462,124 @@ private fun BookDetails(
     var pageDialog by rememberSaveable(book.id) { mutableStateOf(false) }
     val (language, voice) = book.listenVariant(saved)
     val active = vm.activeWork(book, work)
-    val failed = work.firstOrNull { book.id in it.tags && it.state == WorkInfo.State.FAILED }
+    val plans by vm.offlinePlans.collectAsStateWithLifecycle()
+    val plan = plans[book.id]
+    val offlinePhase = plan?.let { current ->
+        val matching = work.firstOrNull { current.token in it.tags }
+        when {
+            current.phase == OfflinePhase.PAUSED || current.phase == OfflinePhase.CANCELLED -> current.phase
+            matching?.state == WorkInfo.State.CANCELLED -> OfflinePhase.CANCELLED
+            matching?.state == WorkInfo.State.FAILED -> OfflinePhase.BLOCKED
+            else -> current.phase
+        }
+    }
+    val estimate by androidx.compose.runtime.produceState<Long?>(null, askDownload, book.id, language, voice) {
+        if (askDownload && book.isPdf && downloadIndex == null) value = vm.library.offlineEstimate(book, language, voice)
+    }
+
+    val failed = if (plan == null) work.firstOrNull { book.id in it.tags && it.state == WorkInfo.State.FAILED } else null
     val start = (saved?.section ?: book.firstReadablePage).coerceIn(0, book.sectionCount - 1)
     val visible = if (book.isPdf) {
         (book.headings.map { it.page } + listOf(0, start)).distinct().sorted()
     } else (0 until book.sectionCount).toList()
     val bottom = LocalMiniPlayerScrollClearance.current
-    LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
+    val listState = rememberLazyListState()
+    val glass = isLiquidGlassBackdropSupported()
+    val hasProgress = saved != null && (saved.positionMs > 0L || saved.section > book.firstReadablePage)
+    val cached by androidx.compose.runtime.produceState(emptySet<Int>(), book, online) {
+        value = if (book.isPdf || online) emptySet() else vm.playback.player.cachedBookSections(book)
+    }
+    val canPlay = !preparing && (book.isPdf || online || start in cached || vm.library.downloaded(book, start, language, voice))
+    Box(Modifier.fillMaxSize()) {
+        BookSpotlightBackdrop(book, glass) {
+            if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE
+            else listState.firstVisibleItemScrollOffset.toFloat()
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = headerInset),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+        item(key = "cover_spotlight") {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                BookCover(book, Modifier.width(132.dp).aspectRatio(.71f))
-                Text(book.title, style = MaterialTheme.typography.headlineSmall)
-                if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.titleMedium)
-                Text(if (book.isPdf) "PDF narration · ${languageName(language)}"
-                    else "LibriVox recording · ${languageName(language)}", style = MaterialTheme.typography.labelLarge)
-                if (book.isPdf && language != book.language) {
-                    Text("Automatically translated by Google Translate", style = MaterialTheme.typography.bodySmall)
+                AudiobookBrowseCover(book, Modifier.width(158.dp).aspectRatio(2f / 3f))
+                Text(if (book.isPdf) "MY PDF" else "LIBRIVOX AUDIOBOOK",
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold)
+                Text(book.title, style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                if (book.author.isNotBlank()) Text(book.author, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                val readers = remember(book.sections) { book.sections.map { it.reader }.filter(String::isNotBlank).distinct() }
+                if (!book.isPdf && readers.isNotEmpty()) Text(
+                    if (readers.size == 1) "Read by ${readers.first()}" else "Read by ${readers.size} narrators",
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                val format = if (book.isPdf) "${book.pages} pages" else "${book.sectionCount} chapters"
+                val facts = listOfNotNull(format, book.durationMs?.takeIf { !book.isPdf }?.let(::bookTime),
+                    languageName(language)).joinToString(" · ")
+                Text(facts, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+                if (hasProgress && saved != null) {
+                    if (saved.durationMs > 0) LinearProgressIndicator(
+                        progress = { (saved.positionMs.toFloat() / saved.durationMs).coerceIn(0f, 1f) },
+                        modifier = Modifier.width(144.dp),
+                    )
+                    Text("Continue · ${book.sectionTitle(start)}", textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                val readers = book.sections.map { it.reader }.filter(String::isNotBlank).distinct()
-                if (!book.isPdf && readers.size == 1) Text("Read by ${readers.single()}")
-                if (book.isPdf) Text("${book.pages} pages · ${voiceLabel(voice)}")
-                book.durationMs?.let { Text(bookTime(it)) }
-                if (saved != null) Text("Last played ${book.sectionTitle(start)} · ${bookTime(saved.positionMs)}", style = MaterialTheme.typography.bodySmall)
+                Button(
+                    enabled = canPlay,
+                    onClick = { vm.playback.play(book) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (hasProgress) "Resume" else "Play") }
+                if (!canPlay && !preparing) Text("Connect to play this recording.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !preparing && (book.isPdf || online || vm.library.downloaded(book, start)),
-                        onClick = { vm.playback.play(book) },
-                    ) { Text(if (saved == null) "Play" else "Resume") }
-                    TextButton(enabled = active == null && (book.isPdf || online),
+                    TextButton(enabled = active == null && (book.isPdf || online) &&
+                        offlinePhase !in setOf(OfflinePhase.PAUSED, OfflinePhase.BLOCKED, OfflinePhase.CANCELLED),
                         onClick = { downloadIndex = null; askDownload = true },
-                    ) { Text(if (book.isPdf) "Prepare offline" else "Download recording") }
+                    ) { Text(if (book.isPdf) "Prepare whole book" else "Download") }
+                    if (book.isPdf) TextButton(onClick = { languageDialog = true }) { Text("Language and voice") }
                 }
-                if (book.isPdf) TextButton(onClick = { languageDialog = true }) { Text("Narration language and voice") }
+            }
+        }
+        book.synopsis?.takeIf { !book.isPdf && it.isNotBlank() }?.let { about ->
+            item(key = "book_synopsis") {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                Column {
+                    SectionTitle("About this audiobook")
+                    Text(about, modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = if (expanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis)
+                    if (about.length > 168) TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Show less" else "Read more")
+                    }
+                }
             }
         }
         if (preparing) item { PreparationStatus("Preparing narration…", vm.playback::cancelPreparation) }
-        if (active != null) item { PreparationStatus(workLabel(active).orEmpty(), { vm.cancelOffline(book) }) }
+        if (plan != null) item(key = "offline_preparation") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text(offlineLabel(plan, work).orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                plan.problem?.takeIf { offlinePhase == OfflinePhase.BLOCKED }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (plan.total > 0) LinearProgressIndicator(
+                    progress = { (plan.done.toFloat() / plan.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+                Row {
+                    if (active != null) {
+                        TextButton(onClick = { vm.cancelOffline(book, pause = true) }) { Text("Pause") }
+                        TextButton(onClick = { vm.cancelOffline(book) }) { Text("Cancel") }
+                    } else if (offlinePhase in setOf(OfflinePhase.PAUSED, OfflinePhase.BLOCKED, OfflinePhase.CANCELLED)) {
+                        TextButton(onClick = { vm.resumeOffline(book) }) { Text("Resume preparation") }
+                    }
+                }
+            }
+        } else if (active != null) item { PreparationStatus(workLabel(active).orEmpty(), { vm.cancelOffline(book) }) }
         if (failed != null && active == null) item {
             SectionNote(failed.outputData.getString("error") ?: "Offline preparation needs attention.")
         }
@@ -472,32 +595,55 @@ private fun BookDetails(
             val detail = listOfNotNull(
                 section?.reader?.takeIf(String::isNotBlank), section?.durationMs?.let(::bookTime),
                 "Offline".takeIf { downloaded },
+                "Partly cached".takeIf { !downloaded && index in cached },
             ).joinToString(" · ")
             ListItem(
                 headlineContent = { Text(book.sectionTitle(index)) },
                 supportingContent = detail.takeIf(String::isNotBlank)?.let { { Text(it) } },
-                modifier = Modifier.clickable(enabled = book.isPdf || online || downloaded) { vm.playback.play(book, chapter = index) },
+                modifier = Modifier.clickable(enabled = book.isPdf || online || downloaded || index in cached) { vm.playback.play(book, chapter = index) },
                 trailingContent = if (!book.isPdf && online && !downloaded && active == null) {
                     { TextButton(onClick = { downloadIndex = index; askDownload = true }) { Text("Download") } }
                 } else null,
             )
         }
+        if (related.isNotEmpty()) item(key = "same_author") {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                SectionTitle("More by ${book.author}")
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(related, key = Audiobook::id) { suggestion ->
+                        Column(
+                            Modifier.width(116.dp).clip(MaterialTheme.shapes.medium)
+                                .clickable { onOpenRelated(suggestion) },
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            AudiobookBrowseCover(suggestion, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+                            Text(suggestion.title, style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
         item { SectionTitle("Bookmarks") }
         if (bookmarks.isEmpty()) item { SectionNote("Add a bookmark from the audiobook player.") }
         items(bookmarks, key = BookBookmark::id) { bookmark ->
-            val sameVoice = bookmark.variant == vm.library.variant(language, voice)
+            val sameVoice = savedBookVariant(bookmark.variant) == vm.library.variant(language, voice)
+            val piece = savedPassagePiece(bookmark.variant)
             ListItem(
                 headlineContent = { Text(book.sectionTitle(bookmark.section)) },
                 supportingContent = { Text(bookTime(bookmark.positionMs)) },
-                modifier = Modifier.clickable(enabled = book.isPdf || online || vm.library.downloaded(book, bookmark.section)) {
+                modifier = Modifier.clickable(enabled = book.isPdf || online || bookmark.section in cached || vm.library.downloaded(book, bookmark.section)) {
                     vm.playback.play(book, chapter = bookmark.section,
                         position = bookmark.positionMs.takeIf { sameVoice || !book.isPdf },
-                        paragraph = bookmark.paragraph.takeIf { book.isPdf && !sameVoice })
+                        paragraph = bookmark.paragraph.takeIf { book.isPdf && (!sameVoice || piece != null) },
+                        restorePiece = piece.takeIf { sameVoice })
                 },
                 trailingContent = { TextButton(onClick = { vm.removeBookmark(bookmark) }) { Text("Remove") } },
             )
         }
         item { Spacer(Modifier.height(bottom + 24.dp)) }
+        }
     }
     if (pageDialog) PageDialog(book.pages, start + 1, { pageDialog = false }) {
         pageDialog = false
@@ -510,10 +656,34 @@ private fun BookDetails(
         }
     }
     if (askDownload) {
-        OfflineDialog(book, online, { askDownload = false }) { wifi, charging ->
+        OfflineDialog(book, online, { askDownload = false }, estimate) { wifi, charging ->
             askDownload = false
             vm.download(book, downloadIndex, language, voice, wifi, charging)
         }
+    }
+}
+
+@Composable
+private fun BookSpotlightBackdrop(book: Audiobook, glass: Boolean, scrollY: () -> Float) {
+    val colors = MaterialTheme.colorScheme
+    val artwork = book.cover?.takeIf(String::isNotBlank) ?: LibriVox.coverUrl(book.id)
+    Box(
+        Modifier.fillMaxWidth().height(440.dp).clipToBounds().graphicsLayer {
+            val distance = (scrollY() * .65f).coerceIn(0f, size.height)
+            translationY = -distance
+            alpha = (1f - distance / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }.background(Brush.verticalGradient(listOf(colors.secondaryContainer, colors.background))),
+    ) {
+        if (glass && artwork != null) AsyncImage(
+            model = artwork, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.12f; scaleY = 1.12f }.blur(24.dp),
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to colors.background.copy(alpha = .48f),
+            .48f to colors.background.copy(alpha = .60f),
+            .83f to colors.background.copy(alpha = .94f),
+            1f to colors.background,
+        )))
     }
 }
 
@@ -534,12 +704,42 @@ internal fun BookCover(book: Audiobook, modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun AudiobookBrowseCover(book: Audiobook, modifier: Modifier = Modifier) {
+    val artwork = book.cover?.takeIf(String::isNotBlank) ?: LibriVox.coverUrl(book.id)
+    var fallback by remember(artwork) { mutableStateOf(true) }
+    val theme = MaterialTheme.colorScheme
+    val accent = if ((book.id.hashCode() and 1) == 0) theme.primaryContainer else theme.tertiaryContainer
+    val coverBrush = remember(theme.surfaceContainerHigh, accent) {
+        Brush.verticalGradient(listOf(theme.surfaceContainerHigh, accent))
+    }
+    Box(
+        modifier.clip(MaterialTheme.shapes.medium).background(theme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fallback) {
+            Box(Modifier.fillMaxSize().background(coverBrush).padding(8.dp), contentAlignment = Alignment.Center) {
+                Text(book.title, style = MaterialTheme.typography.labelMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (artwork != null) {
+            AsyncImage(
+                model = artwork, contentDescription = null,
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                onLoading = { fallback = true },
+                onSuccess = { fallback = false },
+                onError = { fallback = true },
+            )
+        }
+    }
+}
+
+@Composable
 private fun BookRow(book: Audiobook, source: String, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         headlineContent = { Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(listOf(book.author, source).filter(String::isNotBlank).joinToString(" · "), maxLines = 2) },
-        leadingContent = { BookCover(book, Modifier.size(48.dp, 68.dp)) },
+        leadingContent = { AudiobookBrowseCover(book, Modifier.size(48.dp, 68.dp)) },
     )
 }
 
@@ -562,6 +762,22 @@ internal fun PreparationStatus(text: String, cancel: () -> Unit) {
     }
 }
 
+private fun offlineLabel(plan: BookOfflinePlan?, work: List<WorkInfo>): String? {
+    if (plan == null) return null
+    val matching = work.firstOrNull { plan.token in it.tags }
+    val status = when {
+        plan.phase == OfflinePhase.PAUSED -> "Offline preparation paused"
+        plan.phase == OfflinePhase.CANCELLED || matching?.state == WorkInfo.State.CANCELLED -> "Offline preparation cancelled"
+        plan.phase == OfflinePhase.BLOCKED || matching?.state == WorkInfo.State.FAILED -> "Offline preparation blocked"
+        plan.phase == OfflinePhase.COMPLETED -> "Whole book ready offline"
+        matching?.state == WorkInfo.State.ENQUEUED -> "Offline preparation queued"
+        plan.phase == OfflinePhase.WAITING -> "Waiting for PDF playback to pause"
+        plan.phase == OfflinePhase.PREPARING -> "Preparing offline narration"
+        else -> "Offline preparation queued"
+    }
+    return if (plan.total == 0) status else "$status · ${plan.done} / ${plan.total} pages"
+}
+
 private fun workLabel(info: WorkInfo?): String? {
     if (info == null) return null
     val progress = info.progress
@@ -582,6 +798,7 @@ private fun workLabel(info: WorkInfo?): String? {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EditBookSheet(
+    vm: AudiobooksViewModel,
     draft: BookDraft,
     busy: Boolean,
     onDismiss: () -> Unit,
@@ -592,13 +809,14 @@ private fun EditBookSheet(
     voicePreview: (String, Voice?) -> Unit,
     listVoices: suspend (String) -> List<Voice>,
 ) {
+    val narrationDefaults by vm.library.readerSettings.collectAsStateWithLifecycle()
     val book = draft.book
     var title by rememberSaveable(book.id) { mutableStateOf(book.title) }
     var author by rememberSaveable(book.id) { mutableStateOf(book.author) }
     var source by rememberSaveable(book.id) { mutableStateOf(book.language) }
     var isbn by rememberSaveable(book.id) { mutableStateOf(book.isbn) }
     var voiceName by rememberSaveable(book.id) { mutableStateOf(book.voice) }
-    val voices = rememberVoices(source, listVoices)
+    var coverConsent by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -606,12 +824,12 @@ private fun EditBookSheet(
         ) {
             Text(if (draft.existing) "Edit book details" else "Read My PDF", style = MaterialTheme.typography.headlineSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BookCover(book.copy(title = title), Modifier.size(55.dp, 78.dp))
+                AudiobookBrowseCover(book.copy(title = title), Modifier.size(55.dp, 78.dp))
                 TextButton(onClick = onCover, enabled = !busy) { Text("Change cover") }
             }
             if (book.isPdf) {
                 TextButton(
-                    onClick = { onCoverLookup(book.copy(title = title, author = author, isbn = isbn)) },
+                    onClick = { coverConsent = true },
                     enabled = !busy,
                 ) { Text("Find cover online") }
                 Text("Sends only the title and author or ISBN to Open Library. Your PDF stays on this device.",
@@ -619,21 +837,25 @@ private fun EditBookSheet(
             }
             OutlinedTextField(title, { title = it.take(180) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(author, { author = it.take(180) }, label = { Text("Author") }, modifier = Modifier.fillMaxWidth())
+            var playableVoice: String? = null
             if (book.isPdf) {
                 Text("${book.pages} pages", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(isbn, { isbn = it.take(24) }, label = { Text("ISBN (optional)") }, modifier = Modifier.fillMaxWidth())
-                Text("Original language", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (tag in listOf("en", "hi", "bn")) {
-                        FilterChip(source == tag, { source = tag; voiceName = null }, label = { Text(languageName(tag)) })
-                    }
-                }
+                BookLanguagePicker("Original language", source) { source = it; voiceName = null }
                 OutlinedTextField(
                     source, { source = it.take(20); voiceName = null }, singleLine = true,
                     label = { Text("Language code") }, supportingText = { Text("For example, en, hi, bn, or fr.") },
                 )
-                VoicePicker(voices, voiceName, { voiceName = it }, { voicePreview(source, it) })
-                if (source.trim().lowercase().substringBefore("-") in listOf("en", "hi", "bn")) {
+                if (source.isNotBlank()) playableVoice = NarrationVoiceSetup(source, voiceName, listVoices,
+                    { voiceName = it }, { voicePreview(source, it) })
+                if (source.isNotBlank()) {
+                    ScanAccessStatus(vm, source)
+                    val target = narrationDefaults.language.ifBlank { source }
+                    if (target != source) Text("Default narration · ${languageName(target)}")
+                    TranslationPackSetup(vm, source, target, showOriginalNote = true, showDownload = false)
+                    if (target != source) VoiceAvailability(target, listVoices)
+                }
+                if (com.aniket.melodify.app.data.audiobook.scanPack(source) != null) {
                     TextButton(onClick = { onScan(book.copy(language = source.trim())) }, enabled = !busy) {
                         Text("Set up PDF scanning")
                     }
@@ -653,16 +875,32 @@ private fun EditBookSheet(
                 Button(enabled = !busy, onClick = {
                     onSave(book.copy(title = title, author = author, language = source, isbn = isbn, voice = voiceName), false)
                 }) { Text("Save book") }
-                if (!draft.existing) TextButton(enabled = !busy && voices.isNotEmpty(), onClick = {
+                if (!draft.existing) TextButton(enabled = !busy && playableVoice != null, onClick = {
                     onSave(book.copy(
                         title = title, author = author, language = source, isbn = isbn,
-                        voice = voiceName ?: voices.firstOrNull()?.name,
+                        voice = playableVoice,
                     ), true)
                 }) { Text("Start reading") }
             }
             Spacer(Modifier.height(20.dp))
         }
     }
+    if (coverConsent) {
+        val metadata = book.copy(title = title, author = author, isbn = isbn)
+        val request = runCatching {
+            com.aniket.melodify.app.data.audiobook.BookCoverLookup.consentDescription(title, author, isbn)
+        }
+        AlertDialog(
+            onDismissRequest = { coverConsent = false },
+            title = { Text("Look up a cover") },
+            text = { Text(request.getOrNull() ?: request.exceptionOrNull()?.message.orEmpty()) },
+            dismissButton = { TextButton(onClick = { coverConsent = false }) { Text("Close") } },
+            confirmButton = {
+                if (request.isSuccess) TextButton(onClick = { coverConsent = false; onCoverLookup(metadata) }) { Text("Search") }
+            },
+        )
+    }
+
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -677,48 +915,37 @@ internal fun BookLanguageDialog(
 ) {
     var target by rememberSaveable(book.id) { mutableStateOf(currentLanguage) }
     var chosen by rememberSaveable(book.id) { mutableStateOf(currentVoice) }
-    var wifiOnly by rememberSaveable { mutableStateOf(true) }
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val voices = rememberVoices(target, vm.library::voices)
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text("Narration language") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(target == book.language, { target = book.language; chosen = book.voice }, label = { Text("Original") })
-                    for (tag in listOf("en", "hi", "bn").filter { it != book.language }) {
-                        FilterChip(target == tag, { target = tag; chosen = null }, label = { Text(languageName(tag)) })
+                val languages = (listOf(book.language) +
+                    com.aniket.melodify.app.data.audiobook.audiobookLanguageTags).filter(String::isNotBlank).distinct()
+                BookLanguagePicker("Read in", target, languages, subtitle = { tag ->
+                    when {
+                        tag == book.language -> "Original · no translation needed"
+                        vm.library.supportsTranslation(book.language, tag) -> "ML Kit translation available"
+                        else -> "No ML Kit translation pack"
                     }
-                }
-                VoicePicker(voices, chosen, { chosen = it }, { vm.preview(target, it) })
-                if (target != book.language) {
-                    Text("Google Translate runs on your device. A language pack may need a download of around 30 MB per language.")
-                    ToggleLine("Download packs on Wi-Fi only", wifiOnly) { wifiOnly = it }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+                }) { target = it; chosen = if (it == book.language) book.voice else null }
+                ScanAccessStatus(vm, book.language)
+                Text("Translation", style = MaterialTheme.typography.titleMedium)
+                val readiness = TranslationPackSetup(vm, book.language, target, showOriginalNote = true)
+                Text("Offline reading voice", style = MaterialTheme.typography.titleMedium)
+                val voiceName = NarrationVoiceSetup(target, chosen, vm.library::voices, { chosen = it }, { vm.preview(target, it) })
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Button(
+                    enabled = !busy && voiceName != null &&
+                        (readiness == PackReadiness.ORIGINAL || readiness == PackReadiness.INSTALLED),
+                    modifier = Modifier.fillMaxWidth(), onClick = { play(target, voiceName) },
+                ) { Text(if (target == book.language) "Use voice" else "Play translation") }
             }
         },
         dismissButton = { TextButton(onClick = { if (busy) vm.cancel() else dismiss() }) { Text("Cancel") } },
-        confirmButton = {
-            TextButton(enabled = !busy && voices.isNotEmpty(), onClick = {
-                val voice = chosen ?: voices.firstOrNull()?.name
-                if (target == book.language) play(target, voice)
-                else vm.models(book, target, wifiOnly) { play(target, voice) }
-            }) { Text(if (target == book.language) "Use voice" else "Translate with Google") }
-        },
+        confirmButton = {},
     )
-}
-
-@Composable
-internal fun rememberVoices(language: String, list: suspend (String) -> List<Voice>): List<Voice> {
-    var voices by remember(language) { mutableStateOf(emptyList<Voice>()) }
-    LaunchedEffect(language) {
-        if (language.isNotBlank()) {
-            voices = try { list(language) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
-        }
-    }
-    return voices
 }
 
 internal fun voiceLabel(voice: String?): String = voice?.takeIf(String::isNotBlank) ?: "Installed offline voice"
@@ -772,7 +999,10 @@ internal fun PageDialog(pages: Int, initial: Int, dismiss: () -> Unit, onPage: (
 }
 
 @Composable
-private fun OfflineDialog(book: Audiobook, online: Boolean, dismiss: () -> Unit, download: (Boolean, Boolean) -> Unit) {
+internal fun OfflineDialog(
+    book: Audiobook, online: Boolean, dismiss: () -> Unit, estimatedBytes: Long? = null,
+    download: (Boolean, Boolean) -> Unit,
+) {
     var wifi by rememberSaveable { mutableStateOf(true) }
     var charging by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
@@ -782,7 +1012,10 @@ private fun OfflineDialog(book: Audiobook, online: Boolean, dismiss: () -> Unit,
             Column {
                 Text(if (book.isPdf) "Melodify prepares the selected narration language and keeps finished pages on this device."
                     else if (online) "Finished chapters stay available offline." else "The download will wait for a connection.")
-                if (!book.isPdf) ToggleLine("Wi-Fi only", wifi) { wifi = it }
+                if (book.isPdf && estimatedBytes != null) Text("About ${android.text.format.Formatter.formatShortFileSize(
+                androidx.compose.ui.platform.LocalContext.current, estimatedBytes,
+            )} more for this voice")
+            if (!book.isPdf) ToggleLine("Wi-Fi only", wifi) { wifi = it }
                 ToggleLine("Only while charging", charging) { charging = it }
             }
         },

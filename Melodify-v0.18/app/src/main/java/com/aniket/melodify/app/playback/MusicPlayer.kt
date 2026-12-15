@@ -97,6 +97,8 @@ import com.aniket.melodify.app.data.lossless.AddonTrackMatched
 import com.aniket.melodify.app.data.lossless.LosslessAudioStream
 import com.aniket.melodify.app.data.lossless.LosslessMusicApi
 import com.aniket.melodify.app.data.jiosaavn.JioSaavnService
+import com.aniket.melodify.app.data.audiobook.bookSectionQueueIndex
+import com.aniket.melodify.app.data.audiobook.cursor
 import com.aniket.melodify.app.data.network.NetworkMonitor
 import com.aniket.melodify.app.data.playlist.PlaylistRepository
 import com.aniket.melodify.app.data.plugin.ModuleDrmFactory
@@ -1312,7 +1314,10 @@ class MusicPlayer @Inject constructor(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, playWhenReadyChangeReason: Int) {
             if (playWhenReadyChangeReason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                 _state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION
-            ) player.pauseAtEndOfMediaItems = false
+            ) {
+                bookSleepSection = null
+                player.pauseAtEndOfMediaItems = false
+            }
             // Every pause / play path (button, notification, headset, focus
             // loss, a new song) lands here: an AutoMix blend must pause and
             // resume with the transport instead of finishing on its own.
@@ -1419,6 +1424,9 @@ class MusicPlayer @Inject constructor(
                     samplingRateKHz = if (isSpatialAudioCodec(stream?.audioCodec)) 48.0 else stream?.samplingRateKHz,
                     playingQualityTier = stream?.let(::streamQualityTier),
                 )
+            }
+            if (currentTrack.mediaType == MediaType.AUDIOBOOK_SECTION && bookSleepSection != null) {
+                updateBookChapterSleep()
             }
             if (!bitPerfectEnabled && (targetPlayer.playbackParameters.speed != userPlaybackSpeed || targetPlayer.playbackParameters.pitch != userPlaybackPitch)) {
                 runCatching { targetPlayer.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch) }
@@ -1808,13 +1816,8 @@ class MusicPlayer @Inject constructor(
         }
     }
 
-    internal fun createPlayer(
-        engineProvider: () -> NativeAudioEngine? = { null },
-        effects: AudioEffectsEngine = audioEffectsEngine,
-        handleAudioFocus: Boolean = true,
-    ): ExoPlayer {
-        playbackBandwidthSampling.value
-        val bookUpstream = OkHttpDataSource.Factory(
+    private val bookUpstream by lazy {
+        OkHttpDataSource.Factory(
             mediaHttpClient.newBuilder().followSslRedirects(false).addNetworkInterceptor { chain ->
                 val url = chain.request().url
                 if (!url.isHttps || !com.aniket.melodify.app.data.audiobook.LibriVox.isArchiveHost(url.host)) {
@@ -1823,6 +1826,30 @@ class MusicPlayer @Inject constructor(
                 chain.proceed(chain.request())
             }.build(),
         )
+    }
+    private val bookStreams by lazy { BookStreamCache(appContext, bookUpstream) }
+
+    internal suspend fun prefetchBookChapter(track: PlayableTrack) = withContext(Dispatchers.IO) {
+        val origin = Uri.parse(track.playbackUrl ?: return@withContext)
+        val resolved = audiobookLibrary.get().resolve(origin)
+        if (resolved.scheme == "https") bookStreams.prefetch(origin, resolved)
+    }
+
+    internal suspend fun cachedBookSections(book: com.aniket.melodify.app.data.audiobook.Audiobook): Set<Int> =
+        withContext(Dispatchers.IO) {
+            book.sections.indices.filterTo(mutableSetOf()) { index ->
+                val url = book.sections[index].audio
+                com.aniket.melodify.app.data.audiobook.LibriVox.approvedAudio(book, url) &&
+                    bookStreams.hasCachedAudio(book.id, index, Uri.parse(url))
+            }
+        }
+
+    internal fun createPlayer(
+        engineProvider: () -> NativeAudioEngine? = { null },
+        effects: AudioEffectsEngine = audioEffectsEngine,
+        handleAudioFocus: Boolean = true,
+    ): ExoPlayer {
+        playbackBandwidthSampling.value
         val resolving = ResolvingDataSource.Factory(cacheDataSourceFactory) { dataSpec ->
             val placeholder = dataSpec.uri.takeIf { it.scheme == "melodify" }
             val resolvedPlaceholder = placeholder?.let { uri ->
@@ -2090,6 +2117,7 @@ class MusicPlayer @Inject constructor(
                     AudiobookDataSource(
                         resolving,
                         androidx.media3.datasource.DefaultDataSource.Factory(appContext, bookUpstream),
+                        bookStreams,
                         audiobookLibrary,
                     )
                 },
@@ -3114,6 +3142,19 @@ class MusicPlayer @Inject constructor(
     }
 
     private var suspendedMusic: MusicPlayerState? = null
+    private var bookSleepSection: Pair<String, Int>? = null
+
+    internal fun bookPlayIntent(): Boolean =
+        if (playerDelegate.isInitialized()) player.playWhenReady else _state.value.isPlaying
+
+    private fun updateBookChapterSleep() {
+        val snapshot = _state.value
+        val cursor = snapshot.current?.cursor()
+        val section = cursor?.let { it.id to it.index }
+        if (section != bookSleepSection) bookSleepSection = null
+        val next = snapshot.queue.getOrNull(snapshot.currentIndex + 1)?.cursor()
+        player.pauseAtEndOfMediaItems = bookSleepSection != null && next?.index != cursor?.index
+    }
 
     internal fun playAudiobookQueue(tracks: List<PlayableTrack>, index: Int, position: Long, speed: Float, playWhenReady: Boolean = true) = onMain {
         if (tracks.isEmpty() || isCasting || _state.value.isJamActive) return@onMain
@@ -3153,7 +3194,8 @@ class MusicPlayer @Inject constructor(
 
     internal fun setBookChapterSleep(enabled: Boolean) = onMain {
         if (_state.value.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
-            player.pauseAtEndOfMediaItems = enabled
+            bookSleepSection = if (enabled) _state.value.current?.cursor()?.let { it.id to it.index } else null
+            updateBookChapterSleep()
             if (enabled) setSleepTimerMinutes(0)
         }
     }
@@ -3306,7 +3348,10 @@ class MusicPlayer @Inject constructor(
                 suspendedMusic = null
             }
             if (playerDelegate.isInitialized()) {
-                if (leavingBook || isBook) player.pauseAtEndOfMediaItems = false
+                if (leavingBook || isBook) {
+                    if (leavingBook) bookSleepSection = null
+                    player.pauseAtEndOfMediaItems = false
+                }
                 player.stop()
                 player.clearMediaItems()
                 player.shuffleModeEnabled = false
@@ -3380,6 +3425,7 @@ class MusicPlayer @Inject constructor(
                     val targetStartCue = startPositionMs.coerceAtLeast(0L)
                     resetPlayhead(targetStartCue, selectedTrack.mediaIdKey())
                     player.setMediaItems(mediaItems, effectiveIndex, targetStartCue)
+                    if (isBook && bookSleepSection != null) updateBookChapterSleep()
                     applyQueueShuffle(isShuffle, effectiveIndex, mediaItems.size)
                     player.repeatMode = _state.value.repeatMode
                     if (!bitPerfectEnabled && (isBook || leavingBook || userPlaybackSpeed != 1f || userPlaybackPitch != 1f)) {
@@ -3400,7 +3446,7 @@ class MusicPlayer @Inject constructor(
                             )
                         }
                     }
-                    scheduleStartupFollowUp {
+                    if (!isBook) scheduleStartupFollowUp {
                         preloadNextQueueItem(effectiveIndex)
                         scheduleDeferredRecommendations()
                     }
@@ -4176,8 +4222,9 @@ class MusicPlayer @Inject constructor(
     }
     fun previous() = onMain {
         val book = _state.value
-        if (book.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
-            if (book.currentIndex > 0) seekToQueueItem(book.currentIndex - 1)
+        book.current?.cursor()?.let { cursor ->
+            val index = bookSectionQueueIndex(book.queue, cursor.id, cursor.index - 1)
+            if (index >= 0) seekToQueueItem(index)
             return@onMain
         }
         if (isCasting) {
@@ -4262,9 +4309,9 @@ class MusicPlayer @Inject constructor(
             return@onMain
         }
         val pendingState = _state.value
-        if (pendingState.current?.mediaType == MediaType.AUDIOBOOK_SECTION) {
-            val nextSection = pendingState.currentIndex + 1
-            if (nextSection in pendingState.queue.indices) seekToQueueItem(nextSection)
+        pendingState.current?.cursor()?.let { cursor ->
+            val index = bookSectionQueueIndex(pendingState.queue, cursor.id, cursor.index + 1)
+            if (index >= 0) seekToQueueItem(index)
             return@onMain
         }
         recordHistory(pendingState.current?.mediaIdKey())
@@ -4666,6 +4713,7 @@ class MusicPlayer @Inject constructor(
                 userPlaybackSpeed = suspendedMusic?.speed ?: 1f
                 userPlaybackPitch = suspendedMusic?.pitch ?: 1f
                 if (hasPlayer) {
+                    bookSleepSection = null
                     player.pauseAtEndOfMediaItems = false
                     player.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch)
                 }

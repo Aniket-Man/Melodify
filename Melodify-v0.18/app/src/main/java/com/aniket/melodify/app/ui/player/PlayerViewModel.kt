@@ -373,6 +373,10 @@ class PlayerViewModel @Inject constructor(
         .map { map -> map.values.filter { !it.isFinished && it.error == null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    fun openAudiobookDetails(id: String) {
+        routeNavigator.navigateTo("audiobooks?bookId=${android.net.Uri.encode(id)}")
+    }
+
     fun navigateToDownloads() {
         routeNavigator.navigateTo(com.aniket.melodify.app.ui.navigation.Screen.Downloads.route)
     }

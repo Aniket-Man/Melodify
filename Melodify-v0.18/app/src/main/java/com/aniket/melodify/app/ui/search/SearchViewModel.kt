@@ -4,6 +4,11 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aniket.melodify.app.data.audiobook.Audiobook
+import com.aniket.melodify.app.data.audiobook.AudiobookLibrary
+import com.aniket.melodify.app.data.audiobook.CatalogEdition
+import com.aniket.melodify.app.data.audiobook.CatalogField
+import com.aniket.melodify.app.ui.audiobook.CatalogPager
 import com.aniket.melodify.app.data.generate.LocalAudioFormats
 import com.aniket.melodify.app.data.generate.isLocalAudioPath
 import com.aniket.melodify.app.data.music.InnerTubeMusicApi
@@ -18,6 +23,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,12 +32,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class SharedSearchScope { ALL, AUDIOBOOKS, MY_PDFS }
+
+internal data class SharedResults(
+    val music: List<SearchResultItem> = emptyList(),
+    val podcasts: List<SearchResultItem> = emptyList(),
+    val pdfs: List<Audiobook> = emptyList(),
+    val localOnly: Boolean = false,
+    val debouncing: Boolean = false,
+    val busy: Set<SearchTab> = emptySet(),
+    val failed: Set<SearchTab> = emptySet(),
+)
+
 enum class SearchStatus { IDLE, LOADING, EMPTY, RESULTS }
 
 @Immutable
 data class SearchUiState(
     val query: String = "",
     val tab: SearchTab = SearchTab.TRACKS,
+    val scope: SharedSearchScope? = SharedSearchScope.ALL,
     val status: SearchStatus = SearchStatus.IDLE,
     val results: List<SearchResultItem> = emptyList(),
     val suggestions: List<String> = emptyList(),
@@ -52,10 +72,18 @@ class SearchViewModel @Inject constructor(
     private val repository: SearchRepository,
     private val historyRepository: SearchHistoryRepository,
     private val musicPlayer: MusicPlayer,
+    private val library: AudiobookLibrary,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    private val _shared = MutableStateFlow(SharedResults())
+    internal val shared = _shared.asStateFlow()
+    internal val catalog = CatalogPager(viewModelScope, library::catalogPage)
+    private val _editionError = MutableStateFlow<CatalogEdition?>(null)
+    internal val editionError = _editionError.asStateFlow()
+    private var editionJob: Job? = null
 
     private var debounceJob: Job? = null
     private var suggestionsJob: Job? = null
@@ -67,8 +95,12 @@ class SearchViewModel @Inject constructor(
     private var lastIssuedQuery: String = ""
 
     init {
+        if (savedStateHandle.get<String>("scope") == "pdfs") setScope(SharedSearchScope.MY_PDFS)
         // Opened with a ready-made query (e.g. from music recognition).
-        savedStateHandle.get<String>("q")?.takeIf { it.isNotBlank() }?.let(::executeSearch)
+        savedStateHandle.get<String>("q")?.takeIf { it.isNotBlank() }?.let {
+            _uiState.update { state -> state.copy(scope = null) }
+            executeSearch(it)
+        }
         viewModelScope.launch {
             historyRepository.history.collect { history ->
                 _uiState.update { it.copy(recentSearches = history) }
@@ -77,6 +109,13 @@ class SearchViewModel @Inject constructor(
     }
 
     fun setQuery(query: String) {
+        val scope = _uiState.value.scope
+        if (scope != null) {
+            _uiState.update { it.copy(query = query, isShowingSuggestions = false) }
+            searchShared(query, scope, debounce = true)
+            return
+        }
+        searchJob?.cancel()
         clearSongPagination()
         _uiState.update {
             it.copy(query = query, songSuggestions = emptyList(), isShowingSuggestions = query.isNotBlank())
@@ -101,6 +140,7 @@ class SearchViewModel @Inject constructor(
         // Fast suggestions debounce (120ms)
         suggestionsJob = viewModelScope.launch {
             delay(120)
+            if (_uiState.value.tab == SearchTab.LOCAL || library.privateSearch(query).isNotEmpty()) return@launch
             val suggestions = repository.getSuggestions(query)
             if (_uiState.value.query == query) {
                 _uiState.update { it.copy(suggestions = suggestions) }
@@ -115,15 +155,22 @@ class SearchViewModel @Inject constructor(
     }
 
     fun setTab(tab: SearchTab) {
-        if (_uiState.value.tab == tab) return
+        val old = _uiState.value
+        if (old.tab == tab && old.scope == null) return
         clearSongPagination()
+        debounceJob?.cancel()
+        suggestionsJob?.cancel()
+        searchJob?.cancel()
+        catalog.reset("", emptyList())
         _uiState.update {
             it.copy(
-                tab = tab,
+                tab = tab, scope = null,
+                query = if (old.scope == SharedSearchScope.MY_PDFS || _shared.value.localOnly) "" else it.query,
                 songSuggestions = emptyList(),
                 isShowingSuggestions = false,
                 results = emptyList(),
-                status = if (it.query.isBlank()) SearchStatus.IDLE else SearchStatus.LOADING,
+                status = if (it.query.isBlank() || old.scope == SharedSearchScope.MY_PDFS || _shared.value.localOnly)
+                    SearchStatus.IDLE else SearchStatus.LOADING,
             )
         }
         val q = _uiState.value.query
@@ -133,6 +180,65 @@ class SearchViewModel @Inject constructor(
             triggerSearch(q, saveToHistory = false)
         }
     }
+
+    fun setScope(scope: SharedSearchScope) {
+        val old = _uiState.value
+        if (old.scope == scope) return
+        clearSongPagination()
+        val query = if (old.scope == SharedSearchScope.MY_PDFS) "" else old.query
+        _uiState.update { it.copy(scope = scope, query = query, isShowingSuggestions = false) }
+        searchShared(query, scope, debounce = false)
+    }
+
+    private fun searchShared(query: String, scope: SharedSearchScope, debounce: Boolean) {
+        debounceJob?.cancel()
+        searchJob?.cancel()
+        suggestionsJob?.cancel()
+        catalog.reset("", emptyList())
+        val term = query.trim().take(160)
+        _shared.value = SharedResults(debouncing = term.isNotBlank())
+        searchJob = viewModelScope.launch {
+            val privateMatches = if (term.isBlank()) emptyList() else library.privateSearch(term)
+            val privateOnly = scope == SharedSearchScope.MY_PDFS || privateMatches.isNotEmpty()
+            _shared.value = SharedResults(pdfs = privateMatches, localOnly = privateOnly, debouncing = !privateOnly && debounce)
+            if (privateOnly || scope == SharedSearchScope.ALL && term.isBlank()) return@launch
+            if (debounce) delay(350)
+            _shared.update { it.copy(debouncing = false) }
+            catalog.reset(term, if (term.isBlank()) listOf(CatalogField.BROWSE) else listOf(CatalogField.TITLE, CatalogField.AUTHOR))
+            if (scope == SharedSearchScope.ALL) {
+                val providers = setOf(SearchTab.TRACKS, SearchTab.PODCASTS)
+                _shared.update { it.copy(busy = providers) }
+                for (tab in providers) launch {
+                    try {
+                        val rows = repository.search(tab, term).take(8)
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        _shared.update { current ->
+                            if (tab == SearchTab.TRACKS) current.copy(music = rows)
+                            else current.copy(podcasts = rows)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        _shared.update { it.copy(failed = it.failed + tab) }
+                    } finally {
+                        if (kotlinx.coroutines.currentCoroutineContext().isActive) _shared.update { it.copy(busy = it.busy - tab) }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun openEdition(edition: CatalogEdition, onBook: (String) -> Unit) {
+        editionJob?.cancel()
+        _editionError.value = null
+        editionJob = viewModelScope.launch {
+            try { onBook(library.openCatalogEdition(edition).id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _editionError.value = edition }
+        }
+    }
+
+    internal fun dismissEditionError() { _editionError.value = null }
 
     fun searchNow() {
         val q = _uiState.value.query
@@ -145,7 +251,12 @@ class SearchViewModel @Inject constructor(
         if (trimmed.isBlank()) return
         debounceJob?.cancel()
         suggestionsJob?.cancel()
-        historyRepository.add(trimmed)
+        val scope = _uiState.value.scope
+        if (scope != null) {
+            _uiState.update { it.copy(query = trimmed, isShowingSuggestions = false) }
+            searchShared(trimmed, scope, debounce = false)
+            return
+        }
         _uiState.update {
             it.copy(
                 query = trimmed,
@@ -175,9 +286,9 @@ class SearchViewModel @Inject constructor(
         _uiState.update { it.copy(isShowingSuggestions = false) }
     }
 
-    fun playResult(item: SearchResultItem) {
+    fun playResult(item: SearchResultItem, fromTab: SearchTab? = null) {
         searchQueueJob?.cancel()
-        val tab = _uiState.value.tab
+        val tab = fromTab ?: _uiState.value.tab
         when (tab) {
             SearchTab.TRACKS -> {
                 val selected = item.toPlayableTrack()
@@ -249,10 +360,14 @@ class SearchViewModel @Inject constructor(
         val tab = _uiState.value.tab
         lastIssuedQuery = query
         _uiState.update { it.copy(status = SearchStatus.LOADING) }
-        if (saveToHistory) {
-            historyRepository.add(query)
-        }
         try {
+            if (tab != SearchTab.LOCAL && library.privateSearch(query).isNotEmpty()) {
+                if (_uiState.value.query.trim() == query.trim() && _uiState.value.tab == tab && _uiState.value.scope == null) {
+                    _uiState.update { it.copy(status = SearchStatus.EMPTY, results = emptyList()) }
+                }
+                return
+            }
+            if (saveToHistory) historyRepository.add(query)
             val songPage = if (tab == SearchTab.TRACKS) repository.searchSongsPage(query) else null
             val results = songPage?.results ?: repository.search(tab, query)
             // Stale-response guard: discard if the user has typed something
@@ -313,6 +428,11 @@ class SearchViewModel @Inject constructor(
     }
 
     fun clearQuery() {
+        _uiState.value.scope?.let { scope ->
+            _uiState.update { it.copy(query = "", isShowingSuggestions = false) }
+            searchShared("", scope, debounce = false)
+            return
+        }
         clearSongPagination()
         musicPlayer.cancelSearchResultWarm()
         debounceJob?.cancel()
