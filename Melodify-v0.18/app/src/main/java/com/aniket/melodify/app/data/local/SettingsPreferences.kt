@@ -169,8 +169,8 @@ enum class NowPlayingMonetMode(val id: String, val title: String, val subtitle: 
 
 /** How a track reaches the selected streaming quality. Downgrades are always seamless. */
 enum class HiResStart(val id: String, val title: String, val subtitle: String) {
-    FAST("fast", "Fast start", "Start on Opus, then switch to your quality when ready"),
-    DIRECT("direct", "Best quality first", "Wait up to 8 s for your quality, then Opus"),
+    FAST("fast", "Fast start", "Start on available audio, then upgrade when ready"),
+    DIRECT("direct", "Best quality first", "Wait up to 8 s, then start available audio and keep checking"),
     NEVER("never", "Never upgrade", "Keep the stream a song starts with");
 
     companion object {

@@ -93,7 +93,6 @@ import com.aniket.melodify.app.data.music.ConfirmedUnplayableMediaException
 import com.aniket.melodify.app.data.music.YouTubeAudioStream
 import com.aniket.melodify.app.data.music.YouTubeMusicTrack
 import com.aniket.melodify.app.data.music.YOUTUBE_WEB_USER_AGENT
-import com.aniket.melodify.app.data.lossless.AddonTrackMatched
 import com.aniket.melodify.app.data.lossless.LosslessAudioStream
 import com.aniket.melodify.app.data.lossless.LosslessMusicApi
 import com.aniket.melodify.app.data.jiosaavn.JioSaavnService
@@ -2860,7 +2859,8 @@ class MusicPlayer @Inject constructor(
             settingsPreferences.settings.collect { settings ->
                 val previousPlaybackSettings = latestPlaybackSettings
                 latestPlaybackSettings = settings
-                if ((previousPlaybackSettings.hiResStart == HiResStart.FAST && settings.hiResStart != HiResStart.FAST) ||
+                val startModeChanged = previousPlaybackSettings.hiResStart != settings.hiResStart
+                if (startModeChanged ||
                     (previousPlaybackSettings.preferLosslessStreaming && !settings.preferLosslessStreaming)
                 ) {
                     cancelActiveUpgrade()
@@ -2878,7 +2878,7 @@ class MusicPlayer @Inject constructor(
                 if (oldPersistentShuffle != settings.persistentShuffle) {
                     onMain { onPersistentShuffleModeChanged(settings.persistentShuffle) }
                 }
-                if (settings.wifiStreamingQuality != previousPlaybackSettings.wifiStreamingQuality ||
+                if (startModeChanged || settings.wifiStreamingQuality != previousPlaybackSettings.wifiStreamingQuality ||
                     settings.cellularStreamingQuality != previousPlaybackSettings.cellularStreamingQuality
                 ) {
                     onMain {
@@ -7089,8 +7089,12 @@ class MusicPlayer @Inject constructor(
                 allowLocalDownloads || !isLocal
             }
         PlaybackStartupLog.cacheLookupEnd(hit = prepared != null)
+        val checkBetterProvider = wantProvider && miscSnapshot.preferLosslessStreaming &&
+            miscSnapshot.enabledHttpAddons.isNotEmpty() &&
+            StreamingQualityPolicy.rank(requestedQuality) >=
+                StreamingQualityPolicy.rank(LosslessMusicApi.QUALITY_CD_LOSSLESS)
         if (prepared != null && prepared.youtubeCandidate == null &&
-            !prepared.cacheKey.startsWith("lossless:")
+            !prepared.cacheKey.startsWith("lossless:") && !checkBetterProvider
         ) {
             if (claimPlayback) PlaybackStartupLog.sourceSelected("prepared", "key=${prepared.cacheKey.substringBefore(':')}")
             return@coroutineScope prepared
@@ -7100,11 +7104,12 @@ class MusicPlayer @Inject constructor(
         // The selected track can keep resolving its preferred tier after first audio.
         // A loader resolving a future queue item must never replace the active track's upgrade.
         val canPromote = claimPlayback && _state.value.current?.mediaIdKey() == track.mediaIdKey()
-        val preparedProvider = prepared?.takeIf { it.youtubeCandidate == null }
-        val addonMatched = AddonTrackMatched()
+        val preparedProvider = prepared?.takeIf {
+            it.youtubeCandidate == null && (!checkBetterProvider || it.isLossless || isSpatialAudioCodec(it.audioCodec))
+        }
         val provider = if (wantProvider && (preparedProvider != null || !losslessMusicApi.isCoolingDown || miscSnapshot.jioSaavnEnabled)) {
             val resolveScope = if (canPromote) applicationScope else this
-            resolveScope.async(Dispatchers.IO + addonMatched, start = CoroutineStart.LAZY) {
+            resolveScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 preparedProvider ?: try {
                     resolveLosslessTrackAudioStream(
                         track = track,
@@ -7125,15 +7130,14 @@ class MusicPlayer @Inject constructor(
         } else null
 
         // "Best quality first" waits for the addon, with YouTube resolving
-        // alongside from 0:00: 5 s, or 8 s if by then the addon has found the
-        // song and is still fetching its stream. An addon that answers
-        // nothing (none enabled, no match) hands over to YouTube at once.
+        // alongside from 0:00, for up to 8 s. A definitive no-match can
+        // hand over immediately; a pending lookup may promote after playback starts.
         val startDirect = miscSnapshot.hiResStart == HiResStart.DIRECT
         val startedAtMs = SystemClock.elapsedRealtime()
         suspend fun awaitProviderUntil(deadlineMs: Long): ResolvedStream? =
             withTimeoutOrNull((deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(1L)) { provider?.await() }
         fun probeTimeoutMs(): Long = if (startDirect) {
-            (startedAtMs + BEST_QUALITY_RESOLVING_WAIT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            (startedAtMs + BEST_QUALITY_WAIT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
         } else {
             STARTUP_PROVIDER_PROBE_MS
         }
@@ -7142,7 +7146,6 @@ class MusicPlayer @Inject constructor(
                 fallbackFailed -> awaitProviderUntil(startedAtMs + LOSSLESS_BACKGROUND_BUDGET_MS)
                 !startDirect -> awaitProviderUntil(startedAtMs + STARTUP_PROVIDER_RESOLVE_MS)
                 else -> awaitProviderUntil(startedAtMs + BEST_QUALITY_WAIT_MS)
-                    ?: if (addonMatched.matched) awaitProviderUntil(startedAtMs + BEST_QUALITY_RESOLVING_WAIT_MS) else null
             }
         } catch (error: CancellationException) {
             currentCoroutineContext().ensureActive()
@@ -7158,6 +7161,10 @@ class MusicPlayer @Inject constructor(
                 val cached = prepared?.takeIf { it.youtubeCandidate != null }
                 val stream = if (cached != null && vpnYoutubeLoginRequiredExceptionOrNull() == null) {
                     cached
+                } else if (prepared != null && checkBetterProvider && preparedProvider == null &&
+                    prepared.youtubeCandidate == null && isProviderReadyForStartup(prepared, STARTUP_PROVIDER_PROBE_MS)
+                ) {
+                    prepared
                 } else {
                     kotlinx.coroutines.withTimeout(STARTUP_FALLBACK_KEEPALIVE_MS) {
                         resolveYoutubeTrackAudioStream(track, videoId, claimPlayback, requestedQuality)
@@ -7301,13 +7308,14 @@ class MusicPlayer @Inject constructor(
         val profile = streamingProfile(settings, route)
         val requestedQuality = selectedStreamingQuality(settings)
         val now = SystemClock.elapsedRealtime()
-        fun requestQuality(quality: Int) {
+        fun requestQuality(quality: Int, promotion: Boolean = false) {
             val scheduled = scheduleQualityUpgrade(
                 track = track,
                 expectedMediaId = item.mediaId,
                 generation = playRequestGeneration.get(),
                 currentStream = currentStream,
                 requestedQualityOverride = quality,
+                automaticPromotion = promotion,
             )
             if (scheduled) {
                 adaptiveController.onSwitch(now)
@@ -7339,12 +7347,12 @@ class MusicPlayer @Inject constructor(
         // setting or route was raised) is promoted mid-song. Adaptive off, the
         // target is the profile. A lossless stream is already the provider's
         // best for this track, so it is left alone.
-        if (!attempted(requestedQuality) && !currentStream.isLossless &&
+        if (settings.hiResStart != HiResStart.NEVER && !attempted(requestedQuality) && !currentStream.isLossless &&
             track.mediaIdKey() !in losslessBypassMediaIds &&
             !isSpatialAudioCodec(currentStream.audioCodec) &&
             StreamingQualityPolicy.rank(currentTier) < StreamingQualityPolicy.rank(requestedQuality)
         ) {
-            requestQuality(requestedQuality)
+            requestQuality(requestedQuality, promotion = true)
             return
         }
         if (!isAdaptive(settings, route)) return
@@ -7364,10 +7372,11 @@ class MusicPlayer @Inject constructor(
             ),
         )
         if (decision !is AdaptiveQualityController.Decision.Switch) return
-        if (!decision.downshift && (activeUpgradeJob?.isActive == true || attempted(decision.quality))) return
+        if (!decision.downshift && (settings.hiResStart == HiResStart.NEVER ||
+                activeUpgradeJob?.isActive == true || attempted(decision.quality))) return
         adaptiveTargetQuality = AdaptiveQualityTarget(network, profile, decision.quality)
         if (decision.downshift) enforceProfileOnUpcoming()
-        requestQuality(decision.quality)
+        requestQuality(decision.quality, promotion = !decision.downshift)
     }
 
     private fun effectiveLosslessQuality(misc: MiscSettings, requestedQuality: Int? = null): Int =
@@ -7420,17 +7429,31 @@ class MusicPlayer @Inject constructor(
             )
         }
 
-        // Selected lossy presets can use JioSaavn directly. Lossless tiers
-        // prefer configured LastWave providers/addons and use JioSaavn only as
-        // fallback; JioSaavn AAC/MP3 is never labelled lossless.
-        if (effectiveQuality in setOf(
-                LosslessMusicApi.QUALITY_DATA_SAVER,
-                LosslessMusicApi.QUALITY_MP3_320,
-            )
-        ) {
-            resolveNativeSaavn()?.let { return it }
-        }
+        if (effectiveQuality == LosslessMusicApi.QUALITY_YOUTUBE) return null
+        // Existing startup resolves YouTube independently. These two provider
+        // lookups now run together, with a verified lossless match preferred.
+        val requested = requestedQuality ?: effectiveQuality
+        fun allowed(result: ResolvedStream?) =
+            result?.takeIf { isStreamAllowedForQuality(it, requested, misc) }
+        return selectParallelQualityCandidate(
+            preferred = {
+                allowed(resolveAddonTrackAudioStream(track, misc, excludedLosslessUrls, expectedDurationSeconds, requestedQuality))
+            },
+            alternative = { allowed(resolveNativeSaavn()) },
+            preferredIsFinal = { it.isLossless || isSpatialAudioCodec(it.audioCodec) },
+            alternativeIsBetter = { primary, fallback -> isWorthSwapping(primary, fallback) },
+        )
+    }
 
+    private suspend fun resolveAddonTrackAudioStream(
+        track: PlayableTrack,
+        misc: MiscSettings,
+        excludedLosslessUrls: Set<String>,
+        expectedDurationSeconds: Int?,
+        requestedQuality: Int?,
+    ): ResolvedStream? {
+        val atmosSupported = isSpatialAudioSupportedOnDevice()
+        val effectiveQuality = effectiveLosslessQuality(misc, requestedQuality)
         val verifyStereoLossless = effectiveQuality in setOf(
             LosslessMusicApi.QUALITY_CD_LOSSLESS,
             LosslessMusicApi.QUALITY_HI_RES_96,
@@ -7439,7 +7462,7 @@ class MusicPlayer @Inject constructor(
         val trackSeconds = expectedDurationSeconds ?: (track.durationMs ?: findKnownDuration(track))
             ?.takeIf { it > 0 }?.div(1_000)?.toInt()
         if (verifyStereoLossless && (!misc.preferLosslessStreaming || trackSeconds == null || misc.enabledHttpAddons.isEmpty())) {
-            return resolveNativeSaavn()
+            return null
         }
         var stream = losslessMusicApi.resolveStream(
             title = track.title,
@@ -7462,9 +7485,6 @@ class MusicPlayer @Inject constructor(
                 preferredQuality = LosslessMusicApi.QUALITY_MAX_HI_RES,
                 excludedUrls = excludedLosslessUrls,
             )
-        }
-        if (stream == null && effectiveQuality != LosslessMusicApi.QUALITY_YOUTUBE) {
-            resolveNativeSaavn()?.let { return it }
         }
         stream = stream ?: return null
 
@@ -7500,7 +7520,7 @@ class MusicPlayer @Inject constructor(
             !stream.mimeType.contains("aac", ignoreCase = true)
 
         if (verifyStereoLossless && isLossless && !confirmedLosslessDuration(trackSeconds, stream.durationSeconds)) {
-            return resolveNativeSaavn()
+            return null
         }
 
         val manifestCodecBadge = when {
@@ -7584,7 +7604,7 @@ class MusicPlayer @Inject constructor(
             // (We can't just drop through because badge/playUrl were computed
             // from the original spatial stream.)
             android.util.Log.i("MusicPlayer", "[LOSSLESS] stereo fallback succeeded for '${track.title}'")
-            return resolveLosslessTrackAudioStream(
+            return resolveAddonTrackAudioStream(
                 track = track,
                 misc = misc,
                 excludedLosslessUrls = excludedLosslessUrls,
@@ -8314,28 +8334,26 @@ class MusicPlayer @Inject constructor(
         generation: Long,
         currentStream: ResolvedStream,
         requestedQualityOverride: Int? = null,
+        automaticPromotion: Boolean = requestedQualityOverride == null,
     ): Boolean {
         val misc = latestPlaybackSettings
         val requestedQuality = requestedQualityOverride ?: selectedStreamingQuality(misc)
-        val explicitlyChanging = requestedQualityOverride != null
-        // Only "Fast start" upgrades to lossless mid-song: "Best quality first"
-        // already gave lossless its chance at 0:00, "Never upgrade" never does.
-        // Both still let a 96k stream recover to 320k, and a downgrade through.
-        if (misc.hiResStart != HiResStart.FAST &&
-            requestedQuality >= LosslessMusicApi.QUALITY_CD_LOSSLESS &&
-            streamQualityTier(currentStream) < requestedQuality
-        ) return false
+        val explicitlyChanging = !automaticPromotion
+        // Best-quality-first's 8 s limit is for startup, not for the provider lookup.
+        // Never-upgrade blocks automatic promotions, not manual choices or safety downgrades.
+        if (automaticPromotion && (misc.hiResStart == HiResStart.NEVER || track.mediaType != MediaType.SONG)) return false
         val aboveLimit = !isStreamAllowedForQuality(currentStream, requestedQuality, misc)
-        val wantLossless = misc.preferLosslessStreaming && requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE
+        val wantProvider = (misc.preferLosslessStreaming || misc.jioSaavnEnabled) &&
+            requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE
         if (expectedMediaId == activeUpgradeMediaId && requestedQuality == activeUpgradeTargetQuality &&
             activeUpgradeJob?.isActive == true
         ) return false
         if (isStreamSwapLocked(allowLateSwap = aboveLimit)) return false
         // Data Saver is the floor: an allowed stream has nothing to promote to.
         if (!explicitlyChanging && requestedQuality == LosslessMusicApi.QUALITY_DATA_SAVER) return false
-        if (!explicitlyChanging && (!wantLossless || currentStream.isLossless ||
-                isSpatialAudioCodec(currentStream.audioCodec) || currentStream.cacheKey.startsWith("lossless:") ||
-                currentStream.cacheKey.startsWith("local:") || currentStream.cacheKey.startsWith("offline:"))
+        if (!explicitlyChanging && (!wantProvider || currentStream.isLossless ||
+                isSpatialAudioCodec(currentStream.audioCodec) || currentStream.cacheKey.startsWith("local:") ||
+                currentStream.cacheKey.startsWith("offline:") || track.mediaIdKey() in losslessBypassMediaIds)
         ) return false
 
         val inFlightLossless = activeUpgradeDeferred
@@ -8403,10 +8421,10 @@ class MusicPlayer @Inject constructor(
                         runCatching { pending.await() }.getOrNull()
                     }
                 }?.takeIf {
-                    it.cacheKey.startsWith("lossless:${track.mediaIdKey()}:") && candidateAllowed(it) &&
+                    candidateAllowed(it) &&
                         isWorthSwapping(currentStream, it)
                 }
-                val youtubeFirst = !wantLossless || aboveLimit
+                val youtubeFirst = !wantProvider || aboveLimit
                 // A duration miss must not end the search. The addon drops
                 // candidates outside its own ceiling when expected duration
                 // is set, and a stream that still fails the 35s check is
@@ -8416,7 +8434,9 @@ class MusicPlayer @Inject constructor(
                 for (attempt in 1..maxAttempts) {
                     currentCoroutineContext().ensureActive()
                     if (generation != playRequestGeneration.get()) return@launch
-                    while (!youtubeFirst && losslessMusicApi.isCoolingDown && searchRemainingMs() > 0L) delay(500L)
+                    while (!youtubeFirst && !misc.jioSaavnEnabled &&
+                        losslessMusicApi.isCoolingDown && searchRemainingMs() > 0L
+                    ) delay(500L)
                     if (searchRemainingMs() <= 0L) break
 
                     upgraded = withTimeoutOrNull(searchRemainingMs()) {
@@ -8426,6 +8446,13 @@ class MusicPlayer @Inject constructor(
                             toleranceSec = UPGRADE_DURATION_TOLERANCE_SEC,
                             urlOf = { it.url },
                             durationSecOf = { it.durationMs?.div(1_000)?.toInt() },
+                            accepts = { candidate ->
+                                candidateAllowed(candidate) && if (explicitlyChanging) {
+                                    shouldAdaptStreamQuality(currentStream, candidate, requestedQuality, misc)
+                                } else {
+                                    isWorthSwapping(currentStream, candidate)
+                                }
+                            },
                             onRejected = { rejected ->
                                 val candidateSec = rejected.durationMs?.div(1_000)?.toInt()
                                 android.util.Log.w(
@@ -8442,7 +8469,7 @@ class MusicPlayer @Inject constructor(
                             val youtube = if (youtubeFirst && excluded.isEmpty()) {
                                 withTimeoutOrNull(8_000L) { resolveYoutubeCandidate() }?.takeIf(::candidateAllowed)
                             } else null
-                            val lossless = if (pending == null && youtube == null && wantLossless) runCatching {
+                            val lossless = if (pending == null && youtube == null && wantProvider) try {
                                 resolveLosslessTrackAudioStream(
                                     track = track,
                                     misc = misc,
@@ -8450,7 +8477,11 @@ class MusicPlayer @Inject constructor(
                                     expectedDurationSeconds = expectedSec,
                                     requestedQuality = requestedQuality,
                                 )
-                            }.getOrNull() else null
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                null
+                            } else null
                             // No lossless for this track: a raised setting must
                             // still lift it off a bitrate-capped stream.
                             val uncapped = if (pending == null && youtube == null && lossless == null &&
@@ -8458,7 +8489,7 @@ class MusicPlayer @Inject constructor(
                             ) {
                                 withTimeoutOrNull(8_000L) { resolveYoutubeCandidate() }
                             } else null
-                            (pending ?: youtube ?: lossless ?: uncapped)?.takeIf(::candidateAllowed)
+                            pending ?: youtube ?: lossless ?: uncapped
                         }
                     }
 
@@ -10104,10 +10135,8 @@ class MusicPlayer @Inject constructor(
         const val MAX_PLAYBACK_RETRIES = 3
         const val STARTUP_PROVIDER_RESOLVE_MS = 8_000L
         const val STARTUP_PROVIDER_PROBE_MS = 1_000L
-        /** "Best quality first": how long the addon gets before YouTube plays. */
-        const val BEST_QUALITY_WAIT_MS = 5_000L
-        /** ...stretched to this, probe included, if the addon has found the song by then. */
-        const val BEST_QUALITY_RESOLVING_WAIT_MS = 8_000L
+        /** Maximum startup wait, including validation, before falling back. */
+        const val BEST_QUALITY_WAIT_MS = 8_000L
         const val STARTUP_PROBE_BYTES = 16 * 1024L
         /** Fallback resolve kept alive after a provider wins, for instant failover. */
         const val STARTUP_FALLBACK_KEEPALIVE_MS = 15_000L
