@@ -113,25 +113,24 @@ class DiscordPresenceTest {
     }
 
     @Test
-    fun artworkFallsBackToTheHostedLogoLikeDesktop() {
-        // No artwork URL: Discord gets the hosted logo, exactly as on desktop
-        // (the desktop client never substitutes a video thumbnail).
+    fun missingArtworkDoesNotUseAnExternalLogo() {
+        // Missing artwork leaves the image empty rather than substituting an external logo.
         assertEquals(
-            DiscordPresence.DISCORD_LOGO_URL,
+            "",
             str(DiscordPresence.buildActivity(state(track = track(artworkUrl = null)), NOW_MS)["assets"], "large_image"),
         )
     }
 
     @Test
-    fun artworkFallsBackToLogoWhenNotHttp() {
+    fun artworkMustUseHttp() {
         assertEquals(
             "https://lh3.googleusercontent.com/cover=abc",
             str(DiscordPresence.buildActivity(state(), NOW_MS)["assets"], "large_image"),
         )
         // A local file path cannot be fetched by Discord, and neither can a
-        // missing one — both fall back to the same hosted logo as desktop.
+        // missing one. Both are represented by an empty image value.
         assertEquals(
-            DiscordPresence.DISCORD_LOGO_URL,
+            "",
             str(
                 DiscordPresence.buildActivity(
                     state(track = track(artworkUrl = "/data/user/0/com.aniket.melodify.app/files/cover.jpg", videoId = null)),
@@ -141,19 +140,18 @@ class DiscordPresenceTest {
             ),
         )
         assertEquals(
-            DiscordPresence.DISCORD_LOGO_URL,
+            "",
             str(DiscordPresence.buildActivity(state(track = track(artworkUrl = null, videoId = null)), NOW_MS)["assets"], "large_image"),
         )
     }
 
     @Test
-    fun assetsCarryTheCoverAlbumTextAndBrandBadge() {
+    fun assetsCarryCoverAlbumTextAndQualityWithoutAnExternalBadge() {
         val playing = DiscordPresence.buildActivity(state(isPlaying = true), NOW_MS)["assets"]!!.jsonObject
         assertEquals("Afterglow", playing["large_text"]?.jsonPrimitive?.content)
         assertEquals("https://lh3.googleusercontent.com/cover=abc", playing["large_image"]?.jsonPrimitive?.content)
-        // The brand badge is the same hosted logo on every track, and its
-        // tooltip carries the measured audio-format line.
-        assertEquals(DiscordPresence.DISCORD_LOGO_URL, playing["small_image"]?.jsonPrimitive?.content)
+        // No external brand image is sent, but the format line is still present.
+        assertFalse(playing.containsKey("small_image"))
         assertEquals(
             "Melodify \u00B7 Hi-Res Lossless \u00B7 24-bit \u00B7 96 kHz",
             playing["small_text"]?.jsonPrimitive?.content,
@@ -253,17 +251,17 @@ class DiscordPresenceTest {
     }
 
     @Test
-    fun largeImagePrefersArtworkThenTheHostedLogo() {
+    fun largeImageUsesRemoteArtworkOrAnEmptyValue() {
         assertEquals(
             "https://example.com/cover.jpg",
             DiscordPresence.largeImage("https://example.com/cover.jpg"),
         )
-        assertEquals(DiscordPresence.DISCORD_LOGO_URL, DiscordPresence.largeImage(null))
+        assertEquals("", DiscordPresence.largeImage(null))
         assertEquals(
-            DiscordPresence.DISCORD_LOGO_URL,
+            "",
             DiscordPresence.largeImage("/data/user/0/com.aniket.melodify.app/files/cover.jpg"),
         )
-        assertEquals(DiscordPresence.DISCORD_LOGO_URL, DiscordPresence.largeImage(""))
+        assertEquals("", DiscordPresence.largeImage(""))
     }
 
     @Test
@@ -326,9 +324,8 @@ class DiscordPresenceTest {
         val stalled = state(isPlaying = false, isBuffering = true)
         val activity = DiscordPresence.buildActivity(stalled, NOW_MS)
         val assets = activity["assets"]!!.jsonObject
-        // The brand badge is constant — only the play state and bar must not
-        // read as "paused" during a stall.
-        assertEquals(DiscordPresence.DISCORD_LOGO_URL, assets["small_image"]?.jsonPrimitive?.content)
+        // The artwork behavior is unchanged during a stall.
+        assertFalse(assets.containsKey("small_image"))
         // The countdown bar stays up while the buffer refills, so the card
         // never reads as a frozen "paused" one in the middle of a stall.
         assertTrue(activity.containsKey("timestamps"))
