@@ -85,6 +85,22 @@ def edge_vocab(directory):
             raise ValueError("Unexpected Mithi phoneme vocabulary")
         (directory / "mithi-phone-vocab.json").write_bytes(payload)
 
+    # The browser phonemizer is used only as a separate QA component, not shipped.
+    allowed = {"espeak_g2p.mjs", "vendor/espeak/espeak-ng.js", "vendor/espeak/espeak-ng.data"}
+    temp = directory / "espeak-web-tree.json"
+    retrieve(f"https://huggingface.co/api/spaces/Oomni/mithi-v1-edge-demo/tree/{revision}?recursive=true", temp)
+    entries = {entry["path"]:entry for entry in json.loads(temp.read_text()) if entry["path"] in allowed}
+    if entries.keys() != allowed:
+        raise ValueError("Incomplete pinned pronunciation assets")
+    for path, entry in entries.items():
+        dest = directory / "espeak-web" / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        retrieve(f"https://huggingface.co/spaces/Oomni/mithi-v1-edge-demo/resolve/{revision}/{path}", dest)
+        if not verify(dest, entry):
+            raise ValueError(f"Pronunciation asset checksum mismatch: {path}")
+    temp.unlink()
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "edge-vocab":
         edge_vocab(pathlib.Path(sys.argv[2]))

@@ -95,18 +95,21 @@ public final class NativeAudiobookProbe {
         assertTrue("Stage the verified and unpacked Mithi Edge probe pack",Files.isRegularFile(pack.resolve("reader.onnx")));
         JSONObject styles=new JSONObject(new String(Files.readAllBytes(pack.resolve("voices.json")),StandardCharsets.UTF_8));
         try(var prosody=new MithiEdgeProsody(pack,2);var audio=new MithiEdgeAudioDecoder(pack.resolve("decoder.onnx"),2);
-            var words=new MithiEdgeWordInput(pack);var bert=new MithiEdgeWordContext(pack.resolve("bert.onnx"),2)){
+            var words=new MithiEdgeWordInput(pack);var bert=new MithiEdgeWordContext(pack.resolve("bert.onnx"),2);
+            var phonemizer=new MithiOfflinePhonemeProbe(root.resolve("espeak-web"))){
             for(String row:Files.readAllLines(root.resolve("real-phones.tsv"))){
                 String[] c=row.split("\\t");
                 String voice=c[0].equals("bn")?"charvi":"anirban";
                 JSONArray values=styles.getJSONArray(voice);float[] style=new float[128];
                 for(int j=0;j<128;j++)style[j]=(float)values.getDouble(j);
                 var vocabulary=new MithiEdgePhoneVocabulary(root.resolve("mithi-phone-vocab.json"));
-                long[] phones=vocabulary.encode(c[2]+".");
+                long[] reference=vocabulary.encode(c[2]+".");
                 if(c[0].equals("bn")){
                     long[] expected=Arrays.stream(c[3].split(",")).mapToLong(Long::parseLong).toArray();
-                    assertArrayEquals(expected,phones);
+                    assertArrayEquals(expected,reference);
                 }
+                String plain=c[1].replace('।',' ').strip();
+                long[] phones=vocabulary.encode(phonemizer.phonemize(plain,c[0])+".");
                 var spokenWords=java.util.List.of(c[1].strip().split("\\s+"));
                 var input=words.encode(spokenWords);
                 var ownership=MithiEdgePhoneGroups.owners(phones,vocabulary.space(),vocabulary.punctuation(),spokenWords.size());
