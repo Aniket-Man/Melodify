@@ -256,6 +256,7 @@ android {
     defaultConfig {
         applicationId = if (vivoOrigin) "com.tencent.qqmusic" else "com.aniket.melodify.player"
         buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
+        buildConfigField("boolean", "NATIVE_AUDIOBOOK_DOWNLOAD_QA", testNativeAudiobooks.toString())
         buildConfigField("String", "SENTRY_DSN", "\"\"")
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
