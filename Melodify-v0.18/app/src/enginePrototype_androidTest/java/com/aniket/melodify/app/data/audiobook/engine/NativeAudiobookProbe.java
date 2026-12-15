@@ -101,11 +101,15 @@ public final class NativeAudiobookProbe {
                 String voice=c[0].equals("bn")?"charvi":"anirban";
                 JSONArray values=styles.getJSONArray(voice);float[] style=new float[128];
                 for(int j=0;j<128;j++)style[j]=(float)values.getDouble(j);
-                long[] phones=Arrays.stream(c[3].split(",")).mapToLong(Long::parseLong).toArray();
+                var vocabulary=new MithiEdgePhoneVocabulary(root.resolve("mithi-phone-vocab.json"));
+                long[] phones=vocabulary.encode(c[2]+".");
+                if(c[0].equals("bn")){
+                    long[] expected=Arrays.stream(c[3].split(",")).mapToLong(Long::parseLong).toArray();
+                    assertArrayEquals(expected,phones);
+                }
                 var spokenWords=java.util.List.of(c[1].strip().split("\\s+"));
                 var input=words.encode(spokenWords);
-                // The reference fixtures use the released Mithi vocabulary: 16 is space, 4 is period.
-                var ownership=MithiEdgePhoneGroups.owners(phones,16L,java.util.Set.of(4L),spokenWords.size());
+                var ownership=MithiEdgePhoneGroups.owners(phones,vocabulary.space(),vocabulary.punctuation(),spokenWords.size());
                 var context=bert.align(input.ids(),input.owners(),ownership,spokenWords.size());
                 var p=prosody.render(phones,context.vectors(),context.present(),c[0],voice,42,.7);
                 assertEquals(p.ids().length,p.p5().length);

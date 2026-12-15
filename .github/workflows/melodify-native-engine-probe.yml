@@ -68,6 +68,7 @@ jobs:
           stage="$RUNNER_TEMP/melodify-native-fixtures"
           python3 ../qa/native-audiobooks/fetch_probe.py indic "$stage"
           python3 ../qa/native-audiobooks/fetch_probe.py edge "$stage"
+          python3 ../qa/native-audiobooks/fetch_probe.py edge-vocab "$stage"
           cp ../qa/native-audiobooks/*.tsv "$stage/"
           for packed in "$stage"/edge/onnx/*.gz; do gzip -dk "$packed"; done
           find "$stage" -type f -name '*.gz' -delete

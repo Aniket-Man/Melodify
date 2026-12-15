@@ -65,7 +65,30 @@ def pack(name, directory):
         total = sum(threads.map(one, entries))
     print(f"{name}: {len(entries)} verified files, {total:,} bytes", flush=True)
 
+
+def edge_vocab(directory):
+    """Stage just the pronunciation vocabulary from the released demo (never execute it)."""
+    import tempfile, zipfile
+    revision = "dcdf741ae787846167245e7b6e78cc39735f689f"
+    digest = "31372ac7e714a9acc65cc2401cef6da96f0e8f8e78371bb41637c65e4479ef1b"
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / "frontend.zip"
+        retrieve(f"https://huggingface.co/spaces/Oomni/mithi-v1-edge-demo/resolve/{revision}/mithi_py.zip", path)
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError("Mithi frontend checksum mismatch")
+        with zipfile.ZipFile(path) as archive:
+            payload = archive.read("mithi_tts/vocab.json")
+        vocab = json.loads(payload)
+        if vocab.get(" ") != 16 or vocab.get(".") != 4:
+            raise ValueError("Unexpected Mithi phoneme vocabulary")
+        (directory / "mithi-phone-vocab.json").write_bytes(payload)
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "edge-vocab":
+        edge_vocab(pathlib.Path(sys.argv[2]))
+        raise SystemExit(0)
     if len(sys.argv) != 3 or sys.argv[1] not in PACKS:
         raise SystemExit("Usage: python fetch_probe.py {indic|edge|edge-reference} OUTPUT_FOLDER")
     pack(sys.argv[1], pathlib.Path(sys.argv[2]))
