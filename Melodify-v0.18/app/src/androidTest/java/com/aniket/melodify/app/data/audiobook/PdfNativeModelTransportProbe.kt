@@ -52,4 +52,17 @@ class PdfNativeModelTransportProbe {
         }
         Unit
     }
+
+    @Test fun installsTheFullIndicPackForOfflinePdfPlaybackTests() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pack = PdfNativeModelInstaller.Pack.TRANSLATION
+        val installer = PdfNativeModelInstaller(context)
+        var downloaded = 0L
+        val root = installer.install(pack, { true }) { bytes, _ -> downloaded = bytes }
+        assertEquals(pack.spec.assets.sumOf { it.bytes }, downloaded)
+        assertEquals(root, installer.ready(pack))
+        for (asset in pack.spec.assets) {
+            assertEquals(asset.path, asset.bytes, File(root, asset.path).length())
+        }
+    }
 }

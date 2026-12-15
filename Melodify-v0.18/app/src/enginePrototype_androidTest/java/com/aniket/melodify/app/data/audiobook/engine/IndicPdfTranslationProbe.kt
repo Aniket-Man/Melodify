@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aniket.melodify.app.data.audiobook.PdfBooks
+import com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -41,7 +42,9 @@ class IndicPdfTranslationProbe {
                 val book = pdf.inspect(Uri.fromFile(fixture), displayName = "Translation sample").first
                 val extracted = pdf.extractPage(book, 0).text.joinToString(" ").trim()
                 assertEquals(sample, extracted)
-                val pack = File(context.filesDir, "native-probe/indic").toPath()
+                val pack = checkNotNull(PdfNativeModelInstaller(context).ready(PdfNativeModelInstaller.Pack.TRANSLATION)) {
+                    "Install the full translation pack through the app before switching to airplane mode"
+                }.toPath()
                 IndicTrans2TextEngine(pack, IndicPdfTextFrontend(), 2).use { engine ->
                     val bengali = engine.translateEnglishSentence(extracted, "bn")
                     assertTrue(bengali, bengali.contains("পরিবর্তন") && bengali.contains("পার্থক্য"))
