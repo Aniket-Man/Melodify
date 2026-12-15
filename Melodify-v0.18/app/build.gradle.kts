@@ -254,8 +254,8 @@ android {
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 57
-        versionName = "5.4.16"
+        versionCode = 58
+        versionName = "5.4.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
