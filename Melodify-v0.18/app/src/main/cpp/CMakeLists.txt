@@ -114,5 +114,6 @@ if(MELODIFY_SENTENCEPIECE_PROTOTYPE)
     add_library(melodify_sentencepiece SHARED melodify_sentencepiece_jni.cpp)
     target_compile_options(melodify_sentencepiece PRIVATE -fexceptions)
     target_include_directories(melodify_sentencepiece PRIVATE "${melodify_spm_source_SOURCE_DIR}/src")
-    target_link_libraries(melodify_sentencepiece PRIVATE sentencepiece-static)
+    # Protobuf Lite uses Android logging when linked into the JNI library.
+    target_link_libraries(melodify_sentencepiece PRIVATE sentencepiece-static log)
 endif()
