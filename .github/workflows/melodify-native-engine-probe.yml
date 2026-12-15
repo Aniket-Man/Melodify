@@ -133,8 +133,8 @@ jobs:
           timeout 120 "$adb" install "$testapk"
           "$adb" shell run-as "$package" mkdir -p files/native-probe
           tar -cf - -C "$RUNNER_TEMP/melodify-native-fixtures" . | "$adb" exec-in run-as "$package" tar -xf - -C files/native-probe
-          timeout 100 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.PdfNativeModelTransportProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-transport.log"
-          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/melodify-transport.log"
+          timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.PdfNativeModelTransportProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-transport.log"
+          grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-transport.log"
           "$adb" shell svc wifi disable
           "$adb" shell svc data disable
           "$adb" shell cmd connectivity airplane-mode enable
