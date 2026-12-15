@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aniket.melodify.app.data.audiobook.PdfBooks
 import com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller
+import com.aniket.melodify.app.data.audiobook.preparePdfSentenceAudio
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -61,7 +62,12 @@ class IndicPdfTranslationProbe {
                     for ((language, text) in translations) {
                         val wav = File.createTempFile("melodify-narration-$language-", ".wav", context.cacheDir)
                         try {
-                            narrator.render(text, language, wav.toPath())
+                            val timing = preparePdfSentenceAudio(listOf(text), listOf(listOf(text.indices)), wav) { sentence, segment ->
+                                narrator.render(sentence, language, segment.toPath())
+                            }
+                            val cue = timing.cues.single()
+                            assertEquals(0, cue.start)
+                            assertEquals(text.length, cue.end)
                             val decoder = MediaExtractor()
                             try {
                                 decoder.setDataSource(wav.absolutePath)
