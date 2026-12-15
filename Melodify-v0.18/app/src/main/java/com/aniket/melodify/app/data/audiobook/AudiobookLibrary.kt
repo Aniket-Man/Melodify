@@ -645,7 +645,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
         if (book.language == language) return source
         val dir = File(cache, "${book.id}/translations")
         val key = digest(json.encodeToString(source))
-        val file = File(dir, "mlkit-17.0.3-${cacheKey(book, language, null)}-$index-$key.json")
+        val file = File(dir, "${PdfEngineIdentity.Default.translationLayerKey(cacheKey(book, language, null))}-$index-$key.json")
         readTextLayer(file)?.takeIf { it.size == source.size && it.none(String::isBlank) }?.let { return it }
         return narration.translate(source, book.language, language).also { output ->
             if (output.size != source.size || output.any(String::isBlank)) {
@@ -861,7 +861,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
 
     private fun cacheKey(book: Audiobook, language: String, voice: String?): String {
         val input = "1|${book.fingerprint}|${book.language}|$language|${voice.orEmpty()}"
-        return digest(input)
+        return digest(PdfEngineIdentity.Default.speechMaterial(input))
     }
 
     private fun digest(input: String): String {
