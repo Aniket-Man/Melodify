@@ -25,10 +25,20 @@ def checkpoint(mode, label):
         (temp/f"guest-{mode}-crash.log").write_text(crash_log)
         foreground = adb("shell","dumpsys","activity","activities")
         resumed = [l for l in foreground.splitlines() if "ResumedActivity" in l or "topResumedActivity" in l]
-        if pkg in crash_log or not any(pkg in l for l in resumed):
-            raise AssertionError(f"{mode} {label}: Melodify not healthy in foreground: {resumed!r}\n{crash_log[:6000]}")
         raw, nodes = view()
         (temp/f"guest-{mode}-{label}.xml").write_text(raw)
+        if pkg in crash_log:
+            raise AssertionError(f"{mode} {label}: Melodify crashed:\n{crash_log[:6000]}")
+        if any("GrantPermissionsActivity" in l for l in resumed):
+            permission_button = ("permission_allow_button", "permission_allow_foreground_only_button") if mode == "granted" else ("permission_deny_button",)
+            choice = next((n for n in nodes if n.get("resource-id", "").split("/")[-1] in permission_button), None)
+            if choice is not None:
+                print(f"{mode} {label}: responding to Android permission prompt")
+                tap(choice)
+            time.sleep(1)
+            continue
+        if not any(pkg in l for l in resumed):
+            raise AssertionError(f"{mode} {label}: Melodify not healthy in foreground: {resumed!r}")
         if any("Audiobooks" in n.get("text","") or "Audiobooks" in n.get("content-desc","") for n in nodes):
             print(f"PASS: {mode} {label}: Home is open")
             return
