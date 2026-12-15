@@ -33,3 +33,70 @@ jobs:
           set -euo pipefail
           chmod +x gradlew
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
+
+  android-offline-model-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: Melodify-v0.18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android tools and a Google APIs emulator image
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+      - name: Build the x86-64 debug app and instrumentation
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PtargetAbis=x86_64 -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
+      - name: Fetch and verify the pinned inference fixtures
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/melodify-native-fixtures"
+          python3 ../qa/native-audiobooks/fetch_probe.py indic "$stage"
+          python3 ../qa/native-audiobooks/fetch_probe.py edge "$stage"
+          cp ../qa/native-audiobooks/*.tsv "$stage/"
+          for packed in "$stage"/edge/onnx/*.gz; do gzip -dk "$packed"; done
+          find "$stage" -type f -name '*.gz' -delete
+      - name: Boot Android and execute both models offline
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          adb="$sdk/platform-tools/adb"
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name melodify-native --package "system-images;android-35;google_apis;x86_64" <<< no
+          "$sdk/emulator/emulator" -avd melodify-native -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/melodify-emulator.log" 2>&1 &
+          trap '"$adb" emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 240 "$adb" wait-for-device
+          for ((i=0;i<60;i++)); do
+            if [[ $("$adb" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
+            sleep 4
+          done
+          [[ $("$adb" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
+          apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+          testapk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+          test -n "$apk" && test -n "$testapk"
+          aapt="$sdk/build-tools/36.0.0/aapt"
+          package=$("$aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          testpackage=$("$aapt" dump badging "$testapk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          test -n "$package" && test -n "$testpackage"
+          "$adb" install "$apk"
+          "$adb" install "$testapk"
+          "$adb" shell run-as "$package" mkdir -p files/native-probe
+          tar -cf - -C "$RUNNER_TEMP/melodify-native-fixtures" . | "$adb" exec-in run-as "$package" tar -xf - -C files/native-probe
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          "$adb" shell cmd connectivity airplane-mode enable
+          [[ $("$adb" shell settings get global airplane_mode_on | tr -d '\r') == 1 ]]
+          timeout 240 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
+          grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
