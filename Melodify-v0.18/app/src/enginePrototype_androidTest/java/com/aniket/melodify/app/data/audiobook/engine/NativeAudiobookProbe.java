@@ -26,10 +26,23 @@ public final class NativeAudiobookProbe {
         assertTrue("Stage a verified IndicTrans2 probe pack",Files.isRegularFile(pack.resolve("encoder_model.onnx")));
         try(var spm=new NativeSentencePiece(pack.resolve("model.SRC"));var ort=IndicTrans2Runtime.open(pack,2)){
             assertTrue(spm.encode("Small changes matter.").size()>2);
+            StringBuilder differences=new StringBuilder();
             for(String line:Files.readAllLines(root().resolve("golden.tsv"))){
                 String[] c=line.split("\\t");
-                org.junit.Assert.assertArrayEquals(c[0],ids(c[2]),ort.infer(ids(c[1]),100));
+                int[] source=ids(c[1]), expected=ids(c[2]), cached=ort.infer(source,100);
+                if (!Arrays.equals(expected,cached)) {
+                    String reference;
+                    try {
+                        reference=Arrays.toString(ort.inferWithoutCacheForProbe(source,100));
+                    } catch (Exception failure) {
+                        reference=failure.toString();
+                    }
+                    differences.append(c[0]).append(" expected=").append(Arrays.toString(expected))
+                        .append(" cached=").append(Arrays.toString(cached))
+                        .append(" full-prefix=").append(reference).append("\n");
+                }
             }
+            assertTrue("Pinned Indic translation mismatches:\n"+differences,differences.length()==0);
         }
     }
     @Test public void mithiNativeReaderWriterAndWaveform() throws Exception {
