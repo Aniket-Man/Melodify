@@ -1,61 +1,18 @@
 package com.aniket.melodify.app.data.audiobook.engine;
 
+import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import org.json.JSONObject;
 
-/** QA-only bridge from newly translated PDF text to an offline Mithi Edge waveform. */
+/** Use the same engine renderer as the opt-in app build. */
 final class MithiPdfNarrationProbe implements AutoCloseable {
-    private final MithiOfflinePhonemeProbe phonemizer;
-    private final Path pack,assets;
-
-    MithiPdfNarrationProbe(Path pack,Path assets) throws IOException {
-        this.pack=pack;this.assets=assets;
-        phonemizer=new MithiOfflinePhonemeProbe(assets.resolve("espeak-web"));
+    private final MithiPdfNarrator narrator;
+    MithiPdfNarrationProbe(Path pack,Path assets)throws IOException{
+        narrator=new MithiPdfNarrator(InstrumentationRegistry.getInstrumentation().getTargetContext(),pack,assets);
     }
-
-    void render(String text,String lang,Path output)throws Exception{
-        // Scope this end-to-end Android check to short, native-script sentences.
-        String passage=text.replaceAll("[.!?।॥]+$","").strip();
-        if(passage.isEmpty())throw new IOException("Missing translated passage");
-        String voice=lang.equals("bn")?"charvi":"anirban";
-        var symbols=new MithiEdgePhoneVocabulary(assets.resolve("mithi-phone-vocab.json"));
-        long[] phones=symbols.encode(phonemizer.phonemize(passage,lang)+".");
-        var words=List.of(passage.split("\\s+"));
-        float[][] features=null;
-        boolean[] alignment=null;
-        int[] owners;
-        try{owners=MithiEdgePhoneGroups.owners(phones,symbols.space(),symbols.punctuation(),words.size());}
-        catch(IOException mismatch){owners=null;}
-        if(owners!=null) {
-            try(var tokenizer=new MithiEdgeWordInput(pack);
-                var bert=new MithiEdgeWordContext(pack.resolve("bert.onnx"),2)){
-                var pieces=tokenizer.encode(words);
-                var vectors=bert.align(pieces.ids(),pieces.owners(),owners,words.size());
-                features=vectors.vectors();
-                alignment=vectors.present();
-            }
-        }
-        var styles=new JSONObject(Files.readString(pack.resolve("voices.json"),StandardCharsets.UTF_8));
-        var styleArray=styles.getJSONArray(voice);
-        var style=new float[128];
-        for(int i=0;i<style.length;i++)style[i]=(float)styleArray.getDouble(i);
-        try(var model=new MithiEdgeProsody(pack,2);
-            var decoder=new MithiEdgeAudioDecoder(pack.resolve("decoder.onnx"),2)){
-            var result=model.render(phones,features,alignment,lang,voice,42,.7);
-            var audio=decoder.decode(result.ids(),result.p5(),style);
-            double energy=0;
-            for(float x:audio){
-                if(!Float.isFinite(x))throw new IOException("Invalid Mithi sample");
-                energy+=x*x;
-            }
-            if(audio.length<12_000||energy<.001)throw new IOException("No audible speech generated");
-            MithiEdgeAudioDecoder.writeWav(output,audio);
-        }
+    void render(String text,String language,Path output)throws Exception{
+        var params=language.equals("bn")?"charvi":"anirban";
+        MithiEdgeAudioDecoder.writeWav(output,narrator.render(text,language,params));
     }
-
-    @Override public void close() throws IOException {phonemizer.close();}
+    @Override public void close()throws IOException{narrator.close();}
 }
