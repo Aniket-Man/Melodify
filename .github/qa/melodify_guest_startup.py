@@ -30,7 +30,7 @@ def checkpoint(mode, label):
         if pkg in crash_log:
             raise AssertionError(f"{mode} {label}: Melodify crashed:\n{crash_log[:6000]}")
         if any("GrantPermissionsActivity" in l for l in resumed):
-            permission_button = ("permission_allow_button", "permission_allow_foreground_only_button") if mode == "granted" else ("permission_deny_button",)
+            permission_button = ("permission_allow_button", "permission_allow_foreground_only_button") if mode == "granted" else ("permission_deny_button", "permission_deny_and_dont_ask_again_button")
             choice = next((n for n in nodes if n.get("resource-id", "").split("/")[-1] in permission_button), None)
             if choice is not None:
                 print(f"{mode} {label}: responding to Android permission prompt")
@@ -61,7 +61,7 @@ def run_case(mode):
         raw, nodes = view()
         (temp/f"guest-{mode}-onboarding.xml").write_text(raw)
         if pkg in crash(): raise AssertionError(crash()[-12000:])
-        deny = next((n for n in nodes if n.get("resource-id","").endswith("/permission_deny_button")),None)
+        deny = next((n for n in nodes if n.get("resource-id","").split("/")[-1] in ("permission_deny_button", "permission_deny_and_dont_ask_again_button")),None)
         if deny is not None:
             tap(deny)
             continue
