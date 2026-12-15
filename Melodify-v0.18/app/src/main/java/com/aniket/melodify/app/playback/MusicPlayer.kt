@@ -7429,17 +7429,31 @@ class MusicPlayer @Inject constructor(
             )
         }
 
-        // Selected lossy presets can use JioSaavn directly. Lossless tiers
-        // prefer configured LastWave providers/addons and use JioSaavn only as
-        // fallback; JioSaavn AAC/MP3 is never labelled lossless.
-        if (effectiveQuality in setOf(
-                LosslessMusicApi.QUALITY_DATA_SAVER,
-                LosslessMusicApi.QUALITY_MP3_320,
-            )
-        ) {
-            resolveNativeSaavn()?.let { return it }
-        }
+        if (effectiveQuality == LosslessMusicApi.QUALITY_YOUTUBE) return null
+        // Existing startup resolves YouTube independently. These two provider
+        // lookups now run together, with a verified lossless match preferred.
+        val requested = requestedQuality ?: effectiveQuality
+        fun allowed(result: ResolvedStream?) =
+            result?.takeIf { isStreamAllowedForQuality(it, requested, misc) }
+        return selectParallelQualityCandidate(
+            preferred = {
+                allowed(resolveAddonTrackAudioStream(track, misc, excludedLosslessUrls, expectedDurationSeconds, requestedQuality))
+            },
+            alternative = { allowed(resolveNativeSaavn()) },
+            preferredIsFinal = { it.isLossless || isSpatialAudioCodec(it.audioCodec) },
+            alternativeIsBetter = { primary, fallback -> isWorthSwapping(primary, fallback) },
+        )
+    }
 
+    private suspend fun resolveAddonTrackAudioStream(
+        track: PlayableTrack,
+        misc: MiscSettings,
+        excludedLosslessUrls: Set<String>,
+        expectedDurationSeconds: Int?,
+        requestedQuality: Int?,
+    ): ResolvedStream? {
+        val atmosSupported = isSpatialAudioSupportedOnDevice()
+        val effectiveQuality = effectiveLosslessQuality(misc, requestedQuality)
         val verifyStereoLossless = effectiveQuality in setOf(
             LosslessMusicApi.QUALITY_CD_LOSSLESS,
             LosslessMusicApi.QUALITY_HI_RES_96,
@@ -7448,7 +7462,7 @@ class MusicPlayer @Inject constructor(
         val trackSeconds = expectedDurationSeconds ?: (track.durationMs ?: findKnownDuration(track))
             ?.takeIf { it > 0 }?.div(1_000)?.toInt()
         if (verifyStereoLossless && (!misc.preferLosslessStreaming || trackSeconds == null || misc.enabledHttpAddons.isEmpty())) {
-            return resolveNativeSaavn()
+            return null
         }
         var stream = losslessMusicApi.resolveStream(
             title = track.title,
@@ -7471,9 +7485,6 @@ class MusicPlayer @Inject constructor(
                 preferredQuality = LosslessMusicApi.QUALITY_MAX_HI_RES,
                 excludedUrls = excludedLosslessUrls,
             )
-        }
-        if (stream == null && effectiveQuality != LosslessMusicApi.QUALITY_YOUTUBE) {
-            resolveNativeSaavn()?.let { return it }
         }
         stream = stream ?: return null
 
@@ -7509,7 +7520,7 @@ class MusicPlayer @Inject constructor(
             !stream.mimeType.contains("aac", ignoreCase = true)
 
         if (verifyStereoLossless && isLossless && !confirmedLosslessDuration(trackSeconds, stream.durationSeconds)) {
-            return resolveNativeSaavn()
+            return null
         }
 
         val manifestCodecBadge = when {
@@ -7593,7 +7604,7 @@ class MusicPlayer @Inject constructor(
             // (We can't just drop through because badge/playUrl were computed
             // from the original spatial stream.)
             android.util.Log.i("MusicPlayer", "[LOSSLESS] stereo fallback succeeded for '${track.title}'")
-            return resolveLosslessTrackAudioStream(
+            return resolveAddonTrackAudioStream(
                 track = track,
                 misc = misc,
                 excludedLosslessUrls = excludedLosslessUrls,

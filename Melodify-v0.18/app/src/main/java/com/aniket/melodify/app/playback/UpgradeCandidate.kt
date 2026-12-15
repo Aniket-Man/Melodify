@@ -1,5 +1,9 @@
 package com.aniket.melodify.app.playback
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
 internal const val UPGRADE_DURATION_TOLERANCE_SEC = 35
 internal const val UPGRADE_DURATION_ATTEMPTS = 3
 
@@ -38,4 +42,30 @@ internal suspend fun <T> selectDurationCompatibleUpgrade(
         if (url.isBlank() || !excluded.add(url)) return null
     }
     return null
+}
+
+/** Resolve independent providers together without preferring a lossy result just because it arrived first. */
+internal suspend fun <T : Any> selectParallelQualityCandidate(
+    preferred: suspend () -> T?,
+    alternative: suspend () -> T?,
+    preferredIsFinal: (T) -> Boolean,
+    alternativeIsBetter: (preferred: T, alternative: T) -> Boolean,
+): T? = coroutineScope {
+    suspend fun resolve(block: suspend () -> T?): T? = try {
+        block()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    }
+    val primary = async { resolve(preferred) }
+    val fallback = async { resolve(alternative) }
+    try {
+        val best = primary.await()
+        if (best != null && preferredIsFinal(best)) return@coroutineScope best
+        val other = fallback.await() ?: return@coroutineScope best
+        if (best == null || alternativeIsBetter(best, other)) other else best
+    } finally {
+        fallback.cancel()
+    }
 }
