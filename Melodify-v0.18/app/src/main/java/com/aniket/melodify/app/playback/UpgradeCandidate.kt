@@ -15,7 +15,7 @@ internal fun durationCompatible(
 
 /**
  * Asks [resolve] for the next stream, skipping URLs already rejected for
- * duration. Stops when a match is found, the resolver is exhausted, or
+ * duration or quality. Stops when a suitable match is found, the resolver is exhausted, or
  * [maxAttempts] is reached. A blank or repeated URL ends the walk.
  */
 internal suspend fun <T> selectDurationCompatibleUpgrade(
@@ -25,13 +25,15 @@ internal suspend fun <T> selectDurationCompatibleUpgrade(
     urlOf: (T) -> String,
     durationSecOf: (T) -> Int?,
     onRejected: (T) -> Unit = {},
+    accepts: (T) -> Boolean = { true },
     resolve: suspend (excludedUrls: Set<String>) -> T?,
 ): T? {
     val excluded = LinkedHashSet<String>()
     repeat(maxAttempts) {
         val candidate = resolve(excluded) ?: return null
-        if (durationCompatible(expectedSec, durationSecOf(candidate), toleranceSec)) return candidate
-        onRejected(candidate)
+        val compatible = durationCompatible(expectedSec, durationSecOf(candidate), toleranceSec)
+        if (compatible && accepts(candidate)) return candidate
+        if (!compatible) onRejected(candidate)
         val url = urlOf(candidate)
         if (url.isBlank() || !excluded.add(url)) return null
     }

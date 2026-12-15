@@ -29,6 +29,33 @@ class UpgradeCandidateTest {
     }
 
     @Test
+    fun equivalentQualityDoesNotBlockABetterMatchingStream() = runBlocking {
+        val calls = mutableListOf<Set<String>>()
+        val selected = selectDurationCompatibleUpgrade(
+            expectedSec = 185,
+            urlOf = { it.url },
+            durationSecOf = { it.durationSec },
+            accepts = { it.url == "lossless" },
+        ) { excluded ->
+            calls += excluded.toSet()
+            if ("fallback" !in excluded) Candidate("fallback", 185) else Candidate("lossless", 185)
+        }
+        assertEquals("lossless", selected?.url)
+        assertEquals(listOf(emptySet(), setOf("fallback")), calls)
+    }
+
+    @Test
+    fun noBetterMatchLeavesPlaybackUnchanged() = runBlocking {
+        val selected = selectDurationCompatibleUpgrade(
+            expectedSec = 185,
+            urlOf = { it.url },
+            durationSecOf = { it.durationSec },
+            accepts = { false },
+        ) { Candidate("same-quality", 185) }
+        assertNull(selected)
+    }
+
+    @Test
     fun everyMismatchLeavesPlaybackUnchanged() = runBlocking {
         val selected = selectDurationCompatibleUpgrade(
             expectedSec = 291,
