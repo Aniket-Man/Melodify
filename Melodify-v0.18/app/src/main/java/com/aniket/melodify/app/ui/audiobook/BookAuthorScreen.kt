@@ -124,7 +124,7 @@ internal fun BookAuthorScreen(
                         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(palette.secondaryContainer, palette.background)))
                             .padding(horizontal = 20.dp, vertical = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val initials = book.author.trim().split(Regex("\s+")).take(2)
+                            val initials = book.author.trim().split(Regex("\\s+")).take(2)
                                 .mapNotNull(String::firstOrNull).joinToString("").uppercase()
                             Box(Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(1.35f)
                                 .clip(RoundedCornerShape(24.dp)).background(palette.tertiaryContainer),

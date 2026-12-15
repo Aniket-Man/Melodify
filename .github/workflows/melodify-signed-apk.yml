@@ -119,8 +119,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'bfd75b93c5a8b08bcfee2b45e7cd402701d50f30' &&
-       github.event.head_commit.message == 'Fix Melodify audiobook Read Along, language packs, and author profiles for v5.4.19' &&
+       github.event.before == '75e3d895847c0442a6d3c9f213dd8167c9400804' &&
+       github.event.head_commit.message == 'Fix audiobook Kotlin compilation for Melodify v5.4.19' &&
        needs.signed-apk.outputs.version_name == '5.4.19' &&
        needs.signed-apk.outputs.version_code == '60')
     runs-on: ubuntu-latest
