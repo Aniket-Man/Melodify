@@ -75,8 +75,13 @@ public final class NativeAudiobookProbe {
     @Test public void mithiBertConditioningAlignsWordsToPhoneTokens() throws Exception {
         Path graph=root().resolve("edge/onnx/bert.onnx");
         try(var bert=new MithiEdgeWordContext(graph,2)){
-            var result=bert.align(new long[]{2,10,11,12,3},
-                new int[]{-1,0,0,1,-1},new int[]{-1,0,0,-1,1,-1},2);
+            MithiEdgeWordInput.Pieces input;
+            try(var tokenizer=new MithiEdgeWordInput(graph.getParent())){
+                input=tokenizer.encode(java.util.List.of("ছোট","পরিবর্তন"));
+            }
+            assertTrue("Expected real Bengali subwords",input.ids().length>=4);
+            assertEquals(-1,input.owners()[0]);
+            var result=bert.align(input.ids(),input.owners(),new int[]{-1,0,0,-1,1,-1},2);
             assertArrayEquals(new boolean[]{false,true,true,false,true,false},result.present());
             assertArrayEquals(result.vectors()[1],result.vectors()[2],0f);
             double energy=0;

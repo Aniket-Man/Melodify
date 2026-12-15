@@ -13,6 +13,10 @@ public final class NativeSentencePiece implements AutoCloseable {
         return Arrays.stream(pieces(live(),utf8(text))).map(x->new String(x,StandardCharsets.UTF_8))
             .collect(Collectors.toList());
     }
+    public synchronized int[] encodeIds(String text) throws IOException {
+        return tokenIds(live(), utf8(text));
+    }
+    private static native int[] tokenIds(long h, byte[] text) throws IOException;
     public synchronized String decode(List<String> tokens) throws IOException {
         byte[][] raw=tokens.stream().map(NativeSentencePiece::utf8).toArray(byte[][]::new);
         return new String(join(live(),raw),StandardCharsets.UTF_8);
