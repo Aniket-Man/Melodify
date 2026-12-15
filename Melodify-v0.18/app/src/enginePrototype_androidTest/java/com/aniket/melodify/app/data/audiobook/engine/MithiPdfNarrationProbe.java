@@ -12,7 +12,7 @@ final class MithiPdfNarrationProbe implements AutoCloseable {
     private final MithiOfflinePhonemeProbe phonemizer;
     private final Path pack,assets;
 
-    MithiPdfNarrationProbe(Path pack,Path assets){
+    MithiPdfNarrationProbe(Path pack,Path assets) throws IOException {
         this.pack=pack;this.assets=assets;
         phonemizer=new MithiOfflinePhonemeProbe(assets.resolve("espeak-web"));
     }
@@ -57,5 +57,5 @@ final class MithiPdfNarrationProbe implements AutoCloseable {
         }
     }
 
-    @Override public void close(){phonemizer.close();}
+    @Override public void close() throws IOException {phonemizer.close();}
 }
