@@ -187,7 +187,13 @@ abstract class PrepareNativeBridgeTask : DefaultTask() {
     }
 }
 
+val testNativeAudiobooks = providers.gradleProperty("melodifyNativeAudiobooksPrototype").orNull == "true"
+
 android {
+    if (testNativeAudiobooks) {
+        sourceSets.getByName("debug").java.srcDir("src/enginePrototype/java")
+        sourceSets.getByName("androidTest").java.srcDir("src/enginePrototype_androidTest/java")
+    }
     namespace = "com.aniket.melodify.app"
     val updateRepo = providers.gradleProperty("melodifyUpdateRepo").orNull.orEmpty().trim()
     require(updateRepo.isEmpty() || updateRepo.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+"))) {
@@ -390,6 +396,11 @@ android {
             // proguardFiles from initWith are ignored when minify is off
         }
         debug {
+            if (testNativeAudiobooks) {
+                externalNativeBuild {
+                    cmake { arguments += "-DMELODIFY_SENTENCEPIECE_PROTOTYPE=ON" }
+                }
+            }
             if (providers.gradleProperty("hybridSideBySide").orNull == "true") {
                 applicationIdSuffix = ".hybridpreview"
             }
@@ -452,6 +463,10 @@ android {
 }
 
 dependencies {
+    // Development probe only: otherwise neither the new engine code nor the runtime is in the app.
+    if (testNativeAudiobooks) {
+        debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    }
     implementation(project(":core"))
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
