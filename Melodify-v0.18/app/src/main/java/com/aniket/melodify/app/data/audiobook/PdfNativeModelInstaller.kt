@@ -55,7 +55,10 @@ internal class PdfNativeModelInstaller(context: Context, root: File = File(conte
                 val route = network ?: throw IOException("Connect to a network to download the model")
                 OkHttpClient.Builder()
                     .socketFactory(route.socketFactory)
-                    .dns { host -> route.getAllByName(host).toList() }
+                    .dns(object : okhttp3.Dns {
+                        override fun lookup(hostname: String): List<java.net.InetAddress> =
+                            route.getAllByName(hostname).toList()
+                    })
                     .followSslRedirects(false)
                     .readTimeout(25, TimeUnit.SECONDS)
                     .build()
