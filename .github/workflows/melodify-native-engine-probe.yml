@@ -53,6 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libnss3 libxkbcommon0 libx11-xcb1 libxcb1
           test -c /dev/kvm
           sudo chmod 0666 /dev/kvm
       - name: Build the x86-64 debug app and instrumentation
