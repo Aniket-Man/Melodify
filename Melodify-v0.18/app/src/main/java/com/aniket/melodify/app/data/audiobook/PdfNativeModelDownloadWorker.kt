@@ -83,6 +83,7 @@ class PdfNativeModelDownloadWorker(context: Context, parameters: WorkerParameter
     }
 
     internal companion object {
+        private const val CHANNEL = "audiobook_model_downloads"
         const val PACK = "pack"
         const val MOBILE = "allowMobile"
         const val DOWNLOADED = "downloadedBytes"
