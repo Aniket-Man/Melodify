@@ -223,4 +223,21 @@ class CanvasMatchingTest {
         assertThat(canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Other Album")).isNotEqualTo(bare)
         assertThat(canvasTrackCacheKey(CanvasKind.SONG_LOOP, "sameId", "Aeroplane")).isNotEqualTo(bare)
     }
+
+    @Test
+    fun appleMotionRetriesWithoutOverSpecificReleaseMetadata() {
+        assertThat(appleMotionSongQueries("Aeroplane", "Paal Dabba", "Think Indie"))
+            .containsExactly("Paal Dabba Aeroplane Think Indie", "Paal Dabba Aeroplane").inOrder()
+        assertThat(appleMotionSongQueries("Lutt Le Gaya", "Simran Choudhary", null))
+            .containsExactly("Simran Choudhary Lutt Le Gaya")
+    }
+
+    @Test
+    fun unplayableSongLoopFallsBackToMotionArtOrStillCover() {
+        val apple = CanvasArtwork("https://example.com/apple.m3u8", source = CanvasSource.APPLE)
+        val loop = CanvasArtwork("https://example.com/loop.mp4", source = CanvasSource.SPOTIFY)
+        assertThat(albumArtAfterCanvasFailure(loop, apple)).isEqualTo(apple)
+        assertThat(albumArtAfterCanvasFailure(loop, null)).isNull()
+        assertThat(albumArtAfterCanvasFailure(apple, apple)).isNull()
+    }
 }

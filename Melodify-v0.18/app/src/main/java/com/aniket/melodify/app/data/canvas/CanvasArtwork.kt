@@ -163,3 +163,6 @@ internal fun CanvasArtwork.matchesMotionAlbum(wantedAlbum: String, wantedArtist:
     return CanvasKind.ALBUM_MOTION.accepts(source) && albumKey.isNotBlank() &&
         album?.let(::motionAlbumKey) == albumKey && sameCreditedArtists(wantedArtist, artist.orEmpty())
 }
+
+internal fun albumArtAfterCanvasFailure(active: CanvasArtwork, album: CanvasArtwork?): CanvasArtwork? =
+    album?.takeIf { active.source == CanvasSource.SPOTIFY && CanvasKind.ALBUM_MOTION.accepts(it.source) }
