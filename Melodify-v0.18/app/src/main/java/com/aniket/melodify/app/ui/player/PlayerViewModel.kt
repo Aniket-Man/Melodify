@@ -239,7 +239,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -478,6 +477,7 @@ class PlayerViewModel @Inject constructor(
          *  prefetch never spends network/decoder time on a track the user has
          *  already left behind. */
         const val CANVAS_PREFETCH_DELAY_MS = 4_000L
+        const val CANVAS_MIN_COVER_MS = 2_500L
     }
 
     init {
@@ -529,9 +529,11 @@ class PlayerViewModel @Inject constructor(
                     currentCanvasTrackKey = key
                     canvasJob?.cancel()
                     if (track != null && enabled && track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG) {
-                        _canvasState.value = canvasRepository.cached(track)
+                        // Start with the current song's cover, even if its loop is already cached.
+                        _canvasState.value = null
                         canvasJob = viewModelScope.launch {
                             waitUntilAudible(track)
+                            val coverUntil = SystemClock.elapsedRealtime() + CANVAS_MIN_COVER_MS
                             MetadataLog.delayed("canvas", track.videoId)
                             delay(MetadataLog.SETTLE_MS)
                             if (currentCanvasTrackKey != key) {
@@ -540,6 +542,10 @@ class PlayerViewModel @Inject constructor(
                             }
                             MetadataLog.started("canvas", track.videoId)
                             val result = canvasRepository.canvasFor(track, cellularAllowed = cellular)
+                            if (result != null) {
+                                delay((coverUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                                waitUntilAudible(track)
+                            }
                             // A skip during the lookup cancels this job; only the
                             // winner publishes.
                             if (currentCanvasTrackKey != key) return@launch
@@ -607,11 +613,9 @@ class PlayerViewModel @Inject constructor(
      * Canvas can consume the playback connection, so defer it until audio is ready.
      */
     private suspend fun waitUntilAudible(track: PlayableTrack) {
-        withTimeoutOrNull(8_000L) {
-            player.stateWithoutProgress.first { state ->
-                state.current?.let(::lyricsTrackKey) == lyricsTrackKey(track) &&
-                    state.isPlaying && !state.isBuffering && state.error == null
-            }
+        player.stateWithoutProgress.first { state ->
+            state.current?.let(::lyricsTrackKey) == lyricsTrackKey(track) &&
+                state.isPlaying && !state.isBuffering && state.error == null
         }
     }
 
