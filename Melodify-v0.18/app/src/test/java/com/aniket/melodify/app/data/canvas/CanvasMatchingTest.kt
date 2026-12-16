@@ -157,4 +157,33 @@ class CanvasMatchingTest {
         assertThat(miss.satisfies(needsAlbumContext = false, nowMs = 101L)).isTrue()
         assertThat(miss.satisfies(needsAlbumContext = true, nowMs = 101L)).isFalse()
     }
+
+    @Test
+    fun buildsValidSpotifySearchForQuotedSoundtrackTitle() {
+        val query = "Aeroplane - From \"Think Indie\" Paal Dabba"
+        for (primary in listOf(true, false)) {
+            val obj = kotlinx.serialization.json.Json.parseToJsonElement(spotifyCanvasSearchVariables(query, primary))
+            val value = (obj as kotlinx.serialization.json.JsonObject)[if (primary) "searchTerm" else "term"]
+            assertThat((value as kotlinx.serialization.json.JsonPrimitive).content).isEqualTo(query)
+        }
+    }
+
+    @Test
+    fun canvasMatchingPreservesBengaliAndHindi() {
+        assertThat("আমার গান".normalizeForMatch()).isEqualTo("আমার গান")
+        assertThat("मेरा गाना".normalizeForMatch()).isEqualTo("मेरा गाना")
+        assertThat(sameRecordingTitle("আমার গান", "তোমার গান")).isFalse()
+    }
+
+    @Test
+    fun spotifyCanvasRejectsWrongArtistAndLiveTakeDespiteMatchingLength() {
+        val artists = listOf("Shashwat Sachdev", "Simran Choudhary")
+        val requestedArtist = artists.joinToString(", ")
+        assertThat(isSpotifyCanvasRecording("Lutt Le Gaya", requestedArtist, 210_000L,
+            "Lutt Le Gaya", artists, 212_000L)).isTrue()
+        assertThat(isSpotifyCanvasRecording("Lutt Le Gaya", requestedArtist, 210_000L,
+            "Lutt Le Gaya (Live)", artists, 210_000L)).isFalse()
+        assertThat(isSpotifyCanvasRecording("Lutt Le Gaya", requestedArtist, 210_000L,
+            "Lutt Le Gaya", listOf("Different Artist"), 210_000L)).isFalse()
+    }
 }

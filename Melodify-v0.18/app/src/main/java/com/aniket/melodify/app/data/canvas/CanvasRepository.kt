@@ -22,7 +22,7 @@ private const val MEMORY_CACHE_CAPACITY = 64
 
 private val collapseSpaceRegex = Regex("\\s+")
 private val titleNoiseRegex = Regex(
-    """\((?:from|official|lyrical|video|audio)[^)]*\)|\[[^]]*]|""" +
+    """\((?:from|official|lyrical|video|audio)[^)]*\)|\[(?:official|lyrical|video|audio)[^]]*]|""" +
         """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
     RegexOption.IGNORE_CASE,
 )
