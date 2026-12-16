@@ -215,4 +215,12 @@ class CanvasMatchingTest {
         assertThat(motionAlbumKey("Aeroplane - Single")).isEqualTo(motionAlbumKey("Aeroplane"))
         assertThat(motionAlbumKey("Dhurandhar Deluxe")).isNotEqualTo(motionAlbumKey("Dhurandhar"))
     }
+
+    @Test
+    fun cachedAlbumArtworkUsesSameKeyAsLookupAndNeverUsesSongLoopKey() {
+        val bare = canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Aeroplane")
+        assertThat(canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Aeroplane - Single")).isEqualTo(bare)
+        assertThat(canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Other Album")).isNotEqualTo(bare)
+        assertThat(canvasTrackCacheKey(CanvasKind.SONG_LOOP, "sameId", "Aeroplane")).isNotEqualTo(bare)
+    }
 }

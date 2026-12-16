@@ -80,9 +80,7 @@ class CanvasRepository @Inject constructor(
         val cleanArtist = stripNoise(artist)
         if (cleanTitle.isBlank() || cleanArtist.isBlank()) return null
 
-        val recordingKey = trackId ?: "$cleanArtist-$cleanTitle"
-        val contextualKey = if (kind == CanvasKind.ALBUM_MOTION) "$recordingKey|${album.orEmpty().normalizeForMatch()}" else recordingKey
-        val cacheKey = kind.songCacheKey(contextualKey)
+        val cacheKey = canvasTrackCacheKey(kind, trackId ?: "$cleanArtist-$cleanTitle", album)
         val spotifyFirst = kind == CanvasKind.ANY && spotifyPreferences.isPreferSpotifyCanvas()
         if (kind == CanvasKind.ANY) invalidateIfOrderChanged(spotifyFirst)
 
@@ -115,6 +113,26 @@ class CanvasRepository @Inject constructor(
                 selectMatchingArtwork(listOf(
                     { TidalCanvas.searchAlbum(okHttpClient, album, cleanArtist) },
                 )) { it.matchesMotionAlbum(album, cleanArtist) }
+            }
+        }
+    }
+
+    /** Same fast path as LastWave, scoped so a song loop cannot stand in for album motion. */
+    fun cachedAlbumMotion(track: PlayableTrack, cellularAllowed: Boolean): CanvasArtwork? {
+        // An in-memory URL alone does not guarantee the bytes are cached.
+        if (!cellularAllowed && networkMonitor.isOnCellular()) return null
+        val recordingKey = track.videoId?.takeIf { it.isNotBlank() }
+            ?: "${stripNoise(track.artist)}-${stripNoise(track.title)}"
+        val key = canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, recordingKey, track.album)
+        return synchronized(cacheGuard) { lruCache[key]?.artwork }
+    }
+
+    fun forgetUnplayableArtwork(artwork: CanvasArtwork) {
+        synchronized(cacheGuard) {
+            lruCache.entries.removeAll { (_, result) ->
+                val saved = result.artwork
+                saved != null && saved.source == artwork.source &&
+                    artwork.url in listOf(saved.url, saved.tallUrl, saved.wideUrl, saved.fallbackUrl)
             }
         }
     }
@@ -310,3 +328,6 @@ internal data class CachedCanvasResult(
 
     private companion object { const val MISS_RETRY_MS = 30_000L }
 }
+
+internal fun canvasTrackCacheKey(kind: CanvasKind, recordingKey: String, album: String?): String =
+    kind.songCacheKey(if (kind == CanvasKind.ALBUM_MOTION) "$recordingKey|${album?.let(::motionAlbumKey).orEmpty()}" else recordingKey)
