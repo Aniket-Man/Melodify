@@ -445,6 +445,9 @@ internal fun FullPlayer(
     val isTablet = isTabletOrWideScreen()
     val isTabletLandscape = isLandscape && (isTablet || configuration.screenWidthDp >= 600)
     val isCanvasActive = canvasEnabled && canvas != null
+    var songLoopCoverage by remember(track.videoId, track.artist, track.title, songLoop?.url, currentTab) {
+        mutableFloatStateOf(0f)
+    }
     // The two-column landscape layout has no single art area to replace, so
     // its lyrics button keeps opening the lyrics tab. Not tied to currentTab:
     // Now Playing keeps showing Player Lyrics while it fades out to the lyrics tab.
@@ -1403,6 +1406,7 @@ internal fun FullPlayer(
                         presentationAlpha = { heroAlpha },
                         pausedForTransition = shownDismissY > 1f || glassTrackMenuOpen,
                         modifier = Modifier.fillMaxSize(),
+                        onCoverage = { songLoopCoverage = it },
                     )
                 }
             }
@@ -2103,7 +2107,7 @@ internal fun FullPlayer(
                                                     .size(artworkSize + 28.dp)
                                                     .graphicsLayer {
                                                         translationX = shownArtworkX * 0.7f
-                                                        alpha = glowAlpha * sleeveAlpha
+                                                        alpha = glowAlpha * sleeveAlpha * (1f - songLoopCoverage)
                                                     }
                                                     .background(
                                                         Brush.radialGradient(
@@ -2133,7 +2137,7 @@ internal fun FullPlayer(
                                                         scaleY = artworkPlayingScale
                                                         translationX = shownArtworkX
                                                         rotationZ = shownArtworkX / 80f
-                                                        alpha = sleeveAlpha
+                                                        alpha = sleeveAlpha * (1f - songLoopCoverage)
                                                     },
                                             ) {
                                                 PlayerArtwork(
