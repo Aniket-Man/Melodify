@@ -40,6 +40,75 @@ class IndicPdfTranslationProbe {
         assertEquals(1, calls.size)
     }
 
+    @Test fun timesAFullEnglishPdfPageIntoSpokenBengali() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context)
+        val pdfFile = File.createTempFile("melodify-page-benchmark-", ".pdf", context.cacheDir)
+        val wav = File.createTempFile("melodify-page-benchmark-", ".wav", context.cacheDir)
+        val sample = listOf(
+            "When Leena reached the station, the platform was almost empty. Her morning train had been delayed by rain, so she found a seat beside the window and opened her notebook. She wanted to write about several small habits that had helped her finish difficult projects.",
+            "At first, she tried to change everything at once. That did not work because the plan was too hard to follow after a long day. Instead, she began by writing one paragraph before breakfast and checking her notes again after dinner.",
+            "After a few weeks, the routine felt ordinary. She could see which ideas were clear, which needed more evidence, and which should be saved for another chapter. When the train finally arrived, Leena closed her notebook and decided to keep the same routine the next morning.",
+        )
+        fun now() = android.os.SystemClock.elapsedRealtime()
+        try {
+            PDDocument().use { doc ->
+                val page = PDPage()
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { out ->
+                    out.beginText()
+                    out.setFont(PDType1Font.HELVETICA, 12f)
+                    out.newLineAtOffset(60f, 710f)
+                    for (paragraph in sample) {
+                        val lines = mutableListOf<String>()
+                        var line = ""
+                        for (word in paragraph.split(' ')) {
+                            if (line.isNotEmpty() && line.length + word.length + 1 > 72) {
+                                lines += line
+                                line = word
+                            } else line = listOf(line, word).filter(String::isNotEmpty).joinToString(" ")
+                        }
+                        if (line.isNotEmpty()) lines += line
+                        for (entry in lines) {
+                            out.showText(entry)
+                            out.newLineAtOffset(0f, -17f)
+                        }
+                        out.newLineAtOffset(0f, -18f)
+                    }
+                    out.endText()
+                }
+                doc.save(pdfFile)
+            }
+            val pdf = PdfBooks(context)
+            val extractedStart = now()
+            val book = pdf.inspect(Uri.fromFile(pdfFile), displayName = "Full-page timing sample").first.copy(language = "en")
+            val text = pdf.extractPage(book, 0).text.joinToString(" ")
+            val extractionMs = now() - extractedStart
+            val sentences = text.split(Regex("""(?<=[.!?])\s+""")).filter(String::isNotBlank)
+            val sourceWords = text.split(Regex("""\s+""")).size
+            assertTrue("fixture must be a full text page", sourceWords >= 120 && sentences.size >= 7)
+            val backend = NativePdfNarrationBackend(context)
+            val translateStart = now()
+            val bengali = backend.translate(sentences, "en", "bn")
+            val translationMs = now() - translateStart
+            assertEquals(sentences.size, bengali.size)
+            assertTrue("must contain Bengali output", bengali.all { line -> line.any { it in '\u0980'..'\u09ff' && it.isLetter() } })
+            val synthesisStart = now()
+            val timing = backend.synthesize(bengali, bengali.map { listOf(it.indices) }, "bn", "charvi", wav)
+            val synthesisMs = now() - synthesisStart
+            val decoder = MediaExtractor()
+            try {
+                decoder.setDataSource(wav.absolutePath)
+                val lengthMs = decoder.getTrackFormat(0).getLong(MediaFormat.KEY_DURATION) / 1000L
+                assertTrue(lengthMs > 20_000L && timing.cues.size >= sentences.size)
+                android.util.Log.i("PdfPrepTime", "full_page words=$sourceWords sentences=${sentences.size} extract_ms=$extractionMs translate_ms=$translationMs voice_ms=$synthesisMs audio_ms=$lengthMs")
+            } finally { decoder.release() }
+        } finally {
+            pdfFile.delete()
+            wav.delete()
+        }
+    }
+
     @Test fun extractsTranslatesAndRendersActualPdfOffline() {
         runBlocking {
             val context = InstrumentationRegistry.getInstrumentation().targetContext

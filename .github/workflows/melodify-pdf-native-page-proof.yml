@@ -134,8 +134,8 @@ jobs:
           "$adb" shell cmd connectivity airplane-mode enable
           [[ $("$adb" shell settings get global airplane_mode_on | tr -d '\r') == 1 ]]
           echo "Model fixtures transferred; airplane mode enabled"
-          timeout 360 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.IndicPdfTranslationProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-pdf-translation.log"
-          grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-pdf-translation.log"
+          timeout 600 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.IndicPdfTranslationProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-pdf-translation.log"
+          grep -Eq 'OK \(3 tests\)' "$RUNNER_TEMP/melodify-pdf-translation.log"
           "$adb" logcat -d -s PdfPrepTime:I '*:S'
           echo 'Full-page offline inference result recorded above; now checking legacy token parity.'
           timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
