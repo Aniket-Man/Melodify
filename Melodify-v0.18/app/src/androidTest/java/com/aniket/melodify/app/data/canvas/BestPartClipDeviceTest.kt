@@ -52,7 +52,8 @@ class BestPartClipDeviceTest {
             }
             val reference = fixture("best-part-reference.wav")
             val video = fixture("best-part-delayed.mp4")
-            val matched = requireNotNull(BestPartClipStore(app).align(video, reference, 4_800))
+            val diagnostic = StringBuilder()
+            val matched = requireNotNull(BestPartClipAlign.align(app, video, reference, 4_800) { diagnostic.append(it).append(';') }) { "Alignment failed: $diagnostic" }
             assertTrue("expected ~7800 ms, got " + matched, matched in 7_550L..8_050L)
         } finally { dir.deleteRecursively() }
     }

@@ -21,7 +21,7 @@ internal object BestPartClipAlign {
     private const val SEARCH_MS = 42_000L
     private val bands = doubleArrayOf(110.0, 165.0, 247.0, 370.0, 554.0, 831.0, 1245.0, 1867.0)
 
-    suspend fun align(context: Context, source: Uri, reference: Uri, referenceStartMs: Long): Long? {
+    suspend fun align(context: Context, source: Uri, reference: Uri, referenceStartMs: Long, report: (String) -> Unit = {}): Long? {
         if (referenceStartMs !in 0L..28_800_000L ||
             source.scheme != "content" || reference.scheme != "content") return null
         val from = (referenceStartMs - SEARCH_MS).coerceAtLeast(0)
@@ -29,11 +29,12 @@ internal object BestPartClipAlign {
         val query = decode(context, reference, referenceStartMs, QUERY_MS)
         val candidate = decode(context, source, from, offset + SEARCH_MS + QUERY_MS)
         android.util.Log.d("BestPartClipAlign", "decoded windows query=${query.size} candidate=${candidate.size}")
-        return match(query, candidate)?.let { from + it * FRAME_MS }
+        report("query size=${query.size}, candidate size=${candidate.size}")
+        return match(query, candidate, report)?.let { from + it * FRAME_MS }
     }
 
     /** Unit feature vectors, no match for ambiguous/repeated sections or insufficient evidence. */
-    internal fun match(query: List<DoubleArray>, candidate: List<DoubleArray>): Int? {
+    internal fun match(query: List<DoubleArray>, candidate: List<DoubleArray>, report: (String) -> Unit = {}): Int? {
         if (query.size < 40 || candidate.size < query.size) return null
         val scored = (0..candidate.size - query.size).map { start ->
             var sum = 0.0
@@ -49,6 +50,7 @@ internal object BestPartClipAlign {
         }
         val top = scored.maxByOrNull { it.second } ?: return null
         val alternate = scored.filter { kotlin.math.abs(it.first - top.first) > 5 }.maxOfOrNull { it.second } ?: -1.0
+        report("score=${top.second} at ${top.first}, alternate=$alternate")
         return top.first.takeIf { top.second >= 0.91 && top.second - alternate >= 0.04 }
     }
 
