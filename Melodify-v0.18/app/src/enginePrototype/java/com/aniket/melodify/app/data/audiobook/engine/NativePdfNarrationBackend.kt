@@ -3,6 +3,7 @@ package com.aniket.melodify.app.data.audiobook.engine
 import android.content.Context
 import com.aniket.melodify.app.data.audiobook.BookException
 import com.aniket.melodify.app.data.audiobook.NarrationTiming
+import com.aniket.melodify.app.data.audiobook.NativePdfEngines
 import com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller
 import com.aniket.melodify.app.data.audiobook.narrationLanguageCode
 import com.aniket.melodify.app.data.audiobook.preparePdfSentenceAudio
@@ -16,11 +17,12 @@ import java.io.File
 import java.nio.file.Path
 
 /** Optional engines keep translation and synthesis independently callable. */
-internal class NativePdfNarrationBackend(context: Context, private val pronunciationAssets: Path) {
+internal class NativePdfNarrationBackend(context: Context, private val pronunciationAssets: Path) : NativePdfEngines {
+    constructor(context: Context) : this(context, File(context.noBackupFilesDir, "pdf-pronunciation").toPath())
     private val app = context.applicationContext
     private val installer = PdfNativeModelInstaller(app)
 
-    suspend fun translate(units: List<String>, from: String, to: String): List<String> =
+    override suspend fun translate(units: List<String>, from: String, to: String): List<String> =
         withContext(Dispatchers.IO) {
             val input = narrationLanguageCode(from)
             val output = narrationLanguageCode(to)
@@ -40,7 +42,7 @@ internal class NativePdfNarrationBackend(context: Context, private val pronuncia
             }
         }
 
-    suspend fun synthesize(
+    override suspend fun synthesize(
         paragraphs: List<String>, ranges: List<List<IntRange>>, language: String, voice: String, destination: File,
     ): NarrationTiming = withContext(Dispatchers.IO) {
         val lang = narrationLanguageCode(language)
