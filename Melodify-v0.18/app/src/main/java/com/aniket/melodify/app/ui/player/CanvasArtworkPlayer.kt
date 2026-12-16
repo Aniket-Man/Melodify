@@ -1,6 +1,9 @@
 package com.aniket.melodify.app.ui.player
 
 import android.content.Context
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
@@ -64,6 +67,8 @@ internal val LocalCanvasPlaybackFailure = staticCompositionLocalOf<(CanvasArtwor
 enum class CanvasContentMode {
     CROP,
     FIT_PORTRAIT,
+    /** Preserve the entire video regardless of orientation. */
+    FIT_CENTER,
 }
 
 @OptIn(UnstableApi::class)
@@ -333,7 +338,8 @@ private fun TextureView.updateScaleMatrix(
     val containerAspect = width.toFloat() / height.toFloat()
     val anchorX = width / 2f
     val anchorY = if (pinPortraitTop && clipAspect < 1f) 0f else height / 2f
-    val fitInside = mode == CanvasContentMode.FIT_PORTRAIT && clipAspect < 1f
+    val fitInside = mode == CanvasContentMode.FIT_CENTER ||
+        (mode == CanvasContentMode.FIT_PORTRAIT && clipAspect < 1f)
     val scaleHorizontal = if (fitInside) clipAspect <= containerAspect else clipAspect > containerAspect
 
     val transform = Matrix()
@@ -438,5 +444,43 @@ private fun detectMimeType(url: String): String? {
         cleanPath.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
         cleanPath.endsWith(".mp4") -> MimeTypes.VIDEO_MP4
         else -> null
+    }
+}
+
+/** Separate video layer. Its opacity remains zero before the decoder surfaces a real frame. */
+@Composable
+internal fun SongLoopBackground(
+    canvas: CanvasArtwork,
+    isPlaying: Boolean,
+    presentationAlpha: () -> Float,
+    pausedForTransition: Boolean,
+    modifier: Modifier = Modifier,
+    onCoverage: (Float) -> Unit = {},
+) {
+    var coverage by remember(canvas.url) { mutableFloatStateOf(0f) }
+    var aspect by remember(canvas.url) { mutableFloatStateOf(0f) }
+    androidx.compose.foundation.layout.Box(modifier) {
+        // The original album player owns the ambient source. Don't clear it when this layer exits.
+        androidx.compose.runtime.CompositionLocalProvider(LocalCanvasMotionSource provides null) {
+            CanvasArtworkPlayer(
+                canvas = canvas,
+                isPlaying = isPlaying,
+                contentMode = if (aspect in 0.01f..0.80f) CanvasContentMode.CROP else CanvasContentMode.FIT_CENTER,
+                presentationAlpha = presentationAlpha,
+                onCoverChanged = { coverage = it; onCoverage(it) },
+                onAspectRatioChanged = { aspect = it },
+                pausedForTransition = pausedForTransition,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer { alpha = coverage }.background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .54f),
+                .23f to androidx.compose.ui.graphics.Color.Transparent,
+                .50f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .10f),
+                .78f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .60f),
+                1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .78f),
+            ),
+        ))
     }
 }

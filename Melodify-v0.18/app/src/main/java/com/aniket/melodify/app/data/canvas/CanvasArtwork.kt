@@ -28,12 +28,14 @@ enum class CanvasSource {
     SPOTIFY,
     APPLE,
     TIDAL,
+    LOCAL_CLIP,
 }
 
 fun CanvasSource.displayName(): String = when (this) {
     CanvasSource.APPLE -> "Apple Music Motion"
     CanvasSource.TIDAL -> "TIDAL Video Cover"
     CanvasSource.SPOTIFY -> "Spotify Canvas"
+    CanvasSource.LOCAL_CLIP -> "Saved video loop"
 }
 
 data class CanvasArtwork(

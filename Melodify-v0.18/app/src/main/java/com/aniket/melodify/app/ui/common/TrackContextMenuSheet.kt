@@ -765,7 +765,7 @@ fun TrackContextMenuSheet(
                 }
                 val hasPlaybackActions = nowPlayingMenu.onOriginalAudio != null ||
                     nowPlayingMenu.onUpgradeAudio != null || nowPlayingMenu.onAudioQuality != null || nowPlayingMenu.onToggleVideo != null ||
-                    nowPlayingMenu.onChooseVideo != null
+                    nowPlayingMenu.onChooseVideo != null || nowPlayingMenu.onPickSongLoop != null
                 if (hasPlaybackActions) {
                     NowPlayingMenuDivider()
                     nowPlayingMenu.onOriginalAudio?.let { revert ->
@@ -795,6 +795,12 @@ fun TrackContextMenuSheet(
                         ) {
                             onDismiss()
                             toggleVideo()
+                        }
+                    }
+                    nowPlayingMenu.onPickSongLoop?.let { pickLoop ->
+                        NowPlayingMenuRow(Icons.Rounded.VideoLibrary, stringResource(R.string.player_pick_song_loop), enabled = enabled) {
+                            onDismiss()
+                            pickLoop()
                         }
                     }
                     nowPlayingMenu.onChooseVideo?.let { pickVideo ->

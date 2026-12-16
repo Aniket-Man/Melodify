@@ -1610,4 +1610,15 @@
     <string name="reference_lyrics_loading">Looking for lyrics…</string>
     <string name="settings_song_loop_enabled">Song Loop Video</string>
     <string name="settings_song_loop_enabled_sub">Show the song’s Spotify loop after the cover when a matched clip is available.</string>
+    <string name="player_pick_song_loop">Pick loop from video</string>
+    <string name="player_saved_loop_title">Choose your loop</string>
+    <string name="player_saved_loop_help">Pick the start of a silent, 10-second loop. Use a video you have permission to clip.</string>
+    <string name="player_saved_loop_start">Start: %1$s</string>
+    <string name="player_saved_loop_match">Match with a local audio file</string>
+    <string name="player_saved_loop_reference">Best Part in that file (seconds)</string>
+    <string name="player_saved_loop_no_match">Could not match that part. Pick the start using the slider.</string>
+    <string name="player_saved_loop_save">Save loop</string>
+    <string name="player_saved_loop_busy">Working…</string>
+    <string name="player_saved_loop_error">Could not use this video. Try a different file.</string>
+    <string name="player_saved_loop_cancel">Cancel</string>
 </resources>

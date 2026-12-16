@@ -28,6 +28,33 @@ class CanvasMotionDeviceTest {
     fun songLoopRendersUsingSharedPlayer() =
         render(CanvasSource.SPOTIFY, CanvasContentMode.CROP)
 
+    @Test
+    fun fullHeightPresenterRevealsOnlyAfterLocalClipDecodes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File.createTempFile("song-loop-", ".mp4", instrumentation.targetContext.cacheDir)
+        instrumentation.context.assets.open("canvas-motion-fixture.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        val initiallyTransparent = AtomicBoolean(false)
+        val revealed = AtomicBoolean(false)
+        try {
+            compose.setContent {
+                SongLoopBackground(
+                    canvas = CanvasArtwork(Uri.fromFile(clip).toString(), source = CanvasSource.SPOTIFY),
+                    isPlaying = true,
+                    presentationAlpha = { 1f },
+                    pausedForTransition = false,
+                    modifier = Modifier.size(190.dp, 257.dp),
+                    onCoverage = { alpha ->
+                        if (alpha == 0f) initiallyTransparent.set(true)
+                        if (alpha > .9f) revealed.set(true)
+                    },
+                )
+            }
+            compose.waitUntil(timeoutMillis = 20_000L) { initiallyTransparent.get() && revealed.get() }
+        } finally { clip.delete() }
+    }
+
     private fun render(source: CanvasSource, mode: CanvasContentMode) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clip = File.createTempFile("canvas-test", ".mp4", instrumentation.targetContext.cacheDir)

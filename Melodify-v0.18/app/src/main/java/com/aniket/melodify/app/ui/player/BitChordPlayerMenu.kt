@@ -92,6 +92,7 @@ data class NowPlayingTrackMenu(
     val videoActive: Boolean = false,
     val onToggleVideo: (() -> Unit)? = null,
     val onChooseVideo: (() -> Unit)? = null,
+    val onPickSongLoop: (() -> Unit)? = null,
     val onAudioQuality: (() -> Unit)? = null,
     val onUpgradeAudio: (() -> Unit)? = null,
     val sleepTimerRemainingMs: Long? = null,

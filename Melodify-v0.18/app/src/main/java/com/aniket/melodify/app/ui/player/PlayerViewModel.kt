@@ -15,7 +15,11 @@ import android.content.pm.ActivityInfo
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
+import android.net.Uri
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.aniket.melodify.app.data.canvas.BestPartClipStore
+import com.aniket.melodify.app.data.canvas.CanvasArtwork
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
@@ -218,7 +222,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import com.aniket.melodify.app.data.canvas.albumArtAfterCanvasFailure
 import com.aniket.melodify.app.data.canvas.CanvasKind
 import com.aniket.melodify.app.data.canvas.CanvasSource
 import kotlinx.coroutines.Deferred
@@ -339,6 +342,8 @@ class PlayerViewModel @Inject constructor(
     val player: MusicPlayer,
     private val playlistRepository: PlaylistRepository,
     private val lyricsRepository: LyricsRepository,
+    @ApplicationContext appContext: Context,
+    private val networkMonitor: com.aniket.melodify.app.data.network.NetworkMonitor,
     private val canvasRepository: com.aniket.melodify.app.data.canvas.CanvasRepository,
     private val settingsPreferences: com.aniket.melodify.app.data.local.SettingsPreferences,
     val navigator: com.aniket.melodify.app.ui.navigation.ArtistAlbumNavigator,
@@ -465,18 +470,64 @@ class PlayerViewModel @Inject constructor(
     private var lyricsPrefetchJob: Job? = null
     private var spotLyricsOverride: Pair<com.aniket.melodify.app.data.local.LyricsProvider?, Set<com.aniket.melodify.app.data.local.LyricsProvider>> = Pair(null, emptySet())
 
-    private val _canvasState = MutableStateFlow<com.aniket.melodify.app.data.canvas.CanvasArtwork?>(null)
-    val canvasState = _canvasState.asStateFlow()
-    private var albumCanvasFallback: com.aniket.melodify.app.data.canvas.CanvasArtwork? = null
-    private var currentCanvasTrackKey: String? = null
+    internal data class PlayerVisuals(
+        val key: String? = null,
+        val album: CanvasArtwork? = null,
+        val loop: CanvasArtwork? = null,
+    )
+
+    private val clips = BestPartClipStore(appContext)
+    private val _visuals = MutableStateFlow(PlayerVisuals())
+    internal val visuals = _visuals.asStateFlow()
+    // The cover-only channel is retained for existing artwork consumers.
+    val canvasState = _visuals.map { it.album }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private var canvasJob: Job? = null
 
-    fun onCanvasPlaybackFailed(failed: com.aniket.melodify.app.data.canvas.CanvasArtwork) {
-        val active = _canvasState.value ?: return
-        if (active.source != failed.source ||
-            failed.url !in listOf(active.url, active.tallUrl, active.wideUrl, active.fallbackUrl)) return
-        canvasRepository.forgetUnplayableArtwork(active)
-        _canvasState.value = albumArtAfterCanvasFailure(active, albumCanvasFallback)
+    internal fun visualTrackKey(track: PlayableTrack): String =
+        track.playbackUrl?.takeIf { track.isLocalTrack() && it.isNotBlank() }?.let { "local|$it" }
+            ?: track.videoId?.takeIf(String::isNotBlank)?.let { "id|$it" }
+            ?: "meta|${track.artist}|${track.title}|${track.album.orEmpty()}"
+
+    private fun stillShowing(key: String): Boolean =
+        _visuals.value.key == key && player.chromeState.value.current?.let(::visualTrackKey) == key
+
+    private fun localLoop(uri: Uri) = CanvasArtwork(url = uri.toString(), source = CanvasSource.LOCAL_CLIP)
+
+    internal fun suggestedLoopAnchor(track: PlayableTrack): Long? {
+        val lyrics = (_lyricsState.value as? LyricsUiState.Success)
+            ?.takeIf { it.isSynced && it.trackKey == lyricsTrackKey(track) } ?: return null
+        return com.aniket.melodify.app.data.hybrid.bestpart.playerBestPart(
+            null,
+            lyrics.lines.map { line ->
+                com.aniket.melodify.app.data.hybrid.bestpart.BestPartLyric(line.timeMs, line.text)
+            },
+            track.durationMs ?: 0L,
+        )?.startMs
+    }
+
+    internal suspend fun saveSongLoop(key: String, source: Uri, startMs: Long): Boolean {
+        if (!stillShowing(key)) return false
+        val output = clips.prepare(key, source, startMs) ?: return false
+        if (stillShowing(key) && settings.value.songLoopEnabled) {
+            _visuals.value = _visuals.value.copy(loop = localLoop(output))
+        }
+        return true
+    }
+
+    fun onCanvasPlaybackFailed(failed: CanvasArtwork) {
+        val snapshot = _visuals.value
+        fun CanvasArtwork?.isFailed() = this != null && source == failed.source &&
+            failed.url in listOf(url, tallUrl, wideUrl, fallbackUrl)
+        when {
+            snapshot.loop.isFailed() -> {
+                canvasRepository.forgetUnplayableArtwork(failed)
+                _visuals.value = snapshot.copy(loop = null)
+            }
+            snapshot.album.isFailed() -> {
+                canvasRepository.forgetUnplayableArtwork(failed)
+                _visuals.value = snapshot.copy(album = null)
+            }
+        }
     }
 
     private companion object {
@@ -484,12 +535,7 @@ class PlayerViewModel @Inject constructor(
          *  hits resolve well inside this window with no flash. */
         const val LOADING_SPINNER_DELAY_MS = 250L
         const val LYRICS_PREFETCH_COUNT = 5
-        /** Next-track canvas warm-up waits this long after the current track's
-         *  lookup resolves. Rapid skips cancel the job inside this window, so a
-         *  prefetch never spends network/decoder time on a track the user has
-         *  already left behind. */
-        const val CANVAS_PREFETCH_DELAY_MS = 4_000L
-        const val CANVAS_MIN_COVER_MS = 1_000L
+
     }
 
     init {
@@ -537,57 +583,37 @@ class PlayerViewModel @Inject constructor(
                 settingsPreferences.settings.map {
                     Triple(it.canvasEnabled, it.songLoopEnabled, it.canvasOverCellular)
                 }.distinctUntilChanged(),
-            ) { track, toggles -> track to toggles }.collect { (track, toggles) ->
+                networkMonitor.isCellular,
+            ) { track, toggles, onCellular -> Triple(track, toggles, onCellular) }.collect { (track, toggles, onCellular) ->
                 val (albumEnabled, loopEnabled, cellular) = toggles
-                val key = track?.let {
-                    "${it.videoId.orEmpty()}|${it.artist}|${it.title}|${it.album.orEmpty()}|${it.durationMs}|$albumEnabled|$loopEnabled|$cellular"
+                val onlineVisualsAllowed = cellular || !onCellular
+                val key = track?.let(::visualTrackKey)
+                val previous = _visuals.value
+                canvasJob?.cancel()
+                _visuals.value = PlayerVisuals(key = key)
+                if (track == null || key == null || (!albumEnabled && !loopEnabled) ||
+                    track.mediaType != com.aniket.melodify.app.playback.MediaType.SONG
+                ) return@collect
+
+                if (albumEnabled && onlineVisualsAllowed) {
+                    _visuals.value = _visuals.value.copy(album =
+                        canvasRepository.cachedAlbumMotion(track, cellularAllowed = cellular)
+                        ?: previous.album.takeIf { previous.key == key && cellular })
                 }
-                if (key != currentCanvasTrackKey) {
-                    currentCanvasTrackKey = key
-                    canvasJob?.cancel()
-                    _canvasState.value = null
-                    albumCanvasFallback = null
-                    if (track != null && (albumEnabled || loopEnabled) &&
-                        track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG
-                    ) {
-                        // LastWave could show cached art without waiting on a provider round trip.
-                        if (albumEnabled) {
-                            albumCanvasFallback = canvasRepository.cachedAlbumMotion(track, cellularAllowed = cellular)
-                            _canvasState.value = albumCanvasFallback
-                        }
-                        canvasJob = viewModelScope.launch {
-                            waitUntilAudible(track)
-                            val coverUntil = SystemClock.elapsedRealtime() + CANVAS_MIN_COVER_MS
-                            delay(MetadataLog.SETTLE_MS)
-                            if (currentCanvasTrackKey != key) return@launch
-                            val albumLookup = if (!albumEnabled) null else launch albumJob@{
-                                val art = canvasRepository.canvasFor(track, cellularAllowed = cellular,
-                                    kind = CanvasKind.ALBUM_MOTION) ?: return@albumJob
-                                if (currentCanvasTrackKey == key) {
-                                    albumCanvasFallback = art
-                                    if (_canvasState.value?.source != CanvasSource.SPOTIFY) _canvasState.value = art
-                                }
-                            }
-                            val loopLookup = if (!loopEnabled) null else launch loopJob@{
-                                val loop = canvasRepository.canvasFor(track, cellularAllowed = cellular,
-                                    kind = CanvasKind.SONG_LOOP) ?: return@loopJob
-                                delay((coverUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
-                                waitUntilAudible(track)
-                                if (currentCanvasTrackKey == key) _canvasState.value = loop
-                            }
-                            // Only warm the next album cover after serving the current song.
-                            // A skip cancels this prefetch along with both current lookups.
-                            albumLookup?.join()
-                            loopLookup?.join()
-                            if (!albumEnabled) return@launch
-                            val upcoming = player.state.value.let { snapshot ->
-                                if (snapshot.shuffleEnabled) null else snapshot.queue.getOrNull(snapshot.currentIndex + 1)
-                            }?.takeIf {
-                                it.videoId != track.videoId || it.title != track.title || it.artist != track.artist
-                            } ?: return@launch
-                            delay(CANVAS_PREFETCH_DELAY_MS)
-                            if (currentCanvasTrackKey != key) return@launch
-                            canvasRepository.canvasFor(upcoming, cellularAllowed = cellular, kind = CanvasKind.ALBUM_MOTION)
+                canvasJob = viewModelScope.launch {
+                    // Separate children and state slots: a ready URL is not a visible frame.
+                    if (albumEnabled && onlineVisualsAllowed) launch {
+                        val art = canvasRepository.canvasFor(track, cellularAllowed = cellular,
+                            kind = CanvasKind.ALBUM_MOTION)
+                        if (art != null && stillShowing(key)) _visuals.value = _visuals.value.copy(album = art)
+                    }
+                    if (loopEnabled) launch {
+                        val saved = clips.cached(key)
+                        val loop = saved?.let(::localLoop) ?: if (onlineVisualsAllowed) {
+                            canvasRepository.canvasFor(track, cellularAllowed = cellular, kind = CanvasKind.SONG_LOOP)
+                        } else null
+                        if (loop != null && stillShowing(key) && _visuals.value.loop?.source != CanvasSource.LOCAL_CLIP) {
+                            _visuals.value = _visuals.value.copy(loop = loop)
                         }
                     }
                 }
@@ -619,16 +645,6 @@ class PlayerViewModel @Inject constructor(
         if (customPlaylistsLoaded) return
         customPlaylistsLoaded = true
         viewModelScope.launch { refreshCustomPlaylists() }
-    }
-
-    /**
-     * Canvas can consume the playback connection, so defer it until audio is ready.
-     */
-    private suspend fun waitUntilAudible(track: PlayableTrack) {
-        player.stateWithoutProgress.first { state ->
-            state.current?.let(::lyricsTrackKey) == lyricsTrackKey(track) &&
-                state.isPlaying && !state.isBuffering && state.error == null
-        }
     }
 
     fun selectLyricsProvider(provider: com.aniket.melodify.app.data.local.LyricsProvider) {
