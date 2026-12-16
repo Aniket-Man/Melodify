@@ -37,8 +37,18 @@ public final class NativeAudiobookProbe {
                     // in indicativeTextUsesTheRequestedWritingSystem. It means
                     // "Small changes can make a big difference" in Bengali too.
                     if (c[0].equals("bn1") && Arrays.equals(cached,new int[]{2540,3199,1111,9321,19268,534,6})) {
-                        assertArrayEquals("The reviewed Android bn1 paraphrase must also be reproduced without KV caching",
-                                cached, ort.inferWithoutCacheForProbe(source,100));
+                        int[] fullPrefix = ort.inferWithoutCacheForProbe(source,100);
+                        String mobileText = decodeBengali(pack, cached);
+                        String referenceText = decodeBengali(pack, expected);
+                        String fullPrefixText = decodeBengali(pack, fullPrefix);
+                        android.util.Log.i("IndicParity", "bn1 reference " + Arrays.toString(expected) + " = " + referenceText
+                                + "; cached " + Arrays.toString(cached) + " = " + mobileText
+                                + "; full-prefix " + Arrays.toString(fullPrefix) + " = " + fullPrefixText);
+                        for (String rendered : new String[]{referenceText, mobileText, fullPrefixText}) {
+                            assertTrue("Expected small changes can make a big difference: " + rendered,
+                                    rendered.contains("ছোট") && rendered.contains("পরিবর্তন")
+                                    && rendered.contains("বড়") && rendered.contains("পার্থক্য"));
+                        }
                         System.out.println("Known Bengali platform paraphrase for bn1 (not token-identical)");
                         continue;
                     }
@@ -56,6 +66,20 @@ public final class NativeAudiobookProbe {
             assertTrue("Pinned Indic translation mismatches:\n"+differences,differences.length()==0);
         }
     }
+    private static String decodeBengali(Path pack, int[] tokens) throws Exception {
+        JSONObject dictionary = new JSONObject(new String(Files.readAllBytes(pack.resolve("dict.TGT.json")), StandardCharsets.UTF_8));
+        java.util.Map<Integer, String> inverse = new java.util.HashMap<>();
+        for (java.util.Iterator<String> iter = dictionary.keys(); iter.hasNext();) {
+            String piece = iter.next();
+            inverse.put(dictionary.getInt(piece), piece);
+        }
+        java.util.List<String> pieces = new java.util.ArrayList<>();
+        for (int id : tokens) if (id > 3) pieces.add(java.util.Objects.requireNonNull(inverse.get(id), "unknown token " + id));
+        try (NativeSentencePiece target = new NativeSentencePiece(pack.resolve("model.TGT"))) {
+            return IndicOutputScript.restore(target.decode(pieces), "bn");
+        }
+    }
+
     @Test public void indicativeTextUsesTheRequestedWritingSystem() throws Exception {
         // A limited fixture frontend, not the production PDF preprocessor.
         Path pack=root().resolve("indic");

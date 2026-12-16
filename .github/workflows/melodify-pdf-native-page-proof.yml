@@ -138,4 +138,6 @@ jobs:
           grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/melodify-pdf-translation.log"
           echo 'Full-page offline inference result recorded above; now checking legacy token parity.'
           timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
+          "$adb" logcat -d -s IndicParity:I '*:S' | tee "$RUNNER_TEMP/indic-parity-decoded.log"
+          grep -Fq 'bn1 reference' "$RUNNER_TEMP/indic-parity-decoded.log"
           grep -Eq 'OK \(4 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
