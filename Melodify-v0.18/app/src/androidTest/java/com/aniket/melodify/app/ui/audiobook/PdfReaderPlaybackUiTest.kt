@@ -103,7 +103,14 @@ class PdfReaderPlaybackUiTest {
                     File(pcmFile.parentFile, pcmFile.nameWithoutExtension + ".json").writeText(Json.encodeToString(timing))
                 }
                 scenario.onActivity { vm.playback.play(book, language = "bn", voice = voice) }
-                await(hasContentDescription("Original PDF page 1"))
+                try {
+                    await(hasTestTag("reader-root"))
+                    await(hasContentDescription("Original PDF page 1"))
+                } catch (error: Throwable) {
+                    val state = vm.playback.player.state.value
+                    val tree = runCatching { compose.onRoot(useUnmergedTree = true).printToString() }.getOrElse { it.toString() }
+                    throw AssertionError("reader mount: current=${state.current?.playbackUrl} playing=${state.isPlaying} buffering=${state.isBuffering} playerError=${state.error} readerError=${vm.playback.error.value}\n$tree", error)
+                }
                 val pageBounds = compose.onNodeWithContentDescription("Original PDF page 1").fetchSemanticsNode().boundsInRoot
                 val rootBounds = compose.onNodeWithTag("reader-root").fetchSemanticsNode().boundsInRoot
                 assertTrue(kotlin.math.abs(pageBounds.width / pageBounds.height - .75f) < .03f)
