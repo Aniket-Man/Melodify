@@ -208,19 +208,11 @@ class CanvasMatchingTest {
     }
 
     @Test
-    fun appleMotionRetriesWithoutOverSpecificReleaseMetadata() {
-        assertThat(appleMotionSongQueries("Aeroplane", "Paal Dabba", "Think Indie"))
-            .containsExactly("Paal Dabba Aeroplane Think Indie", "Paal Dabba Aeroplane").inOrder()
-        assertThat(appleMotionSongQueries("Lutt Le Gaya", "Simran Choudhary", null))
-            .containsExactly("Simran Choudhary Lutt Le Gaya")
-    }
-
-    @Test
-    fun unplayableSongLoopFallsBackToMotionArtOrStillCover() {
-        val apple = CanvasArtwork("https://example.com/apple.m3u8", source = CanvasSource.APPLE)
-        val loop = CanvasArtwork("https://example.com/loop.mp4", source = CanvasSource.SPOTIFY)
-        assertThat(albumArtAfterCanvasFailure(loop, apple)).isEqualTo(apple)
-        assertThat(albumArtAfterCanvasFailure(loop, null)).isNull()
-        assertThat(albumArtAfterCanvasFailure(apple, apple)).isNull()
+    fun soundtrackCreditDoesNotPreventMatchingSameSong() {
+        assertThat(sameRecordingTitle("Aeroplane", "Aeroplane - From \"Think Indie\"")).isTrue()
+        assertThat(sameRecordingTitle("Lutt Le Gaya", "Lutt Le Gaya (From \"Dhurandhar\")")).isTrue()
+        assertThat(sameRecordingTitle("Lutt Le Gaya", "Lutt Le Gaya (Live) (From \"Dhurandhar\")")).isFalse()
+        assertThat(motionAlbumKey("Aeroplane - Single")).isEqualTo(motionAlbumKey("Aeroplane"))
+        assertThat(motionAlbumKey("Dhurandhar Deluxe")).isNotEqualTo(motionAlbumKey("Dhurandhar"))
     }
 }
