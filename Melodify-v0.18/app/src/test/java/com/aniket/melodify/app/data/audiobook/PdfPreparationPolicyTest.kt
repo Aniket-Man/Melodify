@@ -55,4 +55,22 @@ class PdfPreparationPolicyTest {
         assertTrue(hasBookPreloadBuffer(8_000, 12_000, 12_000, 1f))
         assertTrue(!hasBookPreloadBuffer(11_999, 12_000, 12_000, 1f))
     }
+
+    @Test fun mithiPreparesTwoPagesThenLooksAheadFourWithoutRunningPastTheBook() {
+        assertEquals(8..9, mithiStartupPages(8, 100, fresh = true))
+        assertEquals(8..8, mithiStartupPages(8, 9, fresh = true))
+        assertEquals(8..8, mithiStartupPages(8, 100, fresh = false))
+        assertEquals(9..12, narrationLookAhead(8, 100, MITHI_READY_PAGES))
+        assertEquals(9..10, narrationLookAhead(8, 11, MITHI_READY_PAGES))
+    }
+
+    @Test fun aTrustworthyOutlineCanStartAtMainContentWithoutGuessing() {
+        val book = Audiobook("book", "Test", "", "en", document = "content://book", pages = 100,
+            firstReadablePage = 2, headings = listOf(BookHeading(2, "Contents"), BookHeading(5, "Introduction"),
+                BookHeading(9, "Chapter 1: First Steps"), BookHeading(14, "Chapter 10")))
+        assertEquals(9, pdfNarrationStart(book))
+        assertEquals(5, pdfNarrationStart(book.copy(headings = book.headings.take(2))))
+        assertEquals(2, pdfNarrationStart(book.copy(headings = listOf(BookHeading(45, "Chapter One")))))
+        assertEquals(2, pdfNarrationStart(book.copy(headings = emptyList())))
+    }
 }

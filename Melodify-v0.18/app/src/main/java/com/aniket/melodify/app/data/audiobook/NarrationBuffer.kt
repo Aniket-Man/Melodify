@@ -40,3 +40,23 @@ internal fun narrationPieces(text: String, language: String, targetChars: Int = 
 
 internal fun narrationPassages(source: List<String>, language: String): List<PassageAddress> =
     source.flatMapIndexed { paragraph, text -> narrationPieces(text, language).indices.map { PassageAddress(paragraph, it) } }
+
+internal const val MITHI_READY_PAGES = 4
+
+/** Prefer an explicit start in the outline; never guess beyond an early part of the PDF. */
+internal fun pdfNarrationStart(book: Audiobook): Int {
+    val end = minOf(book.pages, 80, maxOf(12, book.pages / 4))
+    val headings = book.headings.filter { it.page in book.firstReadablePage until end }
+        .sortedBy(BookHeading::page)
+    val main = Regex("""^(?:chapter\s+(?:0?1|one|i)|अध्याय\s*(?:1|१|एक)|অধ্যায়\s*(?:1|১|এক))(?=\s|[.:–—-]|$)""",
+        RegexOption.IGNORE_CASE)
+    val intro = Regex("""^(?:introduction|prologue|ভূমিকা|प्रस्तावना)(?=\s|[.:–—-]|$)""", RegexOption.IGNORE_CASE)
+    return headings.firstOrNull { main.containsMatchIn(it.title.trim()) }?.page
+        ?: headings.firstOrNull { intro.containsMatchIn(it.title.trim()) }?.page
+        ?: book.firstReadablePage
+}
+
+internal fun mithiStartupPages(index: Int, pageCount: Int, fresh: Boolean): IntRange {
+    if (index !in 0 until pageCount) return IntRange.EMPTY
+    return index..(index + if (fresh && index < pageCount - 1) 1 else 0)
+}

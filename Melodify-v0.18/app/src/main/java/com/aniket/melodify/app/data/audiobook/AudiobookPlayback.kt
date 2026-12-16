@@ -168,7 +168,10 @@ internal class AudiobookPlayback @Inject constructor(
         scope.launch {
             kotlinx.coroutines.flow.combine(
                 player.state.map { state ->
-                    state.current?.takeIf { state.isPlaying && !state.isBuffering && it.playbackMimeType == "audio/wav" }?.cursor()
+                    // Buffering means playback still needs the next page. Don't cancel that work.
+                    state.current?.takeIf {
+                        (state.isPlaying || state.isBuffering) && it.playbackMimeType == "audio/wav"
+                    }?.cursor()
                         ?.let { it to state.speed }
                 },
                 preparing,
@@ -178,6 +181,7 @@ internal class AudiobookPlayback @Inject constructor(
                     val book = library.book(cursor.id)?.takeIf(Audiobook::isPdf) ?: return@collectLatest
                     try {
                         val state = player.state.value
+                        val mithi = PdfRendition.parse(cursor.voice).mithi
                         val nearby = state.queue.subList(
                             (state.currentIndex + 1).coerceIn(0, state.queue.size), state.queue.size,
                         ).asSequence().mapNotNull(PlayableTrack::cursor).takeWhile { it.index == cursor.index }
@@ -186,12 +190,14 @@ internal class AudiobookPlayback @Inject constructor(
                             val part = next.passage ?: break
                             val file = library.preparePassage(book, next.index, part, next.language, next.voice, next.piece)
                             readyMs += withContext(Dispatchers.IO) { library.audioDuration(file) }
-                            if (readyMs >= narrationBufferTarget(speed)) return@collectLatest
+                            if (!mithi && readyMs >= narrationBufferTarget(speed)) return@collectLatest
                         }
-                        for (page in narrationLookAhead(cursor.index, book.pages)) {
+                        val nextPages = if (mithi) narrationLookAhead(cursor.index, book.pages, MITHI_READY_PAGES)
+                            else narrationLookAhead(cursor.index, book.pages)
+                        for (page in nextPages) {
                             val file = library.preparePage(book, page, cursor.language, cursor.voice)
                             readyMs += withContext(Dispatchers.IO) { library.audioDuration(file) }
-                            if (readyMs >= narrationBufferTarget(speed)) break
+                            if (!mithi && readyMs >= narrationBufferTarget(speed)) break
                             delay(125)
                         }
                     } catch (cancelled: CancellationException) {
@@ -241,7 +247,10 @@ internal class AudiobookPlayback @Inject constructor(
                 _preparing.value = false
                 return@launch
             }
-            val index = chapter ?: active?.index ?: saved?.section ?: book.firstReadablePage
+            val mithi = book.isPdf && PdfRendition.parse(selectedVoice).mithi
+            val fresh = book.isPdf && chapter == null && active == null && saved == null
+            val index = chapter ?: active?.index ?: saved?.section
+                ?: if (mithi && fresh) pdfNarrationStart(book) else book.firstReadablePage
             if (index !in 0 until book.sectionCount) {
                 _preparing.value = false
                 return@launch
@@ -272,7 +281,24 @@ internal class AudiobookPlayback @Inject constructor(
                         else savedPassagePiece(saved?.variant.orEmpty())?.takeIf { savedVariant == variant }
                     } else null
                     val clipOffset = storedPiece != null
-                    if (existing != null && !clipOffset) {
+                    if (mithi && !clipOffset) {
+                        val startup = mithiStartupPages(index, book.pages, fresh)
+                        for (page in startup) {
+                            try {
+                                library.preparePage(book, page, target, selectedVoice)
+                            } catch (failure: BookException) {
+                                if (page == index) throw failure
+                                // A blank or unavailable second page must not block a playable first page.
+                                break
+                            }
+                        }
+                        val prepared = library.preparedPage(book, index, target, selectedVoice)
+                            ?: throw BookException("The prepared page couldn’t be read.")
+                        val needsAnchor = paragraph != null || switching ||
+                            (chapter == null && active == null && savedVariant != variant)
+                        if (needsAnchor && requestedAnchor != null) resume = prepared.seekStart(requestedAnchor)
+                            ?: throw BookException("This paragraph couldn’t be located in the new audio. Your place was kept.")
+                    } else if (existing != null && !clipOffset) {
                         val needsAnchor = paragraph != null || switching || (chapter == null && active == null && savedVariant != variant)
                         if (needsAnchor && requestedAnchor != null) resume = existing.seekStart(requestedAnchor)
                             ?: throw BookException("This paragraph couldn’t be located in the new audio. Your place was kept.")
