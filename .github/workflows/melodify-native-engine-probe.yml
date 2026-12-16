@@ -32,7 +32,12 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-attempt.log"; then break; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests' "$RUNNER_TEMP/gradle-attempt.log"; then exit 1; fi
+            echo "Maven Central throttled the dependency download; retrying the same build."
+            sleep "$((attempt * 25))"
+          done
 
   android-minified-candidate:
     runs-on: ubuntu-latest
@@ -60,7 +65,12 @@ jobs:
           # This disposable key is not exported or used for public releases.
           keytool -genkeypair -keystore "$RUNNER_TEMP/qa.keystore" -storepass qa-only-key -keypass qa-only-key -alias qa -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Melodify non-release QA'
           export RELEASE_STORE_FILE="$RUNNER_TEMP/qa.keystore" RELEASE_STORE_PASSWORD=qa-only-key RELEASE_KEY_ALIAS=qa
-          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooks=true --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooks=true --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-attempt.log"; then break; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests' "$RUNNER_TEMP/gradle-attempt.log"; then exit 1; fi
+            echo "Maven Central throttled the dependency download; retrying the same build."
+            sleep "$((attempt * 25))"
+          done
           apk=$(find app/build/outputs/apk/release -name '*.apk' -type f -print -quit)
           test -n "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
@@ -97,7 +107,12 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PtargetAbis=x86_64 -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PtargetAbis=x86_64 -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-attempt.log"; then break; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests' "$RUNNER_TEMP/gradle-attempt.log"; then exit 1; fi
+            echo "Maven Central throttled the dependency download; retrying the same build."
+            sleep "$((attempt * 25))"
+          done
       - name: Fetch and verify the pinned inference fixtures
         run: |
           set -euo pipefail
@@ -168,6 +183,23 @@ jobs:
           test -n "$package" && test -n "$testpackage"
           timeout 120 "$adb" install "$apk"
           timeout 120 "$adb" install "$testapk"
+          # Fresh launch and restart smoke check. Do not clear first-launch state on restart.
+          "$adb" logcat -c
+          for launch in 1 2; do
+            "$adb" shell am force-stop "$package"
+            activity=$("$adb" shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
+            [[ "$activity" == "$package/"* ]]
+            "$adb" shell am start -W -n "$activity" | tee "$RUNNER_TEMP/melodify-launch-$launch.log"
+            grep -q 'Status: ok' "$RUNNER_TEMP/melodify-launch-$launch.log"
+            sleep 5
+            "$adb" shell pidof "$package"
+          done
+          "$adb" logcat -d -b crash > "$RUNNER_TEMP/melodify-startup-crash.log"
+          if grep -Fq "Process: $package," "$RUNNER_TEMP/melodify-startup-crash.log"; then
+            cat "$RUNNER_TEMP/melodify-startup-crash.log"
+            exit 1
+          fi
+          "$adb" shell am force-stop "$package"
           "$adb" shell run-as "$package" mkdir -p files/native-probe
           tar -cf - -C "$RUNNER_TEMP/melodify-native-fixtures" . | "$adb" exec-in run-as "$package" tar -xf - -C files/native-probe
           timeout 720 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.PdfNativeModelTransportProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-transport.log"
