@@ -284,8 +284,9 @@ internal class AudiobookPlayback @Inject constructor(
                     if (mithi && !clipOffset) {
                         // Start only the selected full page. Start the ahead window after playback starts.
                         library.preparePage(book, index, target, selectedVoice)
-                        val prepared = library.preparedPage(book, index, target, selectedVoice)
-                            ?: throw BookException("The prepared page couldn’t be read.")
+                        val prepared = withContext(Dispatchers.IO) {
+                            library.preparedPage(book, index, target, selectedVoice)
+                        } ?: throw BookException("The prepared page couldn’t be read.")
                         val needsAnchor = paragraph != null || switching ||
                             (chapter == null && active == null && savedVariant != variant)
                         if (needsAnchor && requestedAnchor != null) resume = prepared.seekStart(requestedAnchor)

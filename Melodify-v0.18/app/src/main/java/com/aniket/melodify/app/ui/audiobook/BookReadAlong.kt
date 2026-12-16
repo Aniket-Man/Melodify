@@ -265,7 +265,7 @@ internal fun BookReadAlong(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().animateContentSize().pointerInput(book.id) {
+        Column(Modifier.fillMaxWidth().animateContentSize().pointerInput(book.id, controls) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
