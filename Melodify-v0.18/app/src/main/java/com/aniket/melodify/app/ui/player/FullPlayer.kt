@@ -390,6 +390,8 @@ internal fun FullPlayer(
     translationLanguage: String = "",
     nowPlayingMiniLyricsEnabled: Boolean = false,
     canvas: com.aniket.melodify.app.data.canvas.CanvasArtwork? = null,
+    songLoop: com.aniket.melodify.app.data.canvas.CanvasArtwork? = null,
+    onPickSongLoop: (() -> Unit)? = null,
     canvasEnabled: Boolean = true,
     canvasFullBleedEnabled: Boolean = true,
     canvasGradientBlurEnabled: Boolean = false,
@@ -846,6 +848,7 @@ internal fun FullPlayer(
             playableTrack = track,
             onDismiss = { showTrackMenu = false },
             nowPlayingMenu = NowPlayingTrackMenu(
+                onPickSongLoop = onPickSongLoop,
                 glassEnabled = playerGlassEnabled,
                 anchor = trackMenuAnchor,
                 backdrop = trackMenuBackdrop,
@@ -1383,6 +1386,23 @@ internal fun FullPlayer(
                                     1f to heroBottomScrim.copy(alpha = if (referencePlayer) .10f else .72f),
                                 )
                             )
+                    )
+                }
+            }
+
+            // The album/cover underneath stays mounted while this independent
+            // player prepares the loop. Its own TextureView only fades in after a frame.
+            // Draw behind the existing player controls, never over PDF, full video or Queue.
+            if (songLoop != null && bookActions == null && !showSyncedVideo &&
+                currentTab == FullPlayerTab.NOW_PLAYING
+            ) {
+                androidx.compose.runtime.key(track.videoId, track.title, track.artist, songLoop.url) {
+                    SongLoopBackground(
+                        canvas = songLoop,
+                        isPlaying = state.isPlaying,
+                        presentationAlpha = { heroAlpha },
+                        pausedForTransition = shownDismissY > 1f || glassTrackMenuOpen,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
