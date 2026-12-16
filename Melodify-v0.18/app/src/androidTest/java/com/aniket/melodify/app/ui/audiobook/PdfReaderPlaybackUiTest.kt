@@ -58,7 +58,6 @@ class PdfReaderPlaybackUiTest {
             }
             pdf.outputStream().use(doc::writeTo)
         } finally { doc.close() }
-        val book = Audiobook(id, "Two-page reader fixture", "", "en", document = Uri.fromFile(pdf).toString(), pages = 2)
         val voice = "@pdf1:indic:mithi:anirban"
         val audioRoot = File(ctx.cacheDir, "audiobook-pages/" + id)
         try {
@@ -66,6 +65,12 @@ class PdfReaderPlaybackUiTest {
                 lateinit var vm: AudiobooksViewModel
                 scenario.onActivity { activity ->
                     vm = ViewModelProvider(activity)[AudiobooksViewModel::class.java]
+                }
+                val book = runBlocking {
+                    val (draft, _) = vm.library.inspect(Uri.fromFile(pdf))
+                    vm.library.save(draft.copy(id = id, language = "en"))
+                }
+                scenario.onActivity { activity ->
                     activity.setContent {
                         val state by vm.playback.player.stateWithoutProgress.collectAsStateWithLifecycle()
                         CompositionLocalProvider(LocalLiquidGlass provides glass) {
@@ -81,7 +86,6 @@ class PdfReaderPlaybackUiTest {
                         }
                     }
                 }
-                runBlocking { vm.library.save(book) }
                 for ((i, text) in lines.withIndex()) {
                     val pcmFile = vm.library.javaClass.getDeclaredMethod(
                         "pdfFile", Audiobook::class.java, Int::class.javaPrimitiveType,
