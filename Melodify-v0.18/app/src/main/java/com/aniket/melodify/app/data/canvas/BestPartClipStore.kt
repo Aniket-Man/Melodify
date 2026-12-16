@@ -45,6 +45,11 @@ internal class BestPartClipStore(context: Context) {
         if (trackKey.isBlank() || startMs !in 0L..MAX_START_MS ||
             source.scheme != "content" || !DocumentsContract.isDocumentUri(app, source)
         ) return null
+        return prepareAuthorized(trackKey, source, startMs, durationMs)
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun prepareAuthorized(trackKey: String, source: Uri, startMs: Long, durationMs: Long): Uri? {
         val boundedDuration = durationMs.coerceIn(3_000, 20_000)
         return io.withLock {
             val temp = withContext(Dispatchers.IO) {
