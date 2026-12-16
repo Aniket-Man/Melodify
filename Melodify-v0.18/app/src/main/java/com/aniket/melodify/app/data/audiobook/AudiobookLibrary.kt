@@ -662,11 +662,29 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
         val spoken = mutableListOf<String>()
         val translatedRanges = mutableListOf<List<IntRange>>()
         val sourceByStart = mutableListOf<Map<Int, IntRange>>()
-        for (paragraph in source) {
+        val originalRangesByParagraph = source.map { paragraph ->
+            sentenceRanges(paragraph, languageTag).ifEmpty { listOf(paragraph.indices) }
+        }
+        val sourceUnits = source.mapIndexed { part, paragraph ->
+            originalRangesByParagraph[part].map(paragraph::substring)
+        }
+        val translatedUnits = if (book.language == language) sourceUnits else {
+            val files = sourceUnits.map { translationLayerFile(book, index, it, language, rendition) }
+            translateUncachedParagraphs(
+                sourceUnits,
+                readCached = { readTextLayer(files[it]) },
+                writeCached = { part, result -> writeLayer(files[part], json.encodeToString(result)) },
+                translate = { batch ->
+                    if (shouldYield()) throw YieldOfflineNarration()
+                    if (rendition.indic) nativePdf.translate(batch, book.language, language)
+                    else narration.translate(batch, book.language, language)
+                },
+            )
+        }
+        for ((part, units) in translatedUnits.withIndex()) {
             currentCoroutineContext().ensureActive()
             if (shouldYield()) throw YieldOfflineNarration()
-            val originalRanges = sentenceRanges(paragraph, languageTag).ifEmpty { listOf(paragraph.indices) }
-            val units = translated(book, index, originalRanges.map(paragraph::substring), language, rendition)
+            val originalRanges = originalRangesByParagraph[part]
             var offset = 0
             val ranges = units.map { unit ->
                 (offset until offset + unit.length).also { offset += unit.length + 1 }
@@ -691,9 +709,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
         book: Audiobook, index: Int, source: List<String>, language: String, rendition: PdfRendition,
     ): List<String> {
         if (book.language == language) return source
-        val dir = File(cache, "${book.id}/translations")
-        val key = digest(json.encodeToString(source))
-        val file = File(dir, "${rendition.identity.translationLayerKey(cacheKey(book, language, null))}-$index-$key.json")
+        val file = translationLayerFile(book, index, source, language, rendition)
         readTextLayer(file)?.takeIf { it.size == source.size && it.none(String::isBlank) }?.let { return it }
         val units = if (rendition.indic) nativePdf.translate(source, book.language, language)
             else narration.translate(source, book.language, language)
@@ -704,6 +720,14 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
             currentCoroutineContext().ensureActive()
             writeLayer(file, json.encodeToString(output))
         }
+    }
+
+    private fun translationLayerFile(
+        book: Audiobook, index: Int, source: List<String>, language: String, rendition: PdfRendition,
+    ): File {
+        val dir = File(cache, "${book.id}/translations")
+        val key = digest(json.encodeToString(source))
+        return File(dir, "${rendition.identity.translationLayerKey(cacheKey(book, language, null))}-$index-$key.json")
     }
 
     private fun readTextLayer(file: File): List<String>? =

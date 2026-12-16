@@ -1,0 +1,110 @@
+package com.aniket.melodify.app.data.audiobook.engine
+
+import android.net.Uri
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.aniket.melodify.app.data.audiobook.PdfRendition
+import com.aniket.melodify.app.data.audiobook.PdfBooks
+import com.aniket.melodify.app.data.audiobook.AudiobookLibrary
+import com.aniket.melodify.app.data.audiobook.PreparedPage
+import com.aniket.melodify.app.data.audiobook.translateUncachedParagraphs
+import kotlinx.serialization.json.Json
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class IndicPdfTranslationProbe {
+    @Test fun opensTranslatorOnceForUncachedParagraphs() = runBlocking {
+        val calls = mutableListOf<List<String>>()
+        val cache = mutableMapOf(1 to listOf("cached"))
+        val input = listOf(listOf("first", "second"), listOf("middle"), listOf("last"))
+        suspend fun run() = translateUncachedParagraphs(input, cache::get, { part, text -> cache[part] = text }) {
+            calls += it
+            it.map { sentence -> "spoken:$sentence" }
+        }
+        val expected = listOf(listOf("spoken:first", "spoken:second"), listOf("cached"), listOf("spoken:last"))
+        assertEquals(expected, run())
+        assertEquals(listOf(listOf("first", "second", "last")), calls)
+        assertEquals(expected, run())
+        assertEquals(1, calls.size)
+    }
+
+    @Test fun extractsTranslatesAndRendersActualPdfOffline() {
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            PDFBoxResourceLoader.init(context)
+            val fixture = File.createTempFile("melodify-offline-pdf-", ".pdf", context.cacheDir)
+            val sample = "Small changes can make a big difference."
+            try {
+                PDDocument().use { doc ->
+                    repeat(2) {
+                    val page = PDPage()
+                    doc.addPage(page)
+                    PDPageContentStream(doc, page).use { out ->
+                        out.beginText()
+                        out.setFont(PDType1Font.HELVETICA, 14f)
+                        out.newLineAtOffset(60f, 700f)
+                        out.showText(sample)
+                        out.endText()
+                    }
+                    }
+                    doc.save(fixture)
+                }
+                val pdf = PdfBooks(context)
+                val book = pdf.inspect(Uri.fromFile(fixture), displayName = "Translation sample").first
+                val extracted = pdf.extractPage(book, 0).text.joinToString(" ").trim()
+                assertEquals(sample, extracted)
+                val library = AudiobookLibrary(context)
+                val bookForTranslation = book.copy(language = "en")
+                for (pageIndex in 0..1) {
+                    val language = "bn"
+                    val speaker = "charvi"
+                    val choice = PdfRendition(indic = true, mithi = true, voice = speaker).voiceKey()
+                    assertEquals(PdfRendition(true, true, speaker), PdfRendition.parse(choice))
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    val wav = library.preparePage(bookForTranslation, pageIndex, language, choice)
+                    android.util.Log.i("PdfPrepTime", "cold page ${pageIndex + 1}: ${android.os.SystemClock.elapsedRealtime() - started} ms")
+                    val meta = File(wav.parentFile, "${wav.nameWithoutExtension}.json")
+                    val readAlong = Json.decodeFromString<PreparedPage>(meta.readText())
+                    val spoken = readAlong.narratedText.orEmpty().single()
+                    assertEquals(sample, readAlong.text.single())
+                    assertTrue(spoken, if (language == "bn") {
+                        spoken.contains("পরিবর্তন") && spoken.contains("পার্থক্য")
+                    } else spoken.any { it in '\u0900'..'\u097f' && it.isLetter() })
+                    assertEquals(0, readAlong.cues.single().start)
+                    assertEquals(0L, readAlong.cues.single().fromMs)
+                    assertEquals(spoken.length, readAlong.cues.single().end)
+                    assertEquals(sample.length, readAlong.sourceCues.single().end)
+                    val decoder = MediaExtractor()
+                    try {
+                        decoder.setDataSource(wav.absolutePath)
+                        assertEquals(1, decoder.trackCount)
+                        val format = decoder.getTrackFormat(0)
+                        assertEquals(24_000, format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                        assertEquals(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                        val durationUs = format.getLong(MediaFormat.KEY_DURATION)
+                        assertTrue(durationUs >= 400_000)
+                        assertTrue(kotlin.math.abs(durationUs / 1_000 - readAlong.cues.single().untilMs) < 5)
+                        println("Melodify page=${pageIndex + 1} durationMs=${durationUs / 1_000}")
+                    } finally { decoder.release() }
+                    val previousTimestamp = meta.lastModified()
+                    assertEquals(wav, library.preparePage(bookForTranslation, pageIndex, language, choice))
+                    assertEquals(previousTimestamp, meta.lastModified())
+                }
+            } finally {
+                fixture.delete()
+            }
+        }
+    }
+}
