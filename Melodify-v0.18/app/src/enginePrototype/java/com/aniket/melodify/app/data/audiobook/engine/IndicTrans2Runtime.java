@@ -22,6 +22,8 @@ public final class IndicTrans2Runtime implements AutoCloseable {
         try (OrtSession.SessionOptions settings = new OrtSession.SessionOptions()) {
             settings.setIntraOpNumThreads(Math.max(1, Math.min(4, threads)));
             settings.setInterOpNumThreads(1);
+            // Compare pinned INT8 fixtures without platform-dependent graph fusion.
+            settings.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT);
             e = env.createSession(verifiedPack.resolve("encoder_model.onnx").toString(), settings);
             i = env.createSession(verifiedPack.resolve("decoder_model.onnx").toString(), settings);
             c = env.createSession(verifiedPack.resolve("decoder_with_past_model.onnx").toString(), settings);
@@ -47,6 +49,30 @@ public final class IndicTrans2Runtime implements AutoCloseable {
                      "encoder_hidden_states", value(enc,"last_hidden_state")))) {
             return decode(first, attn, limit);
         }
+    }
+    /** Diagnostic oracle for the smoke test: recompute the whole prefix on every step. */
+    synchronized int[] inferWithoutCacheForProbe(int[] source, int limit) throws OrtException, IOException {
+        if (closed) throw new IllegalStateException("Model is closed");
+        long[] ids = new long[source.length], attention = new long[source.length];
+        for (int x = 0; x < source.length; x++) { ids[x] = source[x]; attention[x] = 1; }
+        long[] prefix = new long[limit + 1];
+        prefix[0] = EOS;
+        int[] translated = new int[limit];
+        try (OnnxTensor src = tensor(ids); OnnxTensor attn = tensor(attention);
+             OrtSession.Result enc = encoder.run(Map.of("input_ids", src, "attention_mask", attn))) {
+            for (int x = 0; x < limit; x++) {
+                cancel();
+                try (OnnxTensor tokens = tensor(Arrays.copyOf(prefix, x + 1));
+                     OrtSession.Result next = initial.run(Map.of("input_ids", tokens,
+                             "encoder_attention_mask", attn, "encoder_hidden_states", value(enc,"last_hidden_state")))) {
+                    int id = argmax(value(next, "logits"));
+                    if (id == EOS) return Arrays.copyOf(translated, x);
+                    translated[x] = id;
+                    prefix[x + 1] = id;
+                }
+            }
+        }
+        throw new IOException("Reference decoder exceeded the translation length limit");
     }
     private int[] decode(OrtSession.Result first, OnnxTensor mask, int limit) throws OrtException, IOException {
         int[] out = new int[limit];
@@ -87,8 +113,8 @@ public final class IndicTrans2Runtime implements AutoCloseable {
         Object o = t.getValue();
         if (!(o instanceof float[][][])) throw new IOException("Unexpected logits type");
         float[][][] rows=(float[][][])o;
-        if (rows.length!=1||rows[0].length!=1||rows[0][0].length<4) throw new IOException("Unexpected logits shape");
-        float[] row=rows[0][0]; int best=-1; float max=Float.NEGATIVE_INFINITY;
+        if (rows.length!=1||rows[0].length<1||rows[0][rows[0].length-1].length<4) throw new IOException("Unexpected logits shape");
+        float[] row=rows[0][rows[0].length-1]; int best=-1; float max=Float.NEGATIVE_INFINITY;
         for(int i=0;i<row.length;i++) if(Float.isFinite(row[i])&&row[i]>max){best=i;max=row[i];}
         if(best<0) throw new IOException("Invalid logits");
         return best;

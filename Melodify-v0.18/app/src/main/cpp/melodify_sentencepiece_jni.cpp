@@ -49,3 +49,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_aniket_melodify_app_data_audiob
 extern "C" JNIEXPORT void JNICALL Java_com_aniket_melodify_app_data_audiobook_engine_NativeSentencePiece_dispose(JNIEnv*,jclass,jlong h){
  delete reinterpret_cast<Processor*>(h);
 }
+
+extern "C" JNIEXPORT jintArray JNICALL Java_com_aniket_melodify_app_data_audiobook_engine_NativeSentencePiece_tokenIds(JNIEnv* e,jclass,jlong h,jbyteArray input){
+ try {
+  auto s=bytes(e,input); std::vector<int> ids;
+  if(e->ExceptionCheck() || !reinterpret_cast<Processor*>(h)->Encode(s,&ids).ok()){
+    error(e,"Cannot tokenize text to IDs"); return nullptr;
+  }
+  auto a=e->NewIntArray(static_cast<jsize>(ids.size())); if(!a)return nullptr;
+  std::vector<jint> out(ids.begin(),ids.end());
+  if(!out.empty())e->SetIntArrayRegion(a,0,static_cast<jsize>(out.size()),out.data());
+  return a;
+ } catch(...) { error(e,"Cannot tokenize text to IDs");return nullptr; }
+}

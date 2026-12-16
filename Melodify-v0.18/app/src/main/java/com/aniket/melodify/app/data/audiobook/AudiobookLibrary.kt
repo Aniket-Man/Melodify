@@ -49,6 +49,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
     private val database = Room.databaseBuilder(context, AudiobookDatabase::class.java, File(files, "library.db").path).build()
     private val dao = database.books()
     private val json = Json { ignoreUnknownKeys = true }
+    private val nativePdf by lazy { loadNativePdfEngines(context) }
     private val pdf = PdfBooks(context)
     private val pdfImport = PdfImport(context)
     internal val offlinePlans = BookOfflinePlans(context)
@@ -483,13 +484,17 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
             try {
                 val sourceRanges = sentenceRanges(source, java.util.Locale.forLanguageTag(book.language))
                     .ifEmpty { listOf(source.indices) }
-                val translatedUnits = translated(book, index, sourceRanges.map(source::substring), language)
+                val rendition = PdfRendition.parse(voice)
+                val translatedUnits = translated(book, index, sourceRanges.map(source::substring), language, rendition)
                 val spoken = translatedUnits.joinToString(" ")
                 var spokenOffset = 0
                 val spokenRanges = translatedUnits.map { unit ->
                     (spokenOffset until spokenOffset + unit.length).also { spokenOffset += unit.length + 1 }
                 }
-                val timing = narration.synthesize(listOf(spoken), language, voice, staged, listOf(spokenRanges))
+                val timing = if (rendition.mithi) {
+                    val speaker = rendition.voice ?: throw BookException("Choose a Mithi Edge voice.")
+                    nativePdf.synthesize(listOf(spoken), listOf(spokenRanges), language, speaker, staged)
+                } else narration.synthesize(listOf(spoken), language, rendition.voice, staged, listOf(spokenRanges))
                 val originalByStart = spokenRanges.mapIndexed { i, range -> range.first to sourceRanges[i] }.toMap()
                 val sourceCues = timing.cues.mapNotNull { cue ->
                     if (cue.precision != TimingPrecision.SENTENCE) return@mapNotNull null
@@ -641,13 +646,17 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
             }
         }
 
-    private suspend fun translated(book: Audiobook, index: Int, source: List<String>, language: String): List<String> {
+    private suspend fun translated(
+        book: Audiobook, index: Int, source: List<String>, language: String, rendition: PdfRendition,
+    ): List<String> {
         if (book.language == language) return source
         val dir = File(cache, "${book.id}/translations")
         val key = digest(json.encodeToString(source))
-        val file = File(dir, "mlkit-17.0.3-${cacheKey(book, language, null)}-$index-$key.json")
+        val file = File(dir, "${rendition.identity.translationLayerKey(cacheKey(book, language, null))}-$index-$key.json")
         readTextLayer(file)?.takeIf { it.size == source.size && it.none(String::isBlank) }?.let { return it }
-        return narration.translate(source, book.language, language).also { output ->
+        val units = if (rendition.indic) nativePdf.translate(source, book.language, language)
+            else narration.translate(source, book.language, language)
+        return units.also { output ->
             if (output.size != source.size || output.any(String::isBlank)) {
                 throw BookException("This passage couldn’t be translated. Try again or choose the original language.")
             }
@@ -861,7 +870,7 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
 
     private fun cacheKey(book: Audiobook, language: String, voice: String?): String {
         val input = "1|${book.fingerprint}|${book.language}|$language|${voice.orEmpty()}"
-        return digest(input)
+        return digest(PdfRendition.parse(voice).identity.speechMaterial(input))
     }
 
     private fun digest(input: String): String {

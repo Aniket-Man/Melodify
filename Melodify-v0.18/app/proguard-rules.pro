@@ -103,3 +103,9 @@
 # no-arg constructors reflectively. The v5.4.18 release DEX lost both constructors.
 -keep class com.google.mlkit.common.internal.CommonComponentRegistrar { public <init>(); }
 -keep class com.google.mlkit.nl.translate.NaturalLanguageTranslateRegistrar { public <init>(); }
+
+
+# The PDF backend is loaded reflectively; retain its constructor and JNI names.
+-keep class com.aniket.melodify.app.data.audiobook.engine.NativePdfNarrationBackend { public <init>(android.content.Context); }
+-keep class com.aniket.melodify.app.data.audiobook.engine.NativeSentencePiece { *; }
+-keep class ai.onnxruntime.** { *; }

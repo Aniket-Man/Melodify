@@ -69,7 +69,7 @@ jobs:
       - name: Test audiobook timing and music quality selection
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --no-daemon --stacktrace
       - name: Build signed release APK
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -78,7 +78,12 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a "-PmelodifyUpdateRepo=$GITHUB_REPOSITORY" --no-daemon --stacktrace
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooks=true "-PmelodifyUpdateRepo=$GITHUB_REPOSITORY" --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/signed-gradle.log"; then break; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests' "$RUNNER_TEMP/signed-gradle.log"; then exit 1; fi
+            sleep "$((attempt * 25))"
+          done
       - name: Verify signature and prepare artifact
         run: |
           set -euo pipefail
@@ -86,6 +91,10 @@ jobs:
           mapfile -t apks < <(find app/build/outputs/apk/release -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "${apks[0]}" 2>&1 | tee dist/signature.txt
+          grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
+          unzip -Z1 "${apks[0]}" > "$RUNNER_TEMP/melodify-apk-contents"
+          grep -Fx 'lib/arm64-v8a/libmelodify_sentencepiece.so' "$RUNNER_TEMP/melodify-apk-contents"
+          grep -Fx 'lib/arm64-v8a/libonnxruntime4j_jni.so' "$RUNNER_TEMP/melodify-apk-contents"
           cp "${apks[0]}" dist/Melodify-release-arm64-v8a.apk
           python3 release-tools/write-update-manifest.py \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2" \
@@ -113,21 +122,24 @@ jobs:
         run: rm -f app/build/signing/release.keystore
 
   publish:
-    # One-time automatic publication for the approved audio quality update; later releases are manual.
+    # One-time automatic publication for the approved Melodify 5.4.22 update; later releases are manual.
     needs: signed-apk
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == '5afbc2533e5370a6b6a0c119bfa0e71c8c9eb22f' &&
-       github.event.head_commit.message == 'Improve music source selection and quality upgrades for Melodify v5.4.21' &&
-       needs.signed-apk.outputs.version_name == '5.4.21' &&
-       needs.signed-apk.outputs.version_code == '62')
+       github.event.before == 'b97c3ac35713a67bea0b7a95631478808202ab0d' &&
+       github.event.head_commit.message == 'Release Melodify 5.4.22 with offline PDF narration and YouTube Standard routing' &&
+       needs.signed-apk.outputs.version_name == '5.4.22' &&
+       needs.signed-apk.outputs.version_code == '63')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: Melodify-signed-release-arm64-v8a
@@ -171,16 +183,7 @@ jobs:
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
           ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --draft)
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            cat > /tmp/melodify-release-notes.md <<'NOTES'
-          ## Music playback quality
-          - Check configured lossless sources and JioSaavn in parallel, while keeping the existing YouTube fallback.
-          - Best quality first waits up to eight seconds, then continues looking while playback starts if needed.
-          - Cached AAC no longer prevents a fresh higher-quality lookup. The player still shows the format actually playing.
-          - Lossless requires an enabled source with a matching lossless recording. Audiobook engines are unchanged in this release.
-
-          This ARM64 release updates Melodify v5.4.20 with the same application ID and signing key. No reinstall or data reset is required.
-          NOTES
-            ARGS+=(--notes-file /tmp/melodify-release-notes.md)
+            ARGS+=(--notes-file release-notes/v5.4.22.md)
           else
             ARGS+=(--generate-notes)
           fi
