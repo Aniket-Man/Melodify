@@ -25,6 +25,19 @@ jobs:
           if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           mkdir -p app/src/androidTest/assets
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x240:rate=15 -f lavfi -i sine=frequency=440 -t 6 -c:a aac -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/best-part-clip-fixture.mp4
+          python3 - <<'PY'
+          import math, random, struct, wave
+          rnd = random.Random(101)
+          tones = [110, 165, 247, 370, 554, 831, 1245, 1867]
+          rate = 16000
+          with wave.open("app/src/androidTest/assets/best-part-reference.wav", "wb") as f:
+              f.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+              for n in range(130):
+                  a, b = rnd.sample(tones, 2)
+                  frames = [int(8500 * math.sin(2*math.pi*a*i/rate) + 3900 * math.sin(2*math.pi*b*i/rate)) for i in range(1920)]
+                  f.writeframes(struct.pack("<1920h", *frames))
+          PY
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=128x192:rate=10 -i app/src/androidTest/assets/best-part-reference.wav -af adelay=3000 -t 18 -c:a aac -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/best-part-delayed.mp4
           chmod +x gradlew
       - name: Allow KVM for Android emulator
         run: |

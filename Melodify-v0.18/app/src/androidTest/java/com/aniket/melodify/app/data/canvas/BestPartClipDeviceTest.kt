@@ -38,4 +38,22 @@ class BestPartClipDeviceTest {
             clip.path?.let { File(it).delete() }
         }
     }
+
+    @Test fun alignsVideoWithAnExtraIntroUsingDecodedSound() = runBlocking {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext
+        val dir = File(app.cacheDir, "shared/align-" + UUID.randomUUID())
+        assertTrue(dir.mkdirs())
+        try {
+            fun fixture(name: String): Uri {
+                val file = File(dir, name)
+                inst.context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+                return androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".provider", file)
+            }
+            val reference = fixture("best-part-reference.wav")
+            val video = fixture("best-part-delayed.mp4")
+            val matched = requireNotNull(BestPartClipStore(app).align(video, reference, 4_800))
+            assertTrue("expected ~7800 ms, got " + matched, matched in 7_550L..8_050L)
+        } finally { dir.deleteRecursively() }
+    }
 }
