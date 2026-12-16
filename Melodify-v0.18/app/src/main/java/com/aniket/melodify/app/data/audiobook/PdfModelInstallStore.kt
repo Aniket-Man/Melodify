@@ -18,12 +18,12 @@ import kotlinx.coroutines.withContext
 internal class PdfModelInstallStore(private val root: File) {
     data class Asset(val path: String, val bytes: Long, val digest: String) {
         init {
-            require(path.matches(Regex("(onnx/)?[A-Za-z0-9][A-Za-z0-9._-]{0,100}")))
+            require(path.matches(Regex("(onnx/)?[A-Za-z0-9][A-Za-z0-9._-]{0,100}")) || path in setOf("vendor/espeak/espeak-ng.js", "vendor/espeak/espeak-ng.data"))
             require(bytes in 1..800_000_000 && digest.matches(Regex("[0-9a-f]{40}|[0-9a-f]{64}")))
         }
     }
 
-    data class Spec(val id: String, val revision: String, val repo: String, val assets: List<Asset>) {
+    data class Spec(val id: String, val revision: String, val repo: String, val assets: List<Asset>, val space: Boolean = false) {
         init {
             require(id.matches(Regex("[a-z0-9-]{1,40}")))
             require(revision.matches(Regex("[0-9a-f]{40}")))
@@ -32,7 +32,7 @@ internal class PdfModelInstallStore(private val root: File) {
             require(assets.sumOf { it.bytes } <= 800_000_000)
         }
         val key: String get() = "$id-$revision"
-        fun uri(asset: Asset): String = "https://huggingface.co/$repo/resolve/$revision/${asset.path}"
+        fun uri(asset: Asset): String = "https://huggingface.co/${if (space) "spaces/" else ""}$repo/resolve/$revision/${asset.path}"
     }
 
     private val lock = Mutex()

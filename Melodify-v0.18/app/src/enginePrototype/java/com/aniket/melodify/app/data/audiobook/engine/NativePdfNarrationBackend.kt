@@ -17,8 +17,8 @@ import java.io.File
 import java.nio.file.Path
 
 /** Optional engines keep translation and synthesis independently callable. */
-internal class NativePdfNarrationBackend(context: Context, private val pronunciationAssets: Path) : NativePdfEngines {
-    constructor(context: Context) : this(context, File(context.noBackupFilesDir, "pdf-pronunciation").toPath())
+internal class NativePdfNarrationBackend(context: Context, private val pronunciationAssets: Path?) : NativePdfEngines {
+    constructor(context: Context) : this(context, null)
     private val app = context.applicationContext
     private val installer = PdfNativeModelInstaller(app)
 
@@ -50,7 +50,9 @@ internal class NativePdfNarrationBackend(context: Context, private val pronuncia
         localInference.withLock {
             val pack = installer.ready(PdfNativeModelInstaller.Pack.VOICE)
                 ?: throw BookException("Download the Mithi Edge voice pack before listening.")
-            MithiPdfNarrator(app, pack.toPath().resolve("onnx"), pronunciationAssets).use { narrator ->
+            val phonemizer = pronunciationAssets ?: installer.pronunciationReady()?.toPath()
+                ?: throw BookException("Download the Mithi Edge pronunciation files before listening.")
+            MithiPdfNarrator(app, pack.toPath().resolve("onnx"), phonemizer).use { narrator ->
                 preparePdfSentenceAudio(paragraphs, ranges, destination) { sentence, segment ->
                     val pcm = narrator.render(sentence, lang, voice)
                     currentCoroutineContext().ensureActive()

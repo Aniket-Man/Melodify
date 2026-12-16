@@ -12,10 +12,12 @@ import org.json.JSONObject;
 public final class MithiPdfNarrator implements AutoCloseable {
     private final MithiOfflinePhonemizer phonemizer;
     private final Path pack,assets;
+    private final boolean installed;
 
     public MithiPdfNarrator(Context context,Path pack,Path assets) throws IOException {
         this.pack=pack;this.assets=assets;
-        phonemizer=new MithiOfflinePhonemizer(context,assets.resolve("espeak-web"));
+        installed=java.nio.file.Files.isRegularFile(assets.resolve("mithi_py.zip"));
+        phonemizer=new MithiOfflinePhonemizer(context,installed ? assets : assets.resolve("espeak-web"));
     }
 
     public synchronized float[] render(String text,String lang,String voice)throws Exception{
@@ -24,7 +26,7 @@ public final class MithiPdfNarrator implements AutoCloseable {
         String passage=text.replaceAll("[.!?।॥]+$","").strip();
         if(passage.isEmpty())throw new IOException("Missing translated passage");
         if(voice==null||!voice.matches("[a-z]{2,30}"))throw new IOException("Choose a valid Mithi voice");
-        var symbols=new MithiEdgePhoneVocabulary(assets.resolve("mithi-phone-vocab.json"));
+        var symbols=new MithiEdgePhoneVocabulary(assets.resolve(installed ? "mithi_py.zip" : "mithi-phone-vocab.json"));
         long[] phones=symbols.encode(phonemizer.phonemize(passage,lang)+".");
         var words=List.of(passage.split("\\s+"));
         float[][] features=null;

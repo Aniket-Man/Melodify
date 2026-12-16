@@ -18,9 +18,20 @@ final class MithiEdgePhoneVocabulary {
     private final long space;
 
     MithiEdgePhoneVocabulary(Path file) throws IOException {
-        if(Files.size(file)>64_000) throw new IOException("Mithi pronunciation vocabulary is too large");
+        byte[] source;
+        if(file.getFileName().toString().equals("mithi_py.zip")) {
+            // The pinned installer checks the archive; only read this member, never extract or execute it.
+            try(var archive = new java.util.zip.ZipFile(file.toFile())) {
+                var entry = archive.getEntry("mithi_tts/vocab.json");
+                if(entry == null || entry.isDirectory()) throw new IOException("Missing Mithi vocabulary");
+                try(var input = archive.getInputStream(entry)) { source = readVocab(input); }
+            }
+        } else {
+            try(var input = Files.newInputStream(file)) { source = readVocab(input); }
+        }
+        if(source.length > 64_000) throw new IOException("Mithi pronunciation vocabulary is too large");
         try {
-            var json=new JSONObject(new String(Files.readAllBytes(file),StandardCharsets.UTF_8));
+            var json=new JSONObject(new String(source,StandardCharsets.UTF_8));
             var ids=new HashSet<Long>();
             for(var keys=json.keys();keys.hasNext();){
                 String key=keys.next();
@@ -35,6 +46,16 @@ final class MithiEdgePhoneVocabulary {
         var pause=new HashSet<Long>();
         ",.!?;:—…\"“”()".codePoints().forEach(cp->{if(symbols.containsKey(cp))pause.add(symbols.get(cp));});
         punctuation=Set.copyOf(pause);
+    }
+    private static byte[] readVocab(java.io.InputStream input) throws IOException {
+        byte[] bytes = new byte[64_001];
+        int length = 0;
+        while(length < bytes.length) {
+            int n = input.read(bytes, length, bytes.length - length);
+            if(n < 0) break;
+            length += n;
+        }
+        return java.util.Arrays.copyOf(bytes, length);
     }
     long space(){return space;}
     Set<Long> punctuation(){return punctuation;}

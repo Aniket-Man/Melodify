@@ -29,18 +29,7 @@ class IndicPdfTranslationProbe {
             PDFBoxResourceLoader.init(context)
             val fixture = File.createTempFile("melodify-offline-pdf-", ".pdf", context.cacheDir)
             val sample = "Small changes can make a big difference."
-            val assets = File(context.filesDir, "native-probe")
-            val pronunciation = File(context.noBackupFilesDir, "pdf-pronunciation")
-            check(!pronunciation.exists()) { "Run the QA probe in a fresh test install" }
             try {
-                for (name in listOf(
-                    "mithi-phone-vocab.json", "espeak-web/espeak_g2p.mjs",
-                    "espeak-web/vendor/espeak/espeak-ng.js", "espeak-web/vendor/espeak/espeak-ng.data",
-                )) {
-                    val target = File(pronunciation, name)
-                    target.parentFile?.mkdirs()
-                    File(assets, name).copyTo(target)
-                }
                 PDDocument().use { doc ->
                     val page = PDPage()
                     doc.addPage(page)
@@ -87,7 +76,6 @@ class IndicPdfTranslationProbe {
                 }
             } finally {
                 fixture.delete()
-                pronunciation.deleteRecursively()
             }
         }
     }

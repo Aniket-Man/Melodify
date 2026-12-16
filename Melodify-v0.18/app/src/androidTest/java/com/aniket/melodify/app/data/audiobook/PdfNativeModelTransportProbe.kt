@@ -36,7 +36,11 @@ class PdfNativeModelTransportProbe {
         val installer = PdfNativeModelInstaller(context)
         var last = 0L
         val finished = installer.install(pack, { true }) { done, _ -> last = done }
-        assertEquals(pack.spec.assets.sumOf { it.bytes }, last)
+        assertEquals(pack.spec.assets.sumOf { it.bytes } + PdfNativeModelSpecs.pronunciation.assets.sumOf { it.bytes }, last)
+        val pronunciation = requireNotNull(installer.pronunciationReady())
+        PdfNativeModelSpecs.pronunciation.assets.forEach { asset ->
+            assertEquals(asset.path, asset.bytes, File(pronunciation, asset.path).length())
+        }
         assertEquals(finished, installer.ready(pack))
         pack.spec.assets.forEach { asset ->
             val file = File(finished, asset.path.removeSuffix(".gz"))

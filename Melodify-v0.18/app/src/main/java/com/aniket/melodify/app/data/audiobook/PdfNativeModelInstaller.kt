@@ -27,10 +27,19 @@ internal class PdfNativeModelInstaller(context: Context, root: File = File(conte
         TRANSLATION(PdfNativeModelSpecs.indic), VOICE(PdfNativeModelSpecs.edge),
     }
 
-    fun ready(pack: Pack): File? = store.ready(pack.spec)
+    fun pronunciationReady(): File? = store.ready(PdfNativeModelSpecs.pronunciation)
 
-    suspend fun install(pack: Pack, allowMobile: () -> Boolean, progress: (Long, Long) -> Unit): File =
-        installVerified(pack.spec, allowMobile, progress)
+    fun ready(pack: Pack): File? =
+        if (pack == Pack.VOICE && pronunciationReady() == null) null else store.ready(pack.spec)
+
+    suspend fun install(pack: Pack, allowMobile: () -> Boolean, progress: (Long, Long) -> Unit): File {
+        if (pack != Pack.VOICE) return installVerified(pack.spec, allowMobile, progress)
+        val frontend = PdfNativeModelSpecs.pronunciation
+        val frontendBytes = frontend.assets.sumOf { it.bytes }
+        val allBytes = frontendBytes + pack.spec.assets.sumOf { it.bytes }
+        installVerified(frontend, allowMobile) { done, _ -> progress(done, allBytes) }
+        return installVerified(pack.spec, allowMobile) { done, _ -> progress(frontendBytes + done, allBytes) }
+    }
 
     internal suspend fun installVerified(
         spec: PdfModelInstallStore.Spec,

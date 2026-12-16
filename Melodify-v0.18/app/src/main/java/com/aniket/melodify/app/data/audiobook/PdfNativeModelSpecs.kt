@@ -35,4 +35,13 @@ internal object PdfNativeModelSpecs {
             PdfModelInstallStore.Asset("LICENSE", 11357L, "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"),
         ),
     )
+    val pronunciation = PdfModelInstallStore.Spec(
+        id = "mithi-pronunciation", revision = "dcdf741ae787846167245e7b6e78cc39735f689f",
+        repo = "Oomni/mithi-v1-edge-demo", space = true, assets = listOf(
+            PdfModelInstallStore.Asset("mithi_py.zip", 135234L, "31372ac7e714a9acc65cc2401cef6da96f0e8f8e78371bb41637c65e4479ef1b"),
+            PdfModelInstallStore.Asset("espeak_g2p.mjs", 1913L, "295da3b36de81df971c456b0523117b7d0ef31710a5f2b4660759f40ceeeebca"),
+            PdfModelInstallStore.Asset("vendor/espeak/espeak-ng.js", 833116L, "c5ee6ad2caa4d5b7510698a657abd8ff389ef8488ec584daded4527649f4daf6"),
+            PdfModelInstallStore.Asset("vendor/espeak/espeak-ng.data", 1908951L, "ad1736596d8a9ca81bfbb3dc67b7132a284d6f86cfcef5a86c9a47463441c513"),
+        ),
+    )
 }
