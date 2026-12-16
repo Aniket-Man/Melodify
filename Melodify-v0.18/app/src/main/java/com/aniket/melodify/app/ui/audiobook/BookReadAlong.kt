@@ -5,8 +5,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -73,7 +81,6 @@ import com.aniket.melodify.app.ui.player.LyricsUiState
 import com.aniket.melodify.app.ui.player.ModernLyricsPanel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -125,7 +132,7 @@ internal fun BookReadAlong(
     LaunchedEffect(autoFollow) { following = autoFollow }
     LaunchedEffect(theater, original, pauseAutoHide, activity, accessibilityActive) {
         controls = true
-        if (theater && !pauseAutoHide && !accessibilityActive) {
+        if (!pauseAutoHide && !accessibilityActive) {
             delay(2_000)
             controls = false
         }
@@ -169,8 +176,13 @@ internal fun BookReadAlong(
             }
         }
     }
-    LaunchedEffect(cursor.index, following) {
-        if (following) viewed = cursor.index
+    // The resolver may select the next queue entry while its WAV is still buffering.
+    // Keep the last displayed page until that entry is actually ready to speak.
+    LaunchedEffect(cursor.index, preparing, playerState.isBuffering) {
+        if (!preparing && !playerState.isBuffering) {
+            viewed = cursor.index
+            following = autoFollow
+        }
     }
 
     fun seek(paragraph: Int?) {
@@ -185,12 +197,6 @@ internal fun BookReadAlong(
 
     val pdfScroll = rememberScrollState()
     val pdfHorizontal = rememberScrollState()
-    LaunchedEffect(pdfScroll, pdfHorizontal) {
-        kotlinx.coroutines.coroutineScope {
-            launch { pdfScroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
-            launch { pdfHorizontal.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
-        }
-    }
     val clipText = clip?.displayText(translation)?.singleOrNull()
     val displayed = if (currentPage && cursor.passage != null) {
         List(source.size) { index ->
@@ -210,16 +216,16 @@ internal fun BookReadAlong(
 
     val glass = LocalLiquidGlass.current && isLiquidGlassBackdropSupported()
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        FlowRow(Modifier.fillMaxWidth().liquidGlassChrome(MaterialTheme.shapes.large, enabled = glass,
-            preset = LiquidGlassPreset.Header),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.Center) {
-            FilterChip(selected = !original, onClick = { original = false; reveal() }, label = { Text("Text") })
-            FilterChip(selected = original, onClick = { original = true; reveal() }, label = { Text("Original PDF") })
-            if (controls) {
-                TextButton(onClick = { onTheaterChange(!theater); reveal() }) {
-                    Text(if (theater) "Exit Theater" else "Theater")
-                }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.liquidGlassChrome(MaterialTheme.shapes.large, enabled = glass,
+                preset = LiquidGlassPreset.Header), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(selected = !original, onClick = { original = false; reveal() }, label = { Text("Text") })
+                FilterChip(selected = original, onClick = { original = true; reveal() }, label = { Text("PDF") })
+            }
+            IconButton(onClick = { onTheaterChange(!theater); reveal() }) {
+                Icon(if (theater) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                    contentDescription = if (theater) "Exit Theater" else "Enter Theater")
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(manualReadingScroll).pointerInput(book.id) {
@@ -259,26 +265,22 @@ internal fun BookReadAlong(
                 }
             }
         }
-        if (controls || preparing || error != null) {
-            Column(Modifier.fillMaxWidth().pointerInput(book.id) {
+        Column(Modifier.fillMaxWidth().animateContentSize().pointerInput(book.id) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) reveal()
+                        if (controls && event.changes.any { it.pressed }) reveal()
                     }
                 }
             }) {
                 if (preparing || playerState.isBuffering) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Preparing page…", style = MaterialTheme.typography.labelMedium)
+                    Text(if (viewed != cursor.index) "Preparing next page…" else "Preparing page…", style = MaterialTheme.typography.labelMedium)
                 }
                 if (error != null) {
                     Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                     retry?.let { TextButton(onClick = it) { Text("Retry") } }
                 }
-                if (!following || !currentPage) TextButton(onClick = {
-                    viewed = cursor.index; following = true; reveal()
-                }) { Text("Back to audio") }
                 if (controls && !sharedTransport) {
                     Text("Page ${viewed + 1} of ${book.pages}", style = MaterialTheme.typography.labelMedium)
                     com.aniket.melodify.app.ui.player.SeekBar(
@@ -291,9 +293,27 @@ internal fun BookReadAlong(
                     com.aniket.melodify.app.ui.player.MainControls(
                         state = playerState, player = player, isTranslucent = glass, design = design,
                     )
+                } else if (!sharedTransport) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = player::togglePlayPause) {
+                            Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (playerState.isPlaying) "Pause narration" else "Play narration")
+                        }
+                        Box(Modifier.weight(1f)) {
+                            com.aniket.melodify.app.ui.player.SeekBar(
+                                progressState = player.progressState, isPlaying = playerState.isPlaying,
+                                trackKey = "${cursor.id}:${cursor.index}:${cursor.passage}:${cursor.piece}",
+                                seekbarStyle = seekbarStyle, wavyEnabled = false,
+                                onSeek = player::seekTo, isTranslucent = glass,
+                                fallbackDurationMs = playerState.durationMs,
+                            )
+                        }
+                        IconButton(onClick = ::reveal) {
+                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Expand playback controls")
+                        }
+                    }
                 }
             }
-        }
     }
 }
 
@@ -363,24 +383,34 @@ private fun OriginalPage(
         val cue = remember(active, ready, narrated, sentence, source, verifiedSource) {
             pdfSentenceCue(active, sentence, source, ready.regions, ready.glyphs, narrated, verifiedSource)
         }
-        cue.spokenPassage?.let { passage ->
-            key(index, active, passage) { SpokenPassageGlow(passage, lyricsStyle) }
-        }
         val image = remember(ready) { ready.bitmap.asImageBitmap() }
         val highlight = MaterialTheme.colorScheme.primary
         val latestSeek by rememberUpdatedState(seek)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val width = maxWidth * zoom
-            val height = width * (image.height.toFloat() / image.width)
+            val ratio = image.width.toFloat() / image.height
+            val fittedWidth = minOf(maxWidth, maxHeight * ratio)
+            val width = fittedWidth * zoom
+            val height = width / ratio
             val density = androidx.compose.ui.platform.LocalDensity.current
             val imageHeightPx = with(density) { height.toPx() }
             val activeRects = cue.rects
             LaunchedEffect(following, index, active, ready, zoom, sentence?.start) {
-                if (following && activeRects.isNotEmpty()) {
+                if (following && zoom > 1f && activeRects.isNotEmpty()) {
                     scroll.scrollTo((activeRects.first().top * imageHeightPx - 120).toInt().coerceIn(0, scroll.maxValue))
                 }
             }
-            Box(Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(horizontal)) {
+            Box(Modifier.fillMaxSize().pointerInput(book.id, index) {
+                awaitEachGesture {
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) {
+                            zoom = (zoom * event.calculateZoom()).coerceIn(1f, 2.5f)
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }.verticalScroll(scroll).horizontalScroll(horizontal),
+                contentAlignment = Alignment.Center) {
                 Box(Modifier.width(width).height(height).then(
                     if (ready.regions.isEmpty()) Modifier else Modifier.pointerInput(ready) {
                         detectTapGestures { point ->
@@ -427,30 +457,6 @@ private fun PageHighlighter(
                 cornerRadius = CornerRadius(2.dp.toPx()),
             )
             remaining -= weights[i]
-        }
-    }
-}
-
-@Composable
-private fun SpokenPassageGlow(passage: String, style: LyricsStyle) {
-    val colors = MaterialTheme.colorScheme
-    val pulse = rememberPdfGlowPulse(style)
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        color = colors.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("Now reading", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-            Text(
-                passage,
-                modifier = Modifier.heightIn(max = 104.dp).verticalScroll(rememberScrollState()),
-                color = colors.onSurface,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    shadow = Shadow(colors.primary.copy(alpha = .3f + .45f * pulse.value),
-                        blurRadius = if (style == LyricsStyle.HALO) 14f else 8f),
-                ),
-            )
         }
     }
 }
