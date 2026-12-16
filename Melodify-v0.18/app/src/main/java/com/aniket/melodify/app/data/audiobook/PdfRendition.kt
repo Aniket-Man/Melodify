@@ -16,7 +16,19 @@ internal data class PdfRendition(val indic: Boolean, val mithi: Boolean, val voi
             if (mithi) "mithi-edge-${PdfNativeModelSpecs.edge.revision}" else PdfEngineIdentity.DEFAULT_SPEECH,
         )
 
+    fun voiceKey(): String? {
+        if (!indic && !mithi) return voice
+        return "@pdf1:${if (indic) "indic" else "mlkit"}:${if (mithi) "mithi" else "android"}:${voice.orEmpty()}"
+    }
+
     companion object {
+        val mithiVoices = listOf("satvik", "charvi", "ahana", "vaidehi", "malini", "jahnavi", "anirban", "nakul", "vasant", "siddhant")
+        
+        fun mithiSupports(language: String) = narrationLanguageCode(language) in setOf("hi", "bn")
+
+        fun indicSupports(source: String, target: String) =
+            narrationLanguageCode(source) == "en" && mithiSupports(target)
+
         fun parse(key: String?): PdfRendition {
             if (key?.startsWith("@pdf1:") != true) return PdfRendition(false, false, key)
             val values = key.split(':', limit = 4)

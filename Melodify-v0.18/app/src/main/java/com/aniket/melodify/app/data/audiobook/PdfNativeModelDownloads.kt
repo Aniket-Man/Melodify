@@ -33,7 +33,7 @@ internal class PdfNativeModelDownloads(context: Context) {
                 val terminal = jobs.singleOrNull()
                 when (active?.state) {
                     WorkInfo.State.RUNNING -> {
-                        val total = pack.spec.assets.sumOf { it.bytes }
+                        val total = pack.downloadBytes
                         val received = active.progress
                             .getLong(PdfNativeModelDownloadWorker.DOWNLOADED, 0L)
                             .coerceIn(0L, total)

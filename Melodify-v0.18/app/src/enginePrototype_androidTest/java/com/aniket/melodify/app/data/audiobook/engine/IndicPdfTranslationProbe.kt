@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.aniket.melodify.app.data.audiobook.PdfRendition
 import com.aniket.melodify.app.data.audiobook.PdfBooks
 import com.aniket.melodify.app.data.audiobook.AudiobookLibrary
 import com.aniket.melodify.app.data.audiobook.PreparedPage
@@ -49,7 +50,8 @@ class IndicPdfTranslationProbe {
                 val library = AudiobookLibrary(context)
                 val bookForTranslation = book.copy(language = "en")
                 for ((language, speaker) in listOf("bn" to "charvi", "hi" to "anirban")) {
-                    val choice = "@pdf1:indic:mithi:$speaker"
+                    val choice = PdfRendition(indic = true, mithi = true, voice = speaker).voiceKey()
+                    assertEquals(PdfRendition(true, true, speaker), PdfRendition.parse(choice))
                     val wav = library.preparePassage(bookForTranslation, 0, 0, language, choice, piece = 0)
                     val meta = File(wav.parentFile, "${wav.nameWithoutExtension}.json")
                     val readAlong = Json.decodeFromString<PreparedPage>(meta.readText())

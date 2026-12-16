@@ -941,13 +941,24 @@ internal fun BookLanguageDialog(
     play: (String, String?) -> Unit,
 ) {
     var target by rememberSaveable(book.id) { mutableStateOf(currentLanguage) }
-    var chosen by rememberSaveable(book.id) { mutableStateOf(currentVoice) }
+    val rendition = remember(currentVoice) { com.aniket.melodify.app.data.audiobook.PdfRendition.parse(currentVoice) }
+    var chosen by rememberSaveable(book.id) { mutableStateOf(rendition.voice.takeUnless { rendition.mithi }) }
+    var indic by rememberSaveable(book.id) { mutableStateOf(rendition.indic) }
+    var mithi by rememberSaveable(book.id) { mutableStateOf(rendition.mithi) }
+    var speaker by rememberSaveable(book.id) { mutableStateOf(rendition.voice.takeIf {
+        rendition.mithi
+    } ?: if (currentLanguage.startsWith("bn")) "charvi" else "anirban") }
+    val reader by vm.library.readerSettings.collectAsStateWithLifecycle()
+    val nativeOptions = com.aniket.melodify.app.BuildConfig.DEBUG &&
+        com.aniket.melodify.app.BuildConfig.NATIVE_AUDIOBOOK_DOWNLOAD_QA
+    val indicSupported = com.aniket.melodify.app.data.audiobook.PdfRendition.indicSupports(book.language, target)
+    val mithiSupported = com.aniket.melodify.app.data.audiobook.PdfRendition.mithiSupports(target)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val notice by vm.message.collectAsStateWithLifecycle()
     LaunchedEffect(target) { vm.dismissMessage() }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
-        title = { Text("Narration language") },
+        title = { Text("Language and voice") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val languages = (listOf(book.language) +
@@ -958,18 +969,65 @@ internal fun BookLanguageDialog(
                         vm.library.supportsTranslation(book.language, tag) -> "ML Kit translation available"
                         else -> "No ML Kit translation pack"
                     }
-                }) { target = it; chosen = if (it == book.language) book.voice else null }
+                }) { tag ->
+                    target = tag
+                    chosen = if (tag == book.language) book.voice else null
+                    if (!com.aniket.melodify.app.data.audiobook.PdfRendition.indicSupports(book.language, tag)) indic = false
+                    if (!com.aniket.melodify.app.data.audiobook.PdfRendition.mithiSupports(tag)) mithi = false
+                }
                 ScanAccessStatus(vm, book.language)
-                Text("ML Kit translation", style = MaterialTheme.typography.titleMedium)
-                val readiness = TranslationPackSetup(vm, book.language, target, showOriginalNote = true)
+                if (nativeOptions) {
+                    Text("Translation engine", style = MaterialTheme.typography.titleMedium)
+                    FilterChip(!indic, { indic = false }, label = { Text("ML Kit") })
+                    FilterChip(indic, { indic = true }, enabled = indicSupported, label = { Text("IndicTrans2") })
+                    if (!indicSupported) Text("IndicTrans2: English to Hindi or Bengali.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                val translationReady = if (nativeOptions && indic && indicSupported) {
+                    NativeModelPackControl(com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller.Pack.TRANSLATION,
+                        allowMobile = !reader.wifiOnlyTranslation)
+                } else {
+                    val readiness = TranslationPackSetup(vm, book.language, target, showOriginalNote = true)
+                    readiness == PackReadiness.ORIGINAL || readiness == PackReadiness.INSTALLED
+                }
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text("Android offline reading voice", style = MaterialTheme.typography.titleMedium)
-                val voiceName = NarrationVoiceSetup(target, chosen, vm.library::voices, { chosen = it }, { vm.preview(target, it) })
+                if (nativeOptions) {
+                    Text("Reading voice engine", style = MaterialTheme.typography.titleMedium)
+                    FilterChip(!mithi, { mithi = false }, label = { Text("Android voice") })
+                    FilterChip(mithi, { mithi = true }, enabled = mithiSupported, label = { Text("Mithi Edge") })
+                    if (!mithiSupported) Text("Mithi Edge: Hindi and Bengali.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (indic || mithi) ToggleLine("Download packs on Wi-Fi only", reader.wifiOnlyTranslation,
+                        vm.library::setTranslationWifiOnly)
+                }
+                val voiceName = if (nativeOptions && mithi && mithiSupported) {
+                    val installed = NativeModelPackControl(com.aniket.melodify.app.data.audiobook.PdfNativeModelInstaller.Pack.VOICE,
+                        allowMobile = !reader.wifiOnlyTranslation)
+                    if (installed) {
+                        var open by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { open = true }) { Text("Voice · ${speaker.replaceFirstChar { it.uppercase() }}") }
+                            DropdownMenu(open, { open = false }) {
+                                com.aniket.melodify.app.data.audiobook.PdfRendition.mithiVoices.forEach { name ->
+                                    DropdownMenuItem(
+                                        text = { Text(name.replaceFirstChar { it.uppercase() }) },
+                                        onClick = { speaker = name; open = false },
+                                    )
+                                }
+                            }
+                        }
+                        speaker
+                    } else null
+                } else NarrationVoiceSetup(target, chosen, vm.library::voices, { chosen = it }, { vm.preview(target, it) })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(
-                    enabled = !busy && voiceName != null &&
-                        (readiness == PackReadiness.ORIGINAL || readiness == PackReadiness.INSTALLED),
-                    modifier = Modifier.fillMaxWidth(), onClick = { play(target, voiceName) },
+                    enabled = !busy && voiceName != null && translationReady,
+                    modifier = Modifier.fillMaxWidth(), onClick = {
+                        val selected = com.aniket.melodify.app.data.audiobook.PdfRendition(
+                            nativeOptions && indic && indicSupported, nativeOptions && mithi && mithiSupported, voiceName,
+                        )
+                        play(target, selected.voiceKey())
+                    },
                 ) { Text(if (target == book.language) "Use voice" else "Play translation") }
             }
         },

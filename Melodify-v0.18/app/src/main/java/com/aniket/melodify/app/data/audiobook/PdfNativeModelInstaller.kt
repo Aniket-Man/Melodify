@@ -24,7 +24,10 @@ internal class PdfNativeModelInstaller(context: Context, root: File = File(conte
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
     enum class Pack(val spec: PdfModelInstallStore.Spec) {
-        TRANSLATION(PdfNativeModelSpecs.indic), VOICE(PdfNativeModelSpecs.edge),
+        TRANSLATION(PdfNativeModelSpecs.indic), VOICE(PdfNativeModelSpecs.edge);
+
+        val downloadBytes: Long get() = spec.assets.sumOf { it.bytes } +
+            if (this == VOICE) PdfNativeModelSpecs.pronunciation.assets.sumOf { it.bytes } else 0L
     }
 
     fun pronunciationReady(): File? = store.ready(PdfNativeModelSpecs.pronunciation)
