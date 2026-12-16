@@ -144,4 +144,17 @@ class CanvasMatchingTest {
             ),
         ).isFalse()
     }
+    @Test
+    fun expiredCanvasMissDoesNotBlockAnotherSearch() {
+        val miss = CachedCanvasResult(artwork = null, queriedWithAlbum = true, resolvedAtMs = 100L)
+        assertThat(miss.satisfies(needsAlbumContext = true, nowMs = 30_099L)).isTrue()
+        assertThat(miss.satisfies(needsAlbumContext = true, nowMs = 30_100L)).isFalse()
+    }
+
+    @Test
+    fun newAlbumMetadataBypassesAnEarlierCanvasMiss() {
+        val miss = CachedCanvasResult(artwork = null, queriedWithAlbum = false, resolvedAtMs = 100L)
+        assertThat(miss.satisfies(needsAlbumContext = false, nowMs = 101L)).isTrue()
+        assertThat(miss.satisfies(needsAlbumContext = true, nowMs = 101L)).isFalse()
+    }
 }

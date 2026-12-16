@@ -1,11 +1,15 @@
 package com.aniket.melodify.app.data.canvas
 
+import android.os.SystemClock
 import android.util.Log
 import com.aniket.melodify.app.data.network.NetworkMonitor
 import com.aniket.melodify.app.data.spotify.SpotifyPreferences
 import com.aniket.melodify.app.playback.PlayableTrack
 import com.aniket.melodify.app.util.ArtistHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,17 +34,10 @@ class CanvasRepository @Inject constructor(
     private val spotifyCanvas: SpotifyCanvas,
     private val spotifyPreferences: SpotifyPreferences,
 ) {
-    private class CachedResult(
-        val artwork: CanvasArtwork?,
-        val queriedWithAlbum: Boolean,
-    ) {
-        fun satisfies(needsAlbumContext: Boolean): Boolean =
-            artwork != null || queriedWithAlbum || !needsAlbumContext
-    }
 
     private val cacheGuard = Any()
-    private val lruCache = object : LinkedHashMap<String, CachedResult>(MEMORY_CACHE_CAPACITY, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedResult>): Boolean =
+    private val lruCache = object : LinkedHashMap<String, CachedCanvasResult>(MEMORY_CACHE_CAPACITY, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedCanvasResult>): Boolean =
             size > MEMORY_CACHE_CAPACITY
     }
     private val fetchMutex = Mutex()
@@ -84,7 +81,7 @@ class CanvasRepository @Inject constructor(
 
         val hasAlbum = album != null
         val existing = synchronized(cacheGuard) { lruCache[cacheKey] }
-        if (existing != null && existing.satisfies(hasAlbum)) {
+        if (existing != null && existing.satisfies(hasAlbum, SystemClock.elapsedRealtime())) {
             return existing.artwork
         }
 
@@ -124,7 +121,9 @@ class CanvasRepository @Inject constructor(
     fun hasResolved(title: String, artist: String, trackId: String? = null): Boolean {
         val (idKey, nameKey) = trackCacheKeys(title, artist, trackId)
         return synchronized(cacheGuard) {
-            (idKey != null && lruCache.containsKey(idKey)) || lruCache.containsKey(nameKey)
+            val now = SystemClock.elapsedRealtime()
+            (idKey != null && lruCache[idKey]?.satisfies(false, now) == true) ||
+                lruCache[nameKey]?.satisfies(false, now) == true
         }
     }
 
@@ -138,7 +137,8 @@ class CanvasRepository @Inject constructor(
         if (cleanAlbum.isBlank() || cleanArtist.isBlank()) return null
 
         val cacheKey = "album|$cleanAlbum|$cleanArtist"
-        synchronized(cacheGuard) { lruCache[cacheKey] }?.let { return it.artwork }
+        synchronized(cacheGuard) { lruCache[cacheKey] }
+            ?.takeIf { it.satisfies(false, SystemClock.elapsedRealtime()) }?.let { return it.artwork }
         if (!cellularAllowed && networkMonitor.isOnCellular()) return null
 
         return lookupAndStore(cacheKey, withAlbum = true) {
@@ -160,7 +160,8 @@ class CanvasRepository @Inject constructor(
         if (cleanArtist.isBlank()) return null
 
         val cacheKey = "artist|$cleanArtist"
-        synchronized(cacheGuard) { lruCache[cacheKey] }?.let { return it.artwork }
+        synchronized(cacheGuard) { lruCache[cacheKey] }
+            ?.takeIf { it.satisfies(false, SystemClock.elapsedRealtime()) }?.let { return it.artwork }
         if (!cellularAllowed && networkMonitor.isOnCellular()) return null
 
         return lookupAndStore(cacheKey, withAlbum = false) {
@@ -217,19 +218,22 @@ class CanvasRepository @Inject constructor(
     ): CanvasArtwork? = fetchMutex.withLock {
         synchronized(cacheGuard) {
             lruCache[cacheKey]?.let { entry ->
-                if (entry.satisfies(withAlbum)) return@withLock entry.artwork
+                if (entry.satisfies(withAlbum, SystemClock.elapsedRealtime())) return@withLock entry.artwork
             }
         }
         val artwork = withContext(Dispatchers.IO) {
             try {
                 loader()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (ex: Exception) {
                 Log.w(REPO_LOG_TAG, "Canvas lookup failed for '$cacheKey': ${ex.message}")
                 null
             }
         }
+        currentCoroutineContext().ensureActive()
         synchronized(cacheGuard) {
-            lruCache[cacheKey] = CachedResult(artwork, withAlbum)
+            lruCache[cacheKey] = CachedCanvasResult(artwork, withAlbum, SystemClock.elapsedRealtime())
         }
         artwork
     }
@@ -239,8 +243,11 @@ class CanvasRepository @Inject constructor(
         validator: (CanvasArtwork) -> Boolean,
     ): CanvasArtwork? {
         for (provider in providers) {
+            currentCoroutineContext().ensureActive()
             val candidate = try {
                 provider()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (ex: Exception) {
                 Log.d(REPO_LOG_TAG, "Source lookup failed: ${ex.message}")
                 null
@@ -264,4 +271,17 @@ class CanvasRepository @Inject constructor(
             .trim()
         return cleaned.ifEmpty { raw }
     }
+}
+
+/** Sources may return null for an outage or for a genuinely missing clip. */
+internal data class CachedCanvasResult(
+    val artwork: CanvasArtwork?,
+    private val queriedWithAlbum: Boolean,
+    private val resolvedAtMs: Long,
+) {
+    fun satisfies(needsAlbumContext: Boolean, nowMs: Long): Boolean =
+        artwork != null || ((queriedWithAlbum || !needsAlbumContext) &&
+            nowMs - resolvedAtMs in 0 until MISS_RETRY_MS)
+
+    private companion object { const val MISS_RETRY_MS = 30_000L }
 }
