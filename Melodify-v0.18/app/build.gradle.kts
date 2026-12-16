@@ -189,9 +189,15 @@ abstract class PrepareNativeBridgeTask : DefaultTask() {
 
 val testNativeAudiobooks = providers.gradleProperty("melodifyNativeAudiobooksPrototype").orNull == "true"
 
+val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudiobooks").orNull == "true"
+
 android {
-    if (testNativeAudiobooks) {
+    if (candidateNativeAudiobooks) {
+        sourceSets.getByName("main").java.srcDir("src/enginePrototype/java")
+    } else if (testNativeAudiobooks) {
         sourceSets.getByName("debug").java.srcDir("src/enginePrototype/java")
+    }
+    if (testNativeAudiobooks) {
         sourceSets.getByName("androidTest").java.srcDir("src/enginePrototype_androidTest/java")
     }
     namespace = "com.aniket.melodify.app"
@@ -256,7 +262,7 @@ android {
     defaultConfig {
         applicationId = if (vivoOrigin) "com.tencent.qqmusic" else "com.aniket.melodify.player"
         buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
-        buildConfigField("boolean", "NATIVE_AUDIOBOOK_DOWNLOAD_QA", testNativeAudiobooks.toString())
+        buildConfigField("boolean", "NATIVE_AUDIOBOOK_ENGINES", (candidateNativeAudiobooks || testNativeAudiobooks).toString())
         buildConfigField("String", "SENTRY_DSN", "\"\"")
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
@@ -281,6 +287,10 @@ android {
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                 )
+                if (candidateNativeAudiobooks) {
+                    arguments += "-DMELODIFY_SENTENCEPIECE_PROTOTYPE=ON"
+                    targets.addAll(listOf("lastwave_audio", "melodify_sentencepiece"))
+                }
                 cFlags += "-Wl,-z,max-page-size=16384"
                 cppFlags += "-Wl,-z,max-page-size=16384"
             }
@@ -397,7 +407,7 @@ android {
             // proguardFiles from initWith are ignored when minify is off
         }
         debug {
-            if (testNativeAudiobooks) {
+            if (testNativeAudiobooks && !candidateNativeAudiobooks) {
                 externalNativeBuild {
                     cmake {
                         arguments += "-DMELODIFY_SENTENCEPIECE_PROTOTYPE=ON"
@@ -468,8 +478,9 @@ android {
 }
 
 dependencies {
-    // Development probe only: otherwise neither the new engine code nor the runtime is in the app.
-    if (testNativeAudiobooks) {
+    if (candidateNativeAudiobooks) {
+        implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    } else if (testNativeAudiobooks) {
         debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     }
     implementation(project(":core"))

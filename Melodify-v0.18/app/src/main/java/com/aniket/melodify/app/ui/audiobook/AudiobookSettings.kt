@@ -167,7 +167,7 @@ internal fun AudiobookSettingsScreen(
             }) { target = it }
             TranslationPackSetup(vm, source, target, showOriginalNote = true, showWifiToggle = false)
             VoiceAvailability(target, vm.library::voices)
-            if (com.aniket.melodify.app.BuildConfig.DEBUG && com.aniket.melodify.app.BuildConfig.NATIVE_AUDIOBOOK_DOWNLOAD_QA) {
+            if (com.aniket.melodify.app.BuildConfig.NATIVE_AUDIOBOOK_ENGINES) {
                 NativeModelDownloadControls(allowMobile = !defaults.wifiOnlyTranslation)
             }
             if (target != "en" && models?.contains(target) == true) {

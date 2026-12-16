@@ -47,7 +47,7 @@ internal interface NativePdfEngines {
 }
 
 internal fun loadNativePdfEngines(context: Context): NativePdfEngines {
-    if (!BuildConfig.DEBUG || !BuildConfig.NATIVE_AUDIOBOOK_DOWNLOAD_QA) {
+    if (!BuildConfig.NATIVE_AUDIOBOOK_ENGINES) {
         throw BookException("The selected PDF engine is unavailable in this build.")
     }
     return try {

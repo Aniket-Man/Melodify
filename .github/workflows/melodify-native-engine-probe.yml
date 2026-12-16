@@ -34,6 +34,42 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
 
+  android-minified-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: Melodify-v0.18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android build tools
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+      - name: Build and inspect a minified ARM64 candidate signed only for CI
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          # This disposable key is not exported or used for public releases.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/qa.keystore" -storepass qa-only-key -keypass qa-only-key -alias qa -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Melodify non-release QA'
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/qa.keystore" RELEASE_STORE_PASSWORD=qa-only-key RELEASE_KEY_ALIAS=qa
+          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooks=true --no-daemon --stacktrace
+          apk=$(find app/build/outputs/apk/release -name '*.apk' -type f -print -quit)
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/candidate-apk-entries"
+          grep -Fx 'lib/arm64-v8a/libmelodify_sentencepiece.so' "$RUNNER_TEMP/candidate-apk-entries"
+          grep -Fx 'lib/arm64-v8a/libonnxruntime.so' "$RUNNER_TEMP/candidate-apk-entries"
+          grep -Fx 'lib/arm64-v8a/libonnxruntime4j_jni.so' "$RUNNER_TEMP/candidate-apk-entries"
+          grep -F 'com.aniket.melodify.app.data.audiobook.engine.NativePdfNarrationBackend ->' app/build/outputs/mapping/release/mapping.txt
+
   android-offline-model-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 50

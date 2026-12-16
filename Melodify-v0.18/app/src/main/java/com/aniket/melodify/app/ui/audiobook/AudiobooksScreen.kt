@@ -949,8 +949,7 @@ internal fun BookLanguageDialog(
         rendition.mithi
     } ?: if (currentLanguage.startsWith("bn")) "charvi" else "anirban") }
     val reader by vm.library.readerSettings.collectAsStateWithLifecycle()
-    val nativeOptions = com.aniket.melodify.app.BuildConfig.DEBUG &&
-        com.aniket.melodify.app.BuildConfig.NATIVE_AUDIOBOOK_DOWNLOAD_QA
+    val nativeOptions = com.aniket.melodify.app.BuildConfig.NATIVE_AUDIOBOOK_ENGINES
     val indicSupported = com.aniket.melodify.app.data.audiobook.PdfRendition.indicSupports(book.language, target)
     val mithiSupported = com.aniket.melodify.app.data.audiobook.PdfRendition.mithiSupports(target)
     val busy by vm.busy.collectAsStateWithLifecycle()
