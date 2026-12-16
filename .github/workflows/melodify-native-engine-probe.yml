@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' -PtargetAbis=arm64-v8a -PmelodifyNativeAudiobooksPrototype=true --no-daemon --stacktrace
 
   android-minified-candidate:
     runs-on: ubuntu-latest

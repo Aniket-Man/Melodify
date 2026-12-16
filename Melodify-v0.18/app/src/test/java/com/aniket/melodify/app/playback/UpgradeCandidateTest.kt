@@ -1,6 +1,9 @@
 package com.aniket.melodify.app.playback
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,6 +29,87 @@ class UpgradeCandidateTest {
         }
         assertEquals("match", selected?.url)
         assertEquals(listOf(emptySet(), setOf("long")), calls)
+    }
+
+    @Test
+    fun equivalentQualityDoesNotBlockABetterMatchingStream() = runBlocking {
+        val calls = mutableListOf<Set<String>>()
+        val selected = selectDurationCompatibleUpgrade(
+            expectedSec = 185,
+            urlOf = { it.url },
+            durationSecOf = { it.durationSec },
+            accepts = { it.url == "lossless" },
+        ) { excluded ->
+            calls += excluded.toSet()
+            if ("fallback" !in excluded) Candidate("fallback", 185) else Candidate("lossless", 185)
+        }
+        assertEquals("lossless", selected?.url)
+        assertEquals(listOf(emptySet(), setOf("fallback")), calls)
+    }
+
+    @Test
+    fun noBetterMatchLeavesPlaybackUnchanged() = runBlocking {
+        val selected = selectDurationCompatibleUpgrade(
+            expectedSec = 185,
+            urlOf = { it.url },
+            durationSecOf = { it.durationSec },
+            accepts = { false },
+        ) { Candidate("same-quality", 185) }
+        assertNull(selected)
+    }
+
+    @Test
+    fun bothLookupsStartAndFasterLossyDoesNotHideLossless() = runBlocking {
+        val alternativeStarted = CompletableDeferred<Unit>()
+        val selected = withTimeout(2_000) {
+            selectParallelQualityCandidate(
+                preferred = { alternativeStarted.await(); "FLAC" },
+                alternative = { alternativeStarted.complete(Unit); "AAC" },
+                preferredIsFinal = { it == "FLAC" },
+                alternativeIsBetter = { _, _ -> false },
+            )
+        }
+        assertEquals("FLAC", selected)
+    }
+
+    @Test
+    fun verifiedLosslessCancelsAnUnneededFallback() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val selected = withTimeout(2_000) {
+            selectParallelQualityCandidate(
+                preferred = { started.await(); "FLAC" },
+                alternative = {
+                    try { started.complete(Unit); awaitCancellation() }
+                    finally { stopped.complete(Unit) }
+                },
+                preferredIsFinal = { true },
+                alternativeIsBetter = { _, _ -> false },
+            )
+        }
+        assertEquals("FLAC", selected)
+        assertTrue(stopped.isCompleted)
+    }
+
+    @Test
+    fun oneProviderFailureDoesNotLoseTheOtherStream() = runBlocking {
+        val selected = selectParallelQualityCandidate(
+            preferred = { throw java.io.IOException("provider unavailable") },
+            alternative = { "AAC" },
+            preferredIsFinal = { it == "FLAC" },
+            alternativeIsBetter = { _, _ -> false },
+        )
+        assertEquals("AAC", selected)
+    }
+
+    @Test
+    fun higherQualityLossyStreamCanWin() = runBlocking {
+        val selected = selectParallelQualityCandidate(
+            preferred = { 160 }, alternative = { 320 },
+            preferredIsFinal = { false },
+            alternativeIsBetter = { primary, other -> other > primary },
+        )
+        assertEquals(320, selected)
     }
 
     @Test
