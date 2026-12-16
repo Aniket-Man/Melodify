@@ -67,8 +67,10 @@ class PdfReaderPlaybackUiTest {
                     vm = ViewModelProvider(activity)[AudiobooksViewModel::class.java]
                 }
                 val book = runBlocking {
-                    val (draft, _) = vm.library.inspect(Uri.fromFile(pdf))
-                    vm.library.save(draft.copy(id = id, language = "en"))
+                    val staging = File(ctx.noBackupFilesDir, "audiobooks/documents/pending").apply { mkdirs() }
+                    val imported = pdf.copyTo(File(staging, "import-$id.pdf"))
+                    vm.library.save(Audiobook(id, "Two-page reader fixture", "", "en",
+                        document = Uri.fromFile(imported).toString(), pages = 2))
                 }
                 scenario.onActivity { activity ->
                     activity.setContent {
