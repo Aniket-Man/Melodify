@@ -138,4 +138,4 @@ jobs:
           grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/melodify-pdf-translation.log"
           echo 'Full-page offline inference result recorded above; now checking legacy token parity.'
           timeout 480 "$adb" shell am instrument -w -r -e class com.aniket.melodify.app.data.audiobook.engine.NativeAudiobookProbe "$testpackage/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/melodify-instrumentation.log"
-          grep -Eq 'OK \(2 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
+          grep -Eq 'OK \(4 tests\)' "$RUNNER_TEMP/melodify-instrumentation.log"
