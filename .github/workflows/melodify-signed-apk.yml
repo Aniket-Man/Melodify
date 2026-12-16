@@ -128,8 +128,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'b97c3ac35713a67bea0b7a95631478808202ab0d' &&
-       github.event.head_commit.message == 'Release Melodify 5.4.22 with offline PDF narration and YouTube Standard routing' &&
+       github.event.before == 'e4389f2232c6c65851d1618742690f0b5bdf2046' &&
+       github.event.head_commit.message == 'Correct the v5.4.22 updater manifest check in release publishing' &&
        needs.signed-apk.outputs.version_name == '5.4.22' &&
        needs.signed-apk.outputs.version_code == '63')
     runs-on: ubuntu-latest
@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS.txt)
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 62 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 63 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
