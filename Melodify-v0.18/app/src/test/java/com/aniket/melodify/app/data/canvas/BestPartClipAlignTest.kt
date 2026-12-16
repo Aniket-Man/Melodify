@@ -15,6 +15,10 @@ class BestPartClipAlignTest {
     @Test fun refusesAmbiguousRepeatedHook() {
         assertNull(BestPartClipAlign.match(query, query + silence + query))
     }
+    @Test fun refusesDifferentSound() {
+        val different = query.map { f -> DoubleArray(f.size) { i -> -f[i] } }
+        assertNull(BestPartClipAlign.match(query, silence + different + silence))
+    }
     @Test fun refusesSilence() {
         assertNull(BestPartClipAlign.match(query, silence + silence + silence))
     }

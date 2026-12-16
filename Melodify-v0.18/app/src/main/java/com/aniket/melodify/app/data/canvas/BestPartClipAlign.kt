@@ -17,6 +17,8 @@ import kotlinx.coroutines.ensureActive
 /** Match short audio landmarks, not absolute track times. PCM stays in-memory. */
 internal object BestPartClipAlign {
     private const val FRAME_MS = 120L
+    private const val HOP_MS = 30L
+    private const val EXCLUSION_HOPS = 10
     private const val QUERY_MS = 7_200L
     private const val SEARCH_MS = 42_000L
     private val bands = doubleArrayOf(110.0, 165.0, 247.0, 370.0, 554.0, 831.0, 1245.0, 1867.0)
@@ -30,7 +32,7 @@ internal object BestPartClipAlign {
         val candidate = decode(context, source, from, offset + SEARCH_MS + QUERY_MS)
         android.util.Log.d("BestPartClipAlign", "decoded windows query=${query.size} candidate=${candidate.size}")
         report("query size=${query.size}, candidate size=${candidate.size}")
-        return match(query, candidate, report)?.let { from + it * FRAME_MS }
+        return match(query, candidate, report)?.let { from + it * HOP_MS }
     }
 
     /** Unit feature vectors, no match for ambiguous/repeated sections or insufficient evidence. */
@@ -49,7 +51,7 @@ internal object BestPartClipAlign {
             start to if (count >= query.size * 0.75) sum / count else -1.0
         }
         val top = scored.maxByOrNull { it.second } ?: return null
-        val alternate = scored.filter { kotlin.math.abs(it.first - top.first) > 5 }.maxOfOrNull { it.second } ?: -1.0
+        val alternate = scored.filter { kotlin.math.abs(it.first - top.first) > EXCLUSION_HOPS }.maxOfOrNull { it.second } ?: -1.0
         report("score=${top.second} at ${top.first}, alternate=$alternate")
         return top.first.takeIf { top.second >= 0.91 && top.second - alternate >= 0.04 }
     }
@@ -136,7 +138,7 @@ internal object BestPartClipAlign {
                             samples[fill++] = (mono / channels) / 32768f
                             if (fill == samples.size) {
                                 result.add(features(samples, rate.toDouble() / stride))
-                                fill = 0
+                                fill = carryWindow(samples)
                             }
                         }
                     }
@@ -185,12 +187,18 @@ internal object BestPartClipAlign {
                 samples[fill++] = (mono / channels) / 32768f
                 if (fill == samples.size) {
                     output.add(features(samples, rate.toDouble() / stride))
-                    fill = 0
+                    fill = carryWindow(samples)
                 }
             }
             if (!extractor.advance()) break
         }
         return output
+    }
+
+    private fun carryWindow(samples: FloatArray): Int {
+        val hop = (samples.size * HOP_MS / FRAME_MS).toInt().coerceAtLeast(1)
+        samples.copyInto(samples, destinationOffset = 0, startIndex = hop)
+        return samples.size - hop
     }
 
     private fun features(pcm: FloatArray, rate: Double): DoubleArray {
