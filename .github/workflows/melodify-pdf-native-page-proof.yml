@@ -1,7 +1,7 @@
 name: Offline full PDF pages with native narration
 on:
   push:
-    branches: [qa-pdf-native-page-proof]
+    branches: [qa-indic-reviewed-parity]
 permissions:
   contents: read
 jobs:
