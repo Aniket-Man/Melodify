@@ -15,8 +15,6 @@ import android.content.pm.ActivityInfo
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
-import android.net.Uri
-import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aniket.melodify.app.data.canvas.BestPartClipStore
 import com.aniket.melodify.app.data.canvas.CanvasArtwork
