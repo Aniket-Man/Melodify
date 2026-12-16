@@ -1,0 +1,38 @@
+name: PDF page playback clock QA
+on:
+  push:
+    branches: [qa-pdf-page-clock-device]
+permissions:
+  contents: read
+jobs:
+  pdf-page-clock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android toolchain
+        working-directory: Melodify-v0.18
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+          chmod +x gradlew
+      - name: Allow KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify page geometry and WAV timing inside Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd Melodify-v0.18 && ./gradlew :app:connectedDebugAndroidTest -PtargetAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.aniket.melodify.app.data.audiobook.FullPageNarrationDeviceTest,com.aniket.melodify.app.data.audiobook.PdfReadAlongDeviceTest --no-daemon --stacktrace
