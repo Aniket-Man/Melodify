@@ -537,7 +537,7 @@ internal fun FullPlayer(
         }
     }
     val referenceControlsVisible = bitChordPortrait && !lyricsFullscreen &&
-        (currentTab != FullPlayerTab.LYRICS || bookActions?.readerControlsVisible != false)
+        (currentTab != FullPlayerTab.LYRICS || bookActions?.reader == null)
     var bookMenuClosing by remember(track.videoId, track.title, currentTab, isOpen) { mutableStateOf(false) }
     var showTrackMenu by remember(track.videoId, track.title, currentTab, isOpen) { mutableStateOf(false) }
     var trackMenuAnchor by remember(currentTab, isLandscape) { mutableStateOf<Rect?>(null) }
@@ -1664,7 +1664,7 @@ internal fun FullPlayer(
                             ) {
                                 val reader = bookActions?.reader
                                 if (reader != null) {
-                                    CompositionLocalProvider(LocalBookPlayerTransport provides bitChordPortrait) {
+                                    CompositionLocalProvider(LocalBookPlayerTransport provides false) {
                                         reader()
                                     }
                                 } else if (bookActions == null) {
