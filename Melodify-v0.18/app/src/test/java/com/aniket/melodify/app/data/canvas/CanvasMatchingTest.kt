@@ -208,6 +208,23 @@ class CanvasMatchingTest {
     }
 
     @Test
+    fun soundtrackCreditDoesNotPreventMatchingSameSong() {
+        assertThat(sameRecordingTitle("Aeroplane", "Aeroplane - From \"Think Indie\"")).isTrue()
+        assertThat(sameRecordingTitle("Lutt Le Gaya", "Lutt Le Gaya (From \"Dhurandhar\")")).isTrue()
+        assertThat(sameRecordingTitle("Lutt Le Gaya", "Lutt Le Gaya (Live) (From \"Dhurandhar\")")).isFalse()
+        assertThat(motionAlbumKey("Aeroplane - Single")).isEqualTo(motionAlbumKey("Aeroplane"))
+        assertThat(motionAlbumKey("Dhurandhar Deluxe")).isNotEqualTo(motionAlbumKey("Dhurandhar"))
+    }
+
+    @Test
+    fun cachedAlbumArtworkUsesSameKeyAsLookupAndNeverUsesSongLoopKey() {
+        val bare = canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Aeroplane")
+        assertThat(canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Aeroplane - Single")).isEqualTo(bare)
+        assertThat(canvasTrackCacheKey(CanvasKind.ALBUM_MOTION, "sameId", "Other Album")).isNotEqualTo(bare)
+        assertThat(canvasTrackCacheKey(CanvasKind.SONG_LOOP, "sameId", "Aeroplane")).isNotEqualTo(bare)
+    }
+
+    @Test
     fun appleMotionRetriesWithoutOverSpecificReleaseMetadata() {
         assertThat(appleMotionSongQueries("Aeroplane", "Paal Dabba", "Think Indie"))
             .containsExactly("Paal Dabba Aeroplane Think Indie", "Paal Dabba Aeroplane").inOrder()

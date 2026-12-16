@@ -475,6 +475,7 @@ class PlayerViewModel @Inject constructor(
         val active = _canvasState.value ?: return
         if (active.source != failed.source ||
             failed.url !in listOf(active.url, active.tallUrl, active.wideUrl, active.fallbackUrl)) return
+        canvasRepository.forgetUnplayableArtwork(active)
         _canvasState.value = albumArtAfterCanvasFailure(active, albumCanvasFallback)
     }
 
@@ -549,6 +550,11 @@ class PlayerViewModel @Inject constructor(
                     if (track != null && (albumEnabled || loopEnabled) &&
                         track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG
                     ) {
+                        // LastWave could show cached art without waiting on a provider round trip.
+                        if (albumEnabled) {
+                            albumCanvasFallback = canvasRepository.cachedAlbumMotion(track, cellularAllowed = cellular)
+                            _canvasState.value = albumCanvasFallback
+                        }
                         canvasJob = viewModelScope.launch {
                             waitUntilAudible(track)
                             val coverUntil = SystemClock.elapsedRealtime() + CANVAS_MIN_COVER_MS

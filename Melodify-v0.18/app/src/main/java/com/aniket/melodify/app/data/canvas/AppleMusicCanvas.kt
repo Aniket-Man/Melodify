@@ -84,7 +84,7 @@ object AppleMusicCanvas {
                 val artistName = attrs.stringOrNull("artistName") ?: continue
                 val albumName = attrs.stringOrNull("albumName")
                 if (!sameRecordingTitle(title, trackName) || !sameCreditedArtists(artist, artistName)) continue
-                if (!album.isNullOrBlank() && albumName?.normalizeForMatch() != album.normalizeForMatch()) continue
+                if (!album.isNullOrBlank() && albumName?.let(::motionAlbumKey) != motionAlbumKey(album)) continue
                 val songId = songNode.stringOrNull("id")
                 if (songId != null && !searchedSongs.add(songId)) continue
 
@@ -124,7 +124,7 @@ object AppleMusicCanvas {
 
             val albumArtist = attrs.stringOrNull("artistName") ?: continue
             if (!sameCreditedArtists(artist, albumArtist) ||
-                albumTitle?.normalizeForMatch() != album.normalizeForMatch()) continue
+                albumTitle?.let(::motionAlbumKey) != motionAlbumKey(album)) continue
             val assets = attrs["editorialVideo"]?.jsonObject?.let(::extractVideoAssets)
             if (assets == null) {
                 val albumId = albumNode.stringOrNull("id") ?: continue

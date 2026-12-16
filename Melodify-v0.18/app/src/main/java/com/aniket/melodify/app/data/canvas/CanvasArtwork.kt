@@ -54,7 +54,7 @@ data class CanvasArtwork(
             return false
         }
         if (!album.isNullOrBlank() && !wantAlbum.isNullOrBlank()) {
-            return album.normalizeForMatch() == wantAlbum.normalizeForMatch()
+            return motionAlbumKey(album) == motionAlbumKey(wantAlbum)
         }
         return true
     }
@@ -102,9 +102,19 @@ internal fun sameCreditedArtists(wantedRaw: String, actualRaw: String): Boolean 
     }
 }
 
+// Release metadata may append a storefront suffix without changing the album title.
+internal fun motionAlbumKey(raw: String): String =
+    raw.replace(Regex("""\s*[-–—]\s*(?:single|ep)\s*$""", RegexOption.IGNORE_CASE), "").normalizeForMatch()
+
+// Some providers append movie/series credits to the song title. Preserve remix/live qualifiers.
+private val soundtrackCredit = Regex(
+    """\s*(?:\(\s*from\s+[^)]+\)|\s+[-–—]\s+from\s+["“][^"”]+["”])\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
 internal fun sameRecordingTitle(firstRaw: String, secondRaw: String): Boolean {
-    val a = firstRaw.normalizeForMatch()
-    val b = secondRaw.normalizeForMatch()
+    val a = firstRaw.replace(soundtrackCredit, "").normalizeForMatch()
+    val b = secondRaw.replace(soundtrackCredit, "").normalizeForMatch()
     if (a.isEmpty() || b.isEmpty()) return false
     if (a == b) return true
 
@@ -149,9 +159,9 @@ enum class CanvasKind(private val suffix: String) {
 }
 
 internal fun CanvasArtwork.matchesMotionAlbum(wantedAlbum: String, wantedArtist: String): Boolean {
-    val albumKey = wantedAlbum.normalizeForMatch()
+    val albumKey = motionAlbumKey(wantedAlbum)
     return CanvasKind.ALBUM_MOTION.accepts(source) && albumKey.isNotBlank() &&
-        album?.normalizeForMatch() == albumKey && sameCreditedArtists(wantedArtist, artist.orEmpty())
+        album?.let(::motionAlbumKey) == albumKey && sameCreditedArtists(wantedArtist, artist.orEmpty())
 }
 
 internal fun albumArtAfterCanvasFailure(active: CanvasArtwork, album: CanvasArtwork?): CanvasArtwork? =

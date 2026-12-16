@@ -1,0 +1,56 @@
+package com.aniket.melodify.app.ui.player
+
+import android.net.Uri
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.aniket.melodify.app.data.canvas.CanvasArtwork
+import com.aniket.melodify.app.data.canvas.CanvasSource
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CanvasMotionDeviceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun portraitAlbumMotionRendersWhenLayoutDiffersFromIntendedRevealBounds() =
+        render(CanvasSource.APPLE, CanvasContentMode.FIT_PORTRAIT)
+
+    @Test
+    fun songLoopRendersUsingSharedPlayer() =
+        render(CanvasSource.SPOTIFY, CanvasContentMode.CROP)
+
+    private fun render(source: CanvasSource, mode: CanvasContentMode) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File.createTempFile("canvas-test", ".mp4", instrumentation.targetContext.cacheDir)
+        instrumentation.context.assets.open("canvas-motion-fixture.mp4").use { input ->
+            clip.outputStream().use { output -> input.copyTo(output) }
+        }
+        val rendered = AtomicBoolean(false)
+        val visible = AtomicBoolean(false)
+        try {
+            compose.setContent {
+                CanvasArtworkPlayer(
+                    canvas = CanvasArtwork(url = Uri.fromFile(clip).toString(), source = source),
+                    isPlaying = true,
+                    modifier = Modifier.size(190.dp, 257.dp),
+                    contentMode = mode,
+                    portraitRevealBounds = IntSize(8, 8),
+                    onRenderedChanged = { if (it) rendered.set(true) },
+                    onCoverChanged = { if (it > 0.9f) visible.set(true) },
+                )
+            }
+            compose.waitUntil(timeoutMillis = 20_000L) { rendered.get() && visible.get() }
+        } finally {
+            clip.delete()
+        }
+    }
+}

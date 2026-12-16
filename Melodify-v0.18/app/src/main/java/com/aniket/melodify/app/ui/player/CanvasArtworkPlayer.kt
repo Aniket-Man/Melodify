@@ -97,7 +97,6 @@ fun CanvasArtworkPlayer(
     val latestCanvas by rememberUpdatedState(canvas)
     val latestMode by rememberUpdatedState(contentMode)
     val latestPinTop by rememberUpdatedState(alignPortraitTop)
-    val latestRevealSize by rememberUpdatedState(portraitRevealBounds)
     val latestPresentationAlpha by rememberUpdatedState(presentationAlpha)
     val notifyAspect by rememberUpdatedState(onAspectRatioChanged)
     val notifyRendered by rememberUpdatedState(onRenderedChanged)
@@ -257,13 +256,12 @@ fun CanvasArtworkPlayer(
                     ) == true
                     val isPortraitFit = latestMode == CanvasContentMode.FIT_PORTRAIT &&
                         videoAspect > 0f && videoAspect < 1f
-                    val targetBounds = latestRevealSize
                     val view = videoSurfaceView
-                    val boundsMatched = !isPortraitFit || (
-                        targetBounds != IntSize.Zero &&
-                            view?.width == targetBounds.width &&
-                            view.height == targetBounds.height
-                        )
+                    // The actual surface can differ from the requested reveal bounds
+                    // (e.g. fractional dp rounding or inset changes). Its fitted matrix
+                    // is already based on the real size; never hide decoded frames forever.
+                    val boundsMatched = !isPortraitFit ||
+                        (view != null && view.width > 0 && view.height > 0)
 
                     if ((latestMode == CanvasContentMode.CROP || matrixApplied) && boundsMatched) {
                         frameRendered = true
