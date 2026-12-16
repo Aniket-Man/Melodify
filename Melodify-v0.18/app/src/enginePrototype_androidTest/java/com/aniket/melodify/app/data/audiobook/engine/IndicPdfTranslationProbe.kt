@@ -40,7 +40,7 @@ class IndicPdfTranslationProbe {
         assertEquals(1, calls.size)
     }
 
-    @Test fun timesAFullEnglishPdfPageIntoSpokenBengali() = runBlocking {
+    @Test fun timesAFullEnglishPdfPageIntoSpokenBengali() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         PDFBoxResourceLoader.init(context)
         val pdfFile = File.createTempFile("melodify-page-benchmark-", ".pdf", context.cacheDir)
