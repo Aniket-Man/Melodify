@@ -186,4 +186,24 @@ class CanvasMatchingTest {
         assertThat(isSpotifyCanvasRecording("Lutt Le Gaya", requestedArtist, 210_000L,
             "Lutt Le Gaya", listOf("Different Artist"), 210_000L)).isFalse()
     }
+
+    @Test
+    fun albumArtworkAndSongLoopHaveSeparateCacheKeysAndSources() {
+        assertThat(CanvasKind.ALBUM_MOTION.songCacheKey("id")).isNotEqualTo(CanvasKind.SONG_LOOP.songCacheKey("id"))
+        assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.APPLE)).isTrue()
+        assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.TIDAL)).isTrue()
+        assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.SPOTIFY)).isFalse()
+        assertThat(CanvasKind.SONG_LOOP.accepts(CanvasSource.SPOTIFY)).isTrue()
+        assertThat(CanvasKind.SONG_LOOP.accepts(CanvasSource.APPLE)).isFalse()
+    }
+
+    @Test
+    fun albumFallbackRequiresMatchingReleaseAndArtist() {
+        val art = CanvasArtwork("https://example.com/cover.mp4", album = "Dhurandhar",
+            artist = "Shashwat Sachdev", source = CanvasSource.TIDAL)
+        assertThat(art.matchesMotionAlbum("Dhurandhar", "Shashwat Sachdev")).isTrue()
+        assertThat(art.matchesMotionAlbum("Dhurandhar Deluxe", "Shashwat Sachdev")).isFalse()
+        assertThat(art.matchesMotionAlbum("Dhurandhar", "Different Artist")).isFalse()
+        assertThat(art.copy(source = CanvasSource.SPOTIFY).matchesMotionAlbum("Dhurandhar", "Shashwat Sachdev")).isFalse()
+    }
 }

@@ -133,3 +133,23 @@ internal fun isSpotifyCanvasRecording(
     ) return false
     return true
 }
+
+
+/** Album promos and per-recording video loops are not interchangeable. */
+enum class CanvasKind(private val suffix: String) {
+    ANY(""), ALBUM_MOTION("|album-motion"), SONG_LOOP("|song-loop");
+
+    internal fun songCacheKey(trackKey: String): String = "song|$trackKey$suffix"
+
+    internal fun accepts(source: CanvasSource): Boolean = when (this) {
+        ANY -> true
+        ALBUM_MOTION -> source == CanvasSource.APPLE || source == CanvasSource.TIDAL
+        SONG_LOOP -> source == CanvasSource.SPOTIFY
+    }
+}
+
+internal fun CanvasArtwork.matchesMotionAlbum(wantedAlbum: String, wantedArtist: String): Boolean {
+    val albumKey = wantedAlbum.normalizeForMatch()
+    return CanvasKind.ALBUM_MOTION.accepts(source) && albumKey.isNotBlank() &&
+        album?.normalizeForMatch() == albumKey && sameCreditedArtists(wantedArtist, artist.orEmpty())
+}

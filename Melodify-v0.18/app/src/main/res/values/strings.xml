@@ -1608,4 +1608,6 @@
     <string name="settings_crash_reporting_sub">Send crash and error reports to Sentry to help fix bugs</string>
     <string name="reference_lyrics_instrumental">Instrumental</string>
     <string name="reference_lyrics_loading">Looking for lyrics…</string>
+    <string name="settings_song_loop_enabled">Song Loop Video</string>
+    <string name="settings_song_loop_enabled_sub">Show the song’s Spotify loop after the cover when a matched clip is available.</string>
 </resources>

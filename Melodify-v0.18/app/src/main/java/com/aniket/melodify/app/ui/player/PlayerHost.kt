@@ -901,8 +901,11 @@ internal fun ExpandedPlayer(
         lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
         translationLanguage = settings.translationLanguage,
         nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
-        canvas = if (isBook) null else canvas,
-        canvasEnabled = settings.canvasEnabled,
+        canvas = if (isBook) null else canvas?.takeIf {
+            if (it.source == com.aniket.melodify.app.data.canvas.CanvasSource.SPOTIFY) settings.songLoopEnabled
+            else settings.canvasEnabled
+        },
+        canvasEnabled = settings.canvasEnabled || settings.songLoopEnabled,
         canvasFullBleedEnabled = settings.canvasFullBleed,
         canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
         currentTab = currentTab,
