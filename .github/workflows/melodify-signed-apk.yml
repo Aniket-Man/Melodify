@@ -20,7 +20,7 @@ on:
         required: false
         default: ''
   push:
-    branches: [main]
+    branches: [main, qa-melodify-5-4-25-signed]
     paths:
       - 'Melodify-v0.18/**'
       - '.github/workflows/melodify-signed-apk.yml'
@@ -69,7 +69,7 @@ jobs:
       - name: Test audiobook timing and music quality selection
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --tests '*.WavPageTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --no-daemon --stacktrace
       - name: Build signed release APK
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -122,16 +122,8 @@ jobs:
         run: rm -f app/build/signing/release.keystore
 
   publish:
-    # One-time automatic publication for the approved Melodify 5.4.24 update; later releases are manual.
     needs: signed-apk
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-       github.event.repository.private == false &&
-       github.event.before == 'eb98f85b72f4c3ac92878e1290131f338dbcc7fd' &&
-       github.event.head_commit.message == 'Release Melodify 5.4.24 with visible motion artwork and LastWave cache behavior' &&
-       needs.signed-apk.outputs.version_name == '5.4.24' &&
-       needs.signed-apk.outputs.version_code == '65')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -176,14 +168,11 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS.txt)
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 65 and .abi == "arm64-v8a")' dist/melodify-update.json
-            grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
-          fi
+          jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
           ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --draft)
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            ARGS+=(--notes-file release-notes/v5.4.24.md)
+          if [ -f "release-notes/${TAG}.md" ]; then
+            ARGS+=(--notes-file "release-notes/${TAG}.md")
           else
             ARGS+=(--generate-notes)
           fi
