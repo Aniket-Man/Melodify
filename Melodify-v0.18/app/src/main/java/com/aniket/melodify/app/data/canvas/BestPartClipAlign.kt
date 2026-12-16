@@ -17,22 +17,26 @@ import kotlinx.coroutines.ensureActive
 /** Match short audio landmarks, not absolute track times. PCM stays in-memory. */
 internal object BestPartClipAlign {
     private const val FRAME_MS = 120L
+    private const val HOP_MS = 30L
+    private const val EXCLUSION_HOPS = 10
     private const val QUERY_MS = 7_200L
     private const val SEARCH_MS = 42_000L
     private val bands = doubleArrayOf(110.0, 165.0, 247.0, 370.0, 554.0, 831.0, 1245.0, 1867.0)
 
-    suspend fun align(context: Context, source: Uri, reference: Uri, referenceStartMs: Long): Long? {
+    suspend fun align(context: Context, source: Uri, reference: Uri, referenceStartMs: Long, report: (String) -> Unit = {}): Long? {
         if (referenceStartMs !in 0L..28_800_000L ||
             source.scheme != "content" || reference.scheme != "content") return null
         val from = (referenceStartMs - SEARCH_MS).coerceAtLeast(0)
         val offset = referenceStartMs - from
         val query = decode(context, reference, referenceStartMs, QUERY_MS)
         val candidate = decode(context, source, from, offset + SEARCH_MS + QUERY_MS)
-        return match(query, candidate)?.let { from + it * FRAME_MS }
+        android.util.Log.d("BestPartClipAlign", "decoded windows query=${query.size} candidate=${candidate.size}")
+        report("query size=${query.size}, candidate size=${candidate.size}")
+        return match(query, candidate, report)?.let { from + it * HOP_MS }
     }
 
     /** Unit feature vectors, no match for ambiguous/repeated sections or insufficient evidence. */
-    internal fun match(query: List<DoubleArray>, candidate: List<DoubleArray>): Int? {
+    internal fun match(query: List<DoubleArray>, candidate: List<DoubleArray>, report: (String) -> Unit = {}): Int? {
         if (query.size < 40 || candidate.size < query.size) return null
         val scored = (0..candidate.size - query.size).map { start ->
             var sum = 0.0
@@ -47,7 +51,8 @@ internal object BestPartClipAlign {
             start to if (count >= query.size * 0.75) sum / count else -1.0
         }
         val top = scored.maxByOrNull { it.second } ?: return null
-        val alternate = scored.filter { kotlin.math.abs(it.first - top.first) > 5 }.maxOfOrNull { it.second } ?: -1.0
+        val alternate = scored.filter { kotlin.math.abs(it.first - top.first) > EXCLUSION_HOPS }.maxOfOrNull { it.second } ?: -1.0
+        report("score=${top.second} at ${top.first}, alternate=$alternate")
         return top.first.takeIf { top.second >= 0.91 && top.second - alternate >= 0.04 }
     }
 
@@ -65,6 +70,9 @@ internal object BestPartClipAlign {
             val startUs = startMs * 1000
             val endUs = (startMs + lengthMs) * 1000
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
+                return rawPcm(extractor, inputFormat, startUs, endUs)
+            }
             val decoder = MediaCodec.createDecoderByType(mime)
             codec = decoder
             decoder.configure(inputFormat, null, null, 0)
@@ -130,7 +138,7 @@ internal object BestPartClipAlign {
                             samples[fill++] = (mono / channels) / 32768f
                             if (fill == samples.size) {
                                 result.add(features(samples, rate.toDouble() / stride))
-                                fill = 0
+                                fill = carryWindow(samples)
                             }
                         }
                     }
@@ -146,6 +154,51 @@ internal object BestPartClipAlign {
         finally {
             try { codec?.release() } finally { extractor.release() }
         }
+    }
+
+    private suspend fun rawPcm(extractor: MediaExtractor, format: MediaFormat, startUs: Long, endUs: Long): List<DoubleArray> {
+        val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        if (rate !in 8_000..192_000 || channels !in 1..8) return emptyList()
+        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+            format.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) return emptyList()
+        val stride = (rate / 8_000).coerceAtLeast(1)
+        val samples = FloatArray((rate * FRAME_MS / (1000 * stride)).toInt())
+        val pcm = java.nio.ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.LITTLE_ENDIAN)
+        val output = ArrayList<DoubleArray>()
+        var counter = 0
+        var fill = 0
+        while (extractor.sampleTime in 0L until endUs) {
+            currentCoroutineContext().ensureActive()
+            val pts = extractor.sampleTime
+            pcm.clear()
+            val bytes = extractor.readSampleData(pcm, 0)
+            if (bytes <= 0 || bytes > pcm.capacity()) break
+            pcm.position(0)
+            pcm.limit(bytes)
+            var index = 0
+            while (pcm.remaining() >= channels * 2) {
+                val us = pts + (index++).toLong() * 1_000_000L / rate
+                var mono = 0
+                repeat(channels) { mono += pcm.getShort().toInt() }
+                if (us < startUs) continue
+                if (us >= endUs) break
+                if (counter++ % stride != 0) continue
+                samples[fill++] = (mono / channels) / 32768f
+                if (fill == samples.size) {
+                    output.add(features(samples, rate.toDouble() / stride))
+                    fill = carryWindow(samples)
+                }
+            }
+            if (!extractor.advance()) break
+        }
+        return output
+    }
+
+    private fun carryWindow(samples: FloatArray): Int {
+        val hop = (samples.size * HOP_MS / FRAME_MS).toInt().coerceAtLeast(1)
+        samples.copyInto(samples, destinationOffset = 0, startIndex = hop)
+        return samples.size - hop
     }
 
     private fun features(pcm: FloatArray, rate: Double): DoubleArray {
