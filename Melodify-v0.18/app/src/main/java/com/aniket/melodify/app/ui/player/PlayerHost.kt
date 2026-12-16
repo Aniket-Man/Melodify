@@ -206,6 +206,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -935,6 +936,7 @@ internal fun PlayerArtwork(
     pausedForTransition: Boolean = false,
     transformations: List<coil.transform.Transformation> = emptyList(),
     onAspectRatioChanged: (Float) -> Unit = {},
+    sleeveElevation: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     // The sleeve cover and its canvas are stacked in the same bounds: the
     // cover is the placeholder while the video loads, then hands the pixels
@@ -948,11 +950,15 @@ internal fun PlayerArtwork(
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val frame = if (fitCover && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
-            val width = minOf(maxWidth, maxHeight * coverAspect)
-            Modifier.size(width, width / coverAspect)
+            val size = measureArtworkSleeve(maxWidth.value, maxHeight.value, coverAspect)
+            Modifier.size(size.width.dp, size.height.dp)
         } else Modifier.fillMaxSize()
-        Box(frame.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(corner)
+        Box(
+            frame.shadow(sleeveElevation, shape, clip = false)
+                .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
             ArtworkImage(
                 name = track.title,
                 artist = track.artist,
