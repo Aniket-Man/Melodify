@@ -247,7 +247,7 @@ internal class AudiobookPlayback @Inject constructor(
                 _preparing.value = false
                 return@launch
             }
-            val mithi = book.isPdf && PdfRendition.parse(selectedVoice).mithi
+            val mithi = book.isPdf && runCatching { PdfRendition.parse(selectedVoice).mithi }.getOrDefault(false)
             val fresh = book.isPdf && chapter == null && active == null && saved == null
             val index = chapter ?: active?.index ?: saved?.section
                 ?: if (mithi && fresh) pdfNarrationStart(book) else book.firstReadablePage
@@ -282,16 +282,8 @@ internal class AudiobookPlayback @Inject constructor(
                     } else null
                     val clipOffset = storedPiece != null
                     if (mithi && !clipOffset) {
-                        val startup = mithiStartupPages(index, book.pages, fresh)
-                        for (page in startup) {
-                            try {
-                                library.preparePage(book, page, target, selectedVoice)
-                            } catch (failure: BookException) {
-                                if (page == index) throw failure
-                                // A blank or unavailable second page must not block a playable first page.
-                                break
-                            }
-                        }
+                        // Start only the selected full page. Start the ahead window after playback starts.
+                        library.preparePage(book, index, target, selectedVoice)
                         val prepared = library.preparedPage(book, index, target, selectedVoice)
                             ?: throw BookException("The prepared page couldn’t be read.")
                         val needsAnchor = paragraph != null || switching ||

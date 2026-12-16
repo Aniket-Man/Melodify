@@ -600,38 +600,45 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
                     } else {
                         val source = sourcePage(book, index)
                         currentCoroutineContext().ensureActive()
-                        val paragraphs = mutableListOf<String>()
-                        val offsets = mutableListOf<Long>()
-                        val cues = mutableListOf<SpeechCue>()
-                        val sourceCues = mutableListOf<SpeechCue>()
-                        WavPage(staged).use { wav ->
-                            source.indices.forEach { part ->
-                                currentCoroutineContext().ensureActive()
-                                if (shouldYield()) throw YieldOfflineNarration()
-                                val clip = preparePassage(book, index, part, language, voice)
-                                val meta = readPrepared(clip)
-                                val spoken = meta?.narratedText?.singleOrNull()
-                                    ?: throw BookException("The prepared narration couldn’t be read.")
-                                retainAudio(clip)
-                                try {
-                                    val start = wav.durationMs
-                                    offsets += start
-                                    wav.append(clip)
-                                    cues += meta?.cues.orEmpty().map { it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs) }
-                                    sourceCues += meta?.sourceCues.orEmpty().map {
-                                        it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs)
+                        val rendition = PdfRendition.parse(voice)
+                        if (rendition.mithi) {
+                            // Open the offline model once per page, not once for every paragraph.
+                            val page = prepareMithiPage(book, index, source, language, rendition, staged, shouldYield)
+                            stagedMeta.writeText(json.encodeToString(page))
+                        } else {
+                            val paragraphs = mutableListOf<String>()
+                            val offsets = mutableListOf<Long>()
+                            val cues = mutableListOf<SpeechCue>()
+                            val sourceCues = mutableListOf<SpeechCue>()
+                            WavPage(staged).use { wav ->
+                                source.indices.forEach { part ->
+                                    currentCoroutineContext().ensureActive()
+                                    if (shouldYield()) throw YieldOfflineNarration()
+                                    val clip = preparePassage(book, index, part, language, voice)
+                                    val meta = readPrepared(clip)
+                                    val spoken = meta?.narratedText?.singleOrNull()
+                                        ?: throw BookException("The prepared narration couldn’t be read.")
+                                    retainAudio(clip)
+                                    try {
+                                        val start = wav.durationMs
+                                        offsets += start
+                                        wav.append(clip)
+                                        cues += meta?.cues.orEmpty().map { it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs) }
+                                        sourceCues += meta?.sourceCues.orEmpty().map {
+                                            it.copy(paragraph = part, fromMs = start + it.fromMs, untilMs = start + it.untilMs)
+                                        }
+                                        paragraphs += spoken
+                                    } finally {
+                                        releaseAudio(clip)
                                     }
-                                    paragraphs += spoken
-                                } finally {
-                                    releaseAudio(clip)
                                 }
+                                wav.finish()
                             }
-                            wav.finish()
+                            stagedMeta.writeText(json.encodeToString(PreparedPage(
+                                source, offsets, paragraphs, cues, cues.maxOfOrNull(SpeechCue::precision) ?: TimingPrecision.PARAGRAPH,
+                                sourceCues = sourceCues,
+                            )))
                         }
-                        stagedMeta.writeText(json.encodeToString(PreparedPage(
-                            source, offsets, paragraphs, cues, cues.maxOfOrNull(SpeechCue::precision) ?: TimingPrecision.PARAGRAPH,
-                            sourceCues = sourceCues,
-                        )))
                     }
                     currentCoroutineContext().ensureActive()
                     if (!staged.renameTo(output) || !stagedMeta.renameTo(pageMeta(output))) {
@@ -645,6 +652,40 @@ class AudiobookLibrary @Inject constructor(@ApplicationContext private val conte
                 }
             }
         }
+
+    private suspend fun prepareMithiPage(
+        book: Audiobook, index: Int, source: List<String>, language: String, rendition: PdfRendition,
+        staged: File, shouldYield: () -> Boolean,
+    ): PreparedPage {
+        val speaker = rendition.voice ?: throw BookException("Choose a Mithi Edge voice.")
+        val languageTag = java.util.Locale.forLanguageTag(book.language)
+        val spoken = mutableListOf<String>()
+        val translatedRanges = mutableListOf<List<IntRange>>()
+        val sourceByStart = mutableListOf<Map<Int, IntRange>>()
+        for (paragraph in source) {
+            currentCoroutineContext().ensureActive()
+            if (shouldYield()) throw YieldOfflineNarration()
+            val originalRanges = sentenceRanges(paragraph, languageTag).ifEmpty { listOf(paragraph.indices) }
+            val units = translated(book, index, originalRanges.map(paragraph::substring), language, rendition)
+            var offset = 0
+            val ranges = units.map { unit ->
+                (offset until offset + unit.length).also { offset += unit.length + 1 }
+            }
+            spoken += units.joinToString(" ")
+            translatedRanges += ranges
+            sourceByStart += ranges.mapIndexed { i, range -> range.first to originalRanges[i] }.toMap()
+        }
+        if (shouldYield()) throw YieldOfflineNarration()
+        val timing = nativePdf.synthesize(spoken, translatedRanges, language, speaker, staged)
+        val original = timing.cues.mapNotNull { cue ->
+            if (cue.precision != TimingPrecision.SENTENCE) return@mapNotNull null
+            val range = sourceByStart.getOrNull(cue.paragraph)?.get(cue.start) ?: return@mapNotNull null
+            cue.copy(start = range.first, end = range.last + 1)
+        }
+        return PreparedPage(source, timing.paragraphs, spoken, timing.cues,
+            timing.cues.maxOfOrNull(SpeechCue::precision) ?: TimingPrecision.PARAGRAPH,
+            sourceCues = original)
+    }
 
     private suspend fun translated(
         book: Audiobook, index: Int, source: List<String>, language: String, rendition: PdfRendition,

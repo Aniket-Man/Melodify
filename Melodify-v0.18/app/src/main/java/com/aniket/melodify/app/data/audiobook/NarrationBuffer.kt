@@ -55,8 +55,3 @@ internal fun pdfNarrationStart(book: Audiobook): Int {
         ?: headings.firstOrNull { intro.containsMatchIn(it.title.trim()) }?.page
         ?: book.firstReadablePage
 }
-
-internal fun mithiStartupPages(index: Int, pageCount: Int, fresh: Boolean): IntRange {
-    if (index !in 0 until pageCount) return IntRange.EMPTY
-    return index..(index + if (fresh && index < pageCount - 1) 1 else 0)
-}

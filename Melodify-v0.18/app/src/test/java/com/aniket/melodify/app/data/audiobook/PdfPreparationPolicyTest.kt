@@ -56,10 +56,7 @@ class PdfPreparationPolicyTest {
         assertTrue(!hasBookPreloadBuffer(11_999, 12_000, 12_000, 1f))
     }
 
-    @Test fun mithiPreparesTwoPagesThenLooksAheadFourWithoutRunningPastTheBook() {
-        assertEquals(8..9, mithiStartupPages(8, 100, fresh = true))
-        assertEquals(8..8, mithiStartupPages(8, 9, fresh = true))
-        assertEquals(8..8, mithiStartupPages(8, 100, fresh = false))
+    @Test fun mithiLooksAheadFourWithoutRunningPastTheBook() {
         assertEquals(9..12, narrationLookAhead(8, 100, MITHI_READY_PAGES))
         assertEquals(9..10, narrationLookAhead(8, 11, MITHI_READY_PAGES))
     }
