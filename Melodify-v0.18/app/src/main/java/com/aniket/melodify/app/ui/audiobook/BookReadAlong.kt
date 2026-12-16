@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -445,7 +446,7 @@ private fun PageHighlighter(
     val pulse = rememberPdfGlowPulse(style)
     val weights = remember(rects) { rects.map { it.right - it.left } }
     val total = remember(weights) { weights.sum() }
-    Canvas(modifier) {
+    Canvas(modifier.testTag("pdf-printed-marker")) {
         val fraction = sentence?.let { markerProgress(positionMs(), it.fromMs, it.untilMs) } ?: 1f
         var remaining = total * fraction
         rects.forEachIndexed { i, rect ->
