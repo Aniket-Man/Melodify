@@ -1,5 +1,6 @@
 package com.aniket.melodify.app.ui.audiobook
 
+import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -19,6 +20,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aniket.melodify.app.MainActivity
+import com.aniket.melodify.app.MainShellActivity
 import com.aniket.melodify.app.data.audiobook.*
 import com.aniket.melodify.app.data.local.NowPlayingDesign
 import com.aniket.melodify.app.data.local.SeekbarStyle
@@ -60,7 +62,7 @@ class PdfReaderPlaybackUiTest {
         val voice = "@pdf1:indic:mithi:anirban"
         val audioRoot = File(ctx.cacheDir, "audiobook-pages/" + id)
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            ActivityScenario.launch<MainShellActivity>(Intent(ctx, MainActivity::class.java)).use { scenario ->
                 lateinit var vm: AudiobooksViewModel
                 scenario.onActivity { activity ->
                     vm = ViewModelProvider(activity)[AudiobooksViewModel::class.java]
