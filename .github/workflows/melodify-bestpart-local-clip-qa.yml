@@ -38,4 +38,4 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: cd Melodify-v0.18 && ./gradlew :app:connectedDebugAndroidTest -PtargetAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.aniket.melodify.app.data.canvas.BestPartClipDeviceTest --no-daemon --stacktrace
+          script: cd Melodify-v0.18 && ./gradlew :app:testDebugUnitTest -PtargetAbis=x86_64 --tests '*.BestPartClipAlignTest' --no-daemon && ./gradlew :app:connectedDebugAndroidTest -PtargetAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.aniket.melodify.app.data.canvas.BestPartClipDeviceTest --no-daemon --stacktrace

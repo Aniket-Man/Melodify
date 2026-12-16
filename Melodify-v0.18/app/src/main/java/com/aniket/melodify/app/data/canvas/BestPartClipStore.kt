@@ -36,6 +36,15 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
+    suspend fun align(source: Uri, reference: Uri, referenceStartMs: Long): Long? =
+        io.withLock {
+            try {
+                withTimeout(15_000) {
+                    withContext(Dispatchers.IO) { BestPartClipAlign.align(app, source, reference, referenceStartMs) }
+                }
+            } catch (_: TimeoutCancellationException) { null }
+        }
+
     suspend fun prepare(
         trackKey: String,
         source: Uri,
