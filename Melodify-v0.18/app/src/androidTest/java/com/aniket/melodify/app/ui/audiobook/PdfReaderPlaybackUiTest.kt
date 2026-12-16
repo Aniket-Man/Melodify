@@ -1,10 +1,8 @@
 package com.aniket.melodify.app.ui.audiobook
 
-import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -13,14 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.aniket.melodify.app.MainActivity
-import com.aniket.melodify.app.MainShellActivity
 import com.aniket.melodify.app.data.audiobook.*
 import com.aniket.melodify.app.data.local.NowPlayingDesign
 import com.aniket.melodify.app.data.local.SeekbarStyle
@@ -39,7 +34,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PdfReaderPlaybackUiTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ReaderQaActivity>()
     @Test fun normalThemeFollowsAudioFromPageOneToPageTwo() = verify(false)
     @Test fun glassThemeFollowsAudioFromPageOneToPageTwo() = verify(true)
 
@@ -61,10 +56,10 @@ class PdfReaderPlaybackUiTest {
         val voice = "@pdf1:indic:mithi:anirban"
         val audioRoot = File(ctx.cacheDir, "audiobook-pages/" + id)
         try {
-            ActivityScenario.launch<MainShellActivity>(Intent(ctx, MainActivity::class.java)).use { scenario ->
+            run {
                 lateinit var vm: AudiobooksViewModel
-                scenario.onActivity { activity ->
-                    vm = ViewModelProvider(activity)[AudiobooksViewModel::class.java]
+                compose.runOnUiThread {
+                    vm = ViewModelProvider(compose.activity)[AudiobooksViewModel::class.java]
                 }
                 val book = runBlocking {
                     val staging = File(ctx.noBackupFilesDir, "audiobooks/documents/pending").apply { mkdirs() }
@@ -72,8 +67,8 @@ class PdfReaderPlaybackUiTest {
                     vm.library.save(Audiobook(id, "Two-page reader fixture", "", "en",
                         document = Uri.fromFile(imported).toString(), pages = 2))
                 }
-                scenario.onActivity { activity ->
-                    activity.setContent {
+                run {
+                    compose.setContent {
                         val state by vm.playback.player.stateWithoutProgress.collectAsStateWithLifecycle()
                         CompositionLocalProvider(LocalLiquidGlass provides glass) {
                             MaterialTheme {
@@ -102,7 +97,7 @@ class PdfReaderPlaybackUiTest {
                         TimingPrecision.SENTENCE, sourceCues = listOf(speech.copy(end = text.length)))
                     File(pcmFile.parentFile, pcmFile.nameWithoutExtension + ".json").writeText(Json.encodeToString(timing))
                 }
-                scenario.onActivity { vm.playback.play(book, language = "bn", voice = voice) }
+                compose.runOnUiThread { vm.playback.play(book, language = "bn", voice = voice) }
                 try {
                     await(hasTestTag("reader-root"))
                     await(hasContentDescription("Original PDF page 1"))
@@ -124,7 +119,7 @@ class PdfReaderPlaybackUiTest {
                 await(hasContentDescription("Original PDF page 2"))
                 compose.onNodeWithContentDescription("Original PDF page 1").assertDoesNotExist()
                 await(hasTestTag("pdf-printed-marker"))
-                scenario.onActivity { vm.playback.player.pause() }
+                compose.runOnUiThread { vm.playback.player.pause() }
             }
         } finally {
             audioRoot.deleteRecursively()
