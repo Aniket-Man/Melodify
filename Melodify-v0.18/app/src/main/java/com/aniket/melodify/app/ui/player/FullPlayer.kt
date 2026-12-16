@@ -2104,11 +2104,8 @@ internal fun FullPlayer(
                                                 label = "artworkPlayingScale",
                                             )
 
-                                            Surface(
-                                                shape = RoundedCornerShape(22.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f * sleeveAlpha),
-                                                tonalElevation = 6.dp * sleeveAlpha,
-                                                shadowElevation = if (state.isPlaying) 28.dp * sleeveAlpha else 12.dp * sleeveAlpha,
+                                            // Reserve the same space, but let the image's actual bounds own the card.
+                                            Box(
                                                 modifier = Modifier
                                                     .size(artworkSize)
                                                     .graphicsLayer {
@@ -2127,6 +2124,7 @@ internal fun FullPlayer(
                                                     isPlaying = state.isPlaying,
                                                     pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
                                                     onAspectRatioChanged = { canvasAspect = it },
+                                                    sleeveElevation = if (state.isPlaying) 28.dp else 12.dp,
                                                 )
                                             }
                                             }

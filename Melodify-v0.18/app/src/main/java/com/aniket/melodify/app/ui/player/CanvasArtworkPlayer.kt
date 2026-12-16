@@ -22,6 +22,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import java.util.Locale
 private const val LOG_TAG = "CanvasArtworkPlayer"
 private const val SURFACE_REPAINT_WAIT_MS = 700L
 private const val FADE_IN_DURATION_MS = 320
+
+internal val LocalCanvasPlaybackFailure = staticCompositionLocalOf<(CanvasArtwork) -> Unit> { {} }
 
 enum class CanvasContentMode {
     CROP,
@@ -99,6 +102,7 @@ fun CanvasArtworkPlayer(
     val notifyAspect by rememberUpdatedState(onAspectRatioChanged)
     val notifyRendered by rememberUpdatedState(onRenderedChanged)
     val notifyCover by rememberUpdatedState(onCoverChanged)
+    val notifyFailure by rememberUpdatedState(LocalCanvasPlaybackFailure.current)
 
     val exoPlayer = remember { buildCanvasExoPlayer(appContext) }
 
@@ -137,6 +141,7 @@ fun CanvasArtworkPlayer(
                 } else {
                     Log.w(LOG_TAG, "Canvas playback error: ${error.message}")
                     frameRendered = false
+                    notifyFailure(latestCanvas)
                 }
             }
         }

@@ -14,6 +14,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.protobuf.ProtoBuf
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -102,8 +104,8 @@ class SpotifyCanvas @Inject constructor(
             CanvasArtwork(
                 url = canvasUrl,
                 tallUrl = canvasUrl,
-                title = title,
-                artist = artist,
+                title = trackTitle,
+                artist = trackArtist,
                 album = album,
                 source = CanvasSource.SPOTIFY,
             )
@@ -140,19 +142,13 @@ class SpotifyCanvas @Inject constructor(
             val items = parsed?.tracks?.items.orEmpty()
             if (items.isEmpty()) return@use null
 
-            val bestMatch = if (durationMs != null && durationMs > 0) {
-                items.minByOrNull { item ->
-                    val itemDuration = item.duration_ms ?: 0L
-                    if (itemDuration > 0) abs(itemDuration - durationMs) else Long.MAX_VALUE
-                } ?: items.firstOrNull()
-            } else {
-                items.firstOrNull { item ->
-                    val itemName = item.name.orEmpty()
-                    itemName.equals(title, ignoreCase = true) ||
-                        itemName.normalizeForMatch() == title.normalizeForMatch()
-                } ?: items.firstOrNull()
-            }
-            bestMatch?.id
+            items.asSequence().filter { item ->
+                isSpotifyCanvasRecording(title, artist, durationMs, item.name,
+                    item.artists.mapNotNull { it.name }, item.duration_ms ?: item.durationMs)
+            }.minByOrNull { item ->
+                val length = item.duration_ms ?: item.durationMs
+                if (durationMs != null && length != null) abs(length - durationMs) else Long.MAX_VALUE
+            }?.id
         }
     }
 
@@ -174,7 +170,7 @@ class SpotifyCanvas @Inject constructor(
 
         // 1. Primary: searchTracks Pathfinder query (SimpMusic method, returns full track details & duration)
         for (query in candidateQueries) {
-            val variables = """{"searchTerm":"$query","offset":0,"limit":5,"numberOfTopResults":5,"includeAudiobooks":false,"includePreReleases":false}"""
+            val variables = spotifyCanvasSearchVariables(query, primary = true)
             val extensions = """{"persistedQuery":{"version":1,"sha256Hash":"$HASH_SEARCH_TRACKS"}}"""
             val url = "$PATHFINDER_ENDPOINT?operationName=searchTracks" +
                 "&variables=${Uri.encode(variables)}&extensions=${Uri.encode(extensions)}"
@@ -207,7 +203,7 @@ class SpotifyCanvas @Inject constructor(
             }
 
             if (items.isNotEmpty()) {
-                val match = pickBestTrack(items, title, durationMs)
+                val match = pickBestTrack(items, title, artist, durationMs)
                 if (match != null) return match
             }
         }
@@ -215,7 +211,7 @@ class SpotifyCanvas @Inject constructor(
         // 2. Fallback: assistedCurationSearch via WebPlayer
         val hash = searchHash()
         for (query in candidateQueries) {
-            val variables = """{"term":"$query","offset":0,"limit":3,"numberOfTopResults":3}"""
+            val variables = spotifyCanvasSearchVariables(query, primary = false)
             val extensions = """{"persistedQuery":{"version":1,"sha256Hash":"$hash"}}"""
 
             for (endpoint in SEARCH_ENDPOINTS) {
@@ -245,7 +241,7 @@ class SpotifyCanvas @Inject constructor(
                 }
 
                 if (items.isNotEmpty()) {
-                    val match = pickBestTrack(items, title, durationMs)
+                    val match = pickBestTrack(items, title, artist, durationMs)
                     if (match != null) return match
                 }
             }
@@ -263,20 +259,17 @@ class SpotifyCanvas @Inject constructor(
     private fun pickBestTrack(
         items: List<SpotifySearchResponse.Data.Search.TracksV2.Items.Item.TrackData>,
         title: String,
+        artist: String,
         durationMs: Long?,
-    ): SpotifySearchResponse.Data.Search.TracksV2.Items.Item.TrackData? {
-        if (durationMs != null && durationMs > 0) {
-            return items.minByOrNull { item ->
-                val itemDuration = item.duration?.totalMilliseconds?.toLong() ?: 0L
-                if (itemDuration > 0) abs(itemDuration - durationMs) else Long.MAX_VALUE
-            } ?: items.firstOrNull()
+    ): SpotifySearchResponse.Data.Search.TracksV2.Items.Item.TrackData? =
+        items.asSequence().filter { item ->
+            isSpotifyCanvasRecording(title, artist, durationMs, item.name,
+                item.artists?.items.orEmpty().mapNotNull { it.profile?.name },
+                item.duration?.totalMilliseconds?.toLong())
+        }.minByOrNull { item ->
+            val length = item.duration?.totalMilliseconds?.toLong()
+            if (durationMs != null && length != null) abs(length - durationMs) else Long.MAX_VALUE
         }
-        return items.firstOrNull { item ->
-            val itemName = item.name.orEmpty()
-            itemName.equals(title, ignoreCase = true) ||
-                itemName.normalizeForMatch() == title.normalizeForMatch()
-        } ?: items.firstOrNull()
-    }
 
     /**
      * The hash of the search operation, read out of the web player.
@@ -405,17 +398,8 @@ class SpotifyCanvas @Inject constructor(
                 ProtoBuf.decodeFromByteArray<CanvasResponse>(respBytes)
             }.getOrNull()
             val canvases = canvasResp?.canvases?.filter { !it.canvasUrl.isNullOrBlank() }.orEmpty()
-            val exact = canvases.firstOrNull { it.trackUri == trackUri }
-            val parsedUrl = (exact ?: canvases.firstOrNull())?.canvasUrl
-            if (!parsedUrl.isNullOrBlank()) {
-                return@use parsedUrl
-            }
-
-            // Fallback: direct binary/text regex scan for mp4 canvas URL if protobuf decoding missed a tag
-            val directMatch = Regex("""https://[^\x00-\x20"']+\.mp4[^\x00-\x20"']*""")
-                .find(String(respBytes, Charsets.ISO_8859_1))
-                ?.value
-            directMatch
+            // Refuse unlabelled or wrong-track clips; the query fallback still runs.
+            canvases.firstOrNull { it.trackUri == trackUri }?.canvasUrl
         }
     }
 
@@ -464,3 +448,14 @@ class SpotifyCanvas @Inject constructor(
         )
     }
 }
+
+internal fun spotifyCanvasSearchVariables(query: String, primary: Boolean): String = buildJsonObject {
+    put(if (primary) "searchTerm" else "term", query)
+    put("offset", 0)
+    put("limit", 8)
+    put("numberOfTopResults", 8)
+    if (primary) {
+        put("includeAudiobooks", false)
+        put("includePreReleases", false)
+    }
+}.toString()

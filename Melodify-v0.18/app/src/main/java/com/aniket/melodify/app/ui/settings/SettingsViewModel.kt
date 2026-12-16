@@ -191,7 +191,7 @@ class SettingsViewModel @Inject constructor(
     fun setSpotifyCanvasEnabled(enabled: Boolean) {
         viewModelScope.launch {
             spotifyPreferences.setCanvasEnabled(enabled)
-            settingsPreferences.setCanvasEnabled(enabled)
+            settingsPreferences.setSongLoopEnabled(enabled)
             if (enabled) {
                 spotifyPreferences.setPreferSpotifyCanvas(true)
             }
@@ -643,6 +643,7 @@ class SettingsViewModel @Inject constructor(
         settingsPreferences.setMenuBlur(false)
         settingsPreferences.setNowPlayingMediaGlassEnabled(false)
         settingsPreferences.setCanvasEnabled(false)
+        settingsPreferences.setSongLoopEnabled(false)
     }
     fun setLiquidGlass(enabled: Boolean) = launchSettingsAction("update Liquid Glass") { themeRepository.setLiquidGlass(enabled) }
     fun setMd3NavBar(enabled: Boolean) = launchSettingsAction("update MD3 Navigation Bar") { themeRepository.setMd3NavBar(enabled) }
@@ -1011,6 +1012,8 @@ class SettingsViewModel @Inject constructor(
     fun setCanvasEnabled(enabled: Boolean) = launchSettingsAction("update canvas enabled setting") {
         settingsPreferences.setCanvasEnabled(enabled)
     }
+    fun setSongLoopEnabled(enabled: Boolean) = setSpotifyCanvasEnabled(enabled)
+
     fun setCanvasFullBleed(enabled: Boolean) = launchSettingsAction("update canvas full-bleed setting") {
         settingsPreferences.setCanvasFullBleed(enabled)
     }

@@ -206,6 +206,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -869,59 +870,64 @@ internal fun ExpandedPlayer(
         currentTrack.toGeneratedTrack().isLikedIn(likedTrackKeys)
     val youTubeLiked by viewModel.youTubeLiked.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.liveLyricsOffsetMs.collectAsStateWithLifecycle()
-    FullPlayer(
-        state = if (isBook) state.copy(current = displayTrack) else state,
-        progressState = viewModel.progressState,
-        player = viewModel.player,
-        lyricsState = if (isBook) LyricsUiState.Idle else lyricsState,
-        lyricsProviderStatuses = lyricsProviderStatuses,
-        onProbeLyricsProviders = viewModel::probeLyricsProviders,
-        lyricsStyle = settings.lyricsStyle,
-        onSetLyricsStyle = viewModel::setLyricsStyle,
-        seekbarStyle = settings.seekbarStyle,
-        wavySeekbarEnabled = settings.wavySeekbarEnabled,
-        nowPlayingBackgroundStyle = settings.nowPlayingBackgroundStyle,
-        nowPlayingMediaGlassEnabled = settings.nowPlayingMediaGlassEnabled,
-        nowPlayingDesign = settings.nowPlayingDesign,
-        useTrackMenuBlur = settings.useMenuBlur,
-        autoplaySimilarEnabled = !isBook && settings.autoplaySimilarEnabled,
-        onSetAutoplaySimilarEnabled = viewModel::setPlayerAutoplay,
-        musicVideoFullBleed = settings.musicVideoFullBleed,
-        nowPlayingMonetMode = settings.nowPlayingMonetMode,
-        nowPlayingMonetColorHex = settings.nowPlayingMonetColorHex,
-        rotatingBackgroundEnabled = settings.rotatingBackgroundEnabled,
-        fluidBeatSyncEnabled = settings.fluidBeatSyncEnabled,
-        lyricsOffsetMs = lyricsOffsetMs,
-        onSetLyricsOffsetMs = if (isBook) null else viewModel::setLyricsOffsetMs,
-        lyricsFontScale = settings.lyricsFontScale,
-        onSetLyricsFontScale = viewModel::setLyricsFontScale,
-        lyricsCentered = settings.lyricsCentered,
-        onSetLyricsCentered = viewModel::setLyricsCentered,
-        lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
-        translationLanguage = settings.translationLanguage,
-        nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
-        canvas = if (isBook) null else canvas,
-        canvasEnabled = settings.canvasEnabled,
-        canvasFullBleedEnabled = settings.canvasFullBleed,
-        canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
-        currentTab = currentTab,
-        onTabChange = { tab -> if (!isBook || tab != FullPlayerTab.LYRICS || bookActions?.reader != null) onTabChange(tab) },
-        playerLyrics = !isBook && playerLyrics,
-        onPlayerLyricsChange = { open -> if (isBook) { if (open && bookActions?.reader != null) onTabChange(FullPlayerTab.LYRICS) } else onPlayerLyricsChange(open) },
-        onRetryLyrics = onRetryLyrics,
-        onCollapse = onCollapse,
-        onOpenArtist = { name -> if (isBook) bookActions?.author?.invoke() else onOpenArtist(name) },
-        isLiked = isLiked,
-        // One saved state drives the heart and YouTube sync.
-        onToggleLiked = { if (!isBook) currentTrack?.let(viewModel::toggleLiked) },
-        onDoubleTapLike = { if (!isBook) currentTrack?.let(viewModel::like) },
-        youTubeLiked = if (isBook) null else youTubeLiked,
-        onToggleYouTubeLike = { if (!isBook) currentTrack?.let(viewModel::toggleYouTubeLike) },
-        onDragStatusChange = onDragStatusChange,
-        isOpen = isOpen,
-        onSelectLyricsProvider = viewModel::selectLyricsProvider,
-        onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
-    )
+    CompositionLocalProvider(LocalCanvasPlaybackFailure provides viewModel::onCanvasPlaybackFailed) {
+        FullPlayer(
+            state = if (isBook) state.copy(current = displayTrack) else state,
+            progressState = viewModel.progressState,
+            player = viewModel.player,
+            lyricsState = if (isBook) LyricsUiState.Idle else lyricsState,
+            lyricsProviderStatuses = lyricsProviderStatuses,
+            onProbeLyricsProviders = viewModel::probeLyricsProviders,
+            lyricsStyle = settings.lyricsStyle,
+            onSetLyricsStyle = viewModel::setLyricsStyle,
+            seekbarStyle = settings.seekbarStyle,
+            wavySeekbarEnabled = settings.wavySeekbarEnabled,
+            nowPlayingBackgroundStyle = settings.nowPlayingBackgroundStyle,
+            nowPlayingMediaGlassEnabled = settings.nowPlayingMediaGlassEnabled,
+            nowPlayingDesign = settings.nowPlayingDesign,
+            useTrackMenuBlur = settings.useMenuBlur,
+            autoplaySimilarEnabled = !isBook && settings.autoplaySimilarEnabled,
+            onSetAutoplaySimilarEnabled = viewModel::setPlayerAutoplay,
+            musicVideoFullBleed = settings.musicVideoFullBleed,
+            nowPlayingMonetMode = settings.nowPlayingMonetMode,
+            nowPlayingMonetColorHex = settings.nowPlayingMonetColorHex,
+            rotatingBackgroundEnabled = settings.rotatingBackgroundEnabled,
+            fluidBeatSyncEnabled = settings.fluidBeatSyncEnabled,
+            lyricsOffsetMs = lyricsOffsetMs,
+            onSetLyricsOffsetMs = if (isBook) null else viewModel::setLyricsOffsetMs,
+            lyricsFontScale = settings.lyricsFontScale,
+            onSetLyricsFontScale = viewModel::setLyricsFontScale,
+            lyricsCentered = settings.lyricsCentered,
+            onSetLyricsCentered = viewModel::setLyricsCentered,
+            lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
+            translationLanguage = settings.translationLanguage,
+            nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
+            canvas = if (isBook) null else canvas?.takeIf {
+                if (it.source == com.aniket.melodify.app.data.canvas.CanvasSource.SPOTIFY) settings.songLoopEnabled
+                else settings.canvasEnabled
+            },
+            canvasEnabled = settings.canvasEnabled || settings.songLoopEnabled,
+            canvasFullBleedEnabled = settings.canvasFullBleed,
+            canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
+            currentTab = currentTab,
+            onTabChange = { tab -> if (!isBook || tab != FullPlayerTab.LYRICS || bookActions?.reader != null) onTabChange(tab) },
+            playerLyrics = !isBook && playerLyrics,
+            onPlayerLyricsChange = { open -> if (isBook) { if (open && bookActions?.reader != null) onTabChange(FullPlayerTab.LYRICS) } else onPlayerLyricsChange(open) },
+            onRetryLyrics = onRetryLyrics,
+            onCollapse = onCollapse,
+            onOpenArtist = { name -> if (isBook) bookActions?.author?.invoke() else onOpenArtist(name) },
+            isLiked = isLiked,
+            // One saved state drives the heart and YouTube sync.
+            onToggleLiked = { if (!isBook) currentTrack?.let(viewModel::toggleLiked) },
+            onDoubleTapLike = { if (!isBook) currentTrack?.let(viewModel::like) },
+            youTubeLiked = if (isBook) null else youTubeLiked,
+            onToggleYouTubeLike = { if (!isBook) currentTrack?.let(viewModel::toggleYouTubeLike) },
+            onDragStatusChange = onDragStatusChange,
+            isOpen = isOpen,
+            onSelectLyricsProvider = viewModel::selectLyricsProvider,
+            onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
+        )
+    }
 }
 
 @Composable
@@ -935,6 +941,7 @@ internal fun PlayerArtwork(
     pausedForTransition: Boolean = false,
     transformations: List<coil.transform.Transformation> = emptyList(),
     onAspectRatioChanged: (Float) -> Unit = {},
+    sleeveElevation: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     // The sleeve cover and its canvas are stacked in the same bounds: the
     // cover is the placeholder while the video loads, then hands the pixels
@@ -948,11 +955,15 @@ internal fun PlayerArtwork(
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val frame = if (fitCover && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
-            val width = minOf(maxWidth, maxHeight * coverAspect)
-            Modifier.size(width, width / coverAspect)
+            val size = measureArtworkSleeve(maxWidth.value, maxHeight.value, coverAspect)
+            Modifier.size(size.width.dp, size.height.dp)
         } else Modifier.fillMaxSize()
-        Box(frame.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(corner)
+        Box(
+            frame.shadow(sleeveElevation, shape, clip = false)
+                .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
             ArtworkImage(
                 name = track.title,
                 artist = track.artist,

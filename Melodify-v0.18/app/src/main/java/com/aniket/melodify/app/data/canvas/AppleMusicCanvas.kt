@@ -68,37 +68,36 @@ object AppleMusicCanvas {
 
     fun search(client: OkHttpClient, title: String, artist: String, album: String?): CanvasArtwork? {
         val jwt = resolveToken(client) ?: return null
-        val queryTerm = buildSongQuery(title, artist, album)
-        val songHits = queryCatalog(client, jwt, queryTerm, "songs", limit = 10, include = "albums")
-            ?: return null
+        val searchedSongs = hashSetOf<String>()
+        val searchedAlbums = hashSetOf<String>()
+        for (term in appleMotionSongQueries(title, artist, album)) {
+            val hits = queryCatalog(client, jwt, term, "songs", limit = 10, include = "albums") ?: continue
+            val candidates = hits.mapNotNull { entry ->
+                val node = entry as? JsonObject ?: return@mapNotNull null
+                val score = scoreCandidate(node, title, artist, album, treatAsAlbum = false) ?: return@mapNotNull null
+                score to node
+            }.sortedByDescending { it.first }
+            for ((points, songNode) in candidates) {
+                if (points < SCORE_THRESHOLD) break
+                val attrs = songNode["attributes"]?.jsonObject ?: continue
+                val trackName = attrs.stringOrNull("name") ?: continue
+                val artistName = attrs.stringOrNull("artistName") ?: continue
+                val albumName = attrs.stringOrNull("albumName")
+                if (!sameRecordingTitle(title, trackName) || !sameCreditedArtists(artist, artistName)) continue
+                if (!album.isNullOrBlank() && albumName?.normalizeForMatch() != album.normalizeForMatch()) continue
+                val songId = songNode.stringOrNull("id")
+                if (songId != null && !searchedSongs.add(songId)) continue
 
-        val candidates = ArrayList<Pair<Int, JsonObject>>()
-        for (element in songHits) {
-            val obj = element as? JsonObject ?: continue
-            val points = scoreCandidate(obj, title, artist, album, treatAsAlbum = false) ?: continue
-            candidates.add(points to obj)
-        }
-        candidates.sortByDescending { it.first }
+                attrs["editorialVideo"]?.jsonObject?.let(::extractVideoAssets)?.let {
+                    return buildArtwork(it, it.primary, trackName, artistName, albumName)
+                }
 
-        for ((points, songNode) in candidates) {
-            if (points < SCORE_THRESHOLD) {
-                Log.d(LOG_TAG, "No hit scored above $SCORE_THRESHOLD for '$title' (best was $points)")
-                break
+                val albumId = extractAlbumId(songNode) ?: continue
+                if (!searchedAlbums.add(albumId)) continue
+                loadAlbumVideo(client, albumId, jwt, trackName, artistName)?.let {
+                    if (it.matches(title, artist, album)) return it
+                }
             }
-
-            val attrs = songNode["attributes"]?.jsonObject ?: continue
-            val trackName = attrs.stringOrNull("name")
-            val artistName = attrs.stringOrNull("artistName")
-            val albumName = attrs.stringOrNull("albumName")
-
-            val inlineAssets = attrs["editorialVideo"]?.jsonObject?.let(::extractVideoAssets)
-            if (inlineAssets != null) {
-                Log.d(LOG_TAG, "Inline motion artwork found for '$trackName'")
-                return buildArtwork(inlineAssets, inlineAssets.primary, trackName, artistName, albumName)
-            }
-
-            val albumId = extractAlbumId(songNode) ?: continue
-            loadAlbumVideo(client, albumId, jwt, trackName, artistName)?.let { return it }
         }
         return null
     }
@@ -123,7 +122,17 @@ object AppleMusicCanvas {
             val albumTitle = attrs.stringOrNull("name")
             if (albumTitle != null && looksLikeCompilation(albumTitle)) continue
 
-            val assets = attrs["editorialVideo"]?.jsonObject?.let(::extractVideoAssets) ?: continue
+            val albumArtist = attrs.stringOrNull("artistName") ?: continue
+            if (!sameCreditedArtists(artist, albumArtist) ||
+                albumTitle?.normalizeForMatch() != album.normalizeForMatch()) continue
+            val assets = attrs["editorialVideo"]?.jsonObject?.let(::extractVideoAssets)
+            if (assets == null) {
+                val albumId = albumNode.stringOrNull("id") ?: continue
+                loadAlbumVideo(client, albumId, jwt, albumTitle, albumArtist)?.let {
+                    if (it.matchesMotionAlbum(album, artist)) return it
+                }
+                continue
+            }
             Log.d(LOG_TAG, "Motion artwork found for album '$albumTitle'")
             return buildArtwork(
                 assets = assets,
@@ -163,16 +172,6 @@ object AppleMusicCanvas {
             loadArtistVideo(client, artistId, jwt, name)?.let { return it }
         }
         return null
-    }
-
-    private fun buildSongQuery(title: String, artist: String, album: String?): String = buildString {
-        if (!title.contains(artist, ignoreCase = true)) {
-            append(artist).append(' ')
-        }
-        append(title)
-        if (!album.isNullOrBlank() && !title.contains(album, ignoreCase = true)) {
-            append(' ').append(album)
-        }
     }
 
     private fun queryCatalog(
@@ -488,4 +487,11 @@ object AppleMusicCanvas {
 
     private fun JsonObject.stringOrNull(key: String): String? =
         this[key]?.jsonPrimitive?.contentOrNull
+}
+
+/** Try the release-specific term first; sparse results must not hide the song. */
+internal fun appleMotionSongQueries(title: String, artist: String, album: String?): List<String> {
+    val songAndArtist = if (title.contains(artist, ignoreCase = true)) title else "$artist $title"
+    val exact = album?.trim()?.takeIf { it.isNotEmpty() && !songAndArtist.contains(it, ignoreCase = true) }
+    return listOfNotNull(exact?.let { "$songAndArtist $it" }, songAndArtist).distinct()
 }

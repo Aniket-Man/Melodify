@@ -369,6 +369,8 @@ data class MiscSettings(
     val pinnedHomeSections: Set<String> = emptySet(),
     /** When true, Animated Album Canvas motion video loops are displayed. */
     val canvasEnabled: Boolean = true,
+    /** Show an exact track video loop independently of the album cover. */
+    val songLoopEnabled: Boolean = true,
     /** When true, portrait motion artwork is displayed edge-to-edge behind player controls. */
     val canvasFullBleed: Boolean = true,
     /** When true, canvas video loops melt into ambient background gradients with a bottom fade. */
@@ -628,6 +630,7 @@ class SettingsPreferences @Inject constructor(
         val JIOSAAVN_ENABLED = booleanPreferencesKey("lw_jiosaavn_enabled")
         val ADDON_RACE = booleanPreferencesKey("lw_addon_race")
         val CANVAS_ENABLED = booleanPreferencesKey("lw_canvas_enabled")
+        val SONG_LOOP_ENABLED = booleanPreferencesKey("lw_song_loop_enabled")
         val CANVAS_FULL_BLEED = booleanPreferencesKey("lw_canvas_full_bleed")
         val CANVAS_GRADIENT_BLUR_ENABLED = booleanPreferencesKey("lw_canvas_gradient_blur_enabled")
         val CANVAS_OVER_CELLULAR = booleanPreferencesKey("lw_canvas_over_cellular")
@@ -767,6 +770,7 @@ class SettingsPreferences @Inject constructor(
                 jioSaavnEnabled = p.readSafely(Keys.JIOSAAVN_ENABLED) ?: true,
                 addonRace = p.readSafely(Keys.ADDON_RACE) ?: true,
                 canvasEnabled = p.readSafely(Keys.CANVAS_ENABLED) ?: true,
+                songLoopEnabled = p.readSafely(Keys.SONG_LOOP_ENABLED) ?: p.readSafely(Keys.CANVAS_ENABLED) ?: true,
                 canvasFullBleed = p.readSafely(Keys.CANVAS_FULL_BLEED) ?: true,
                 canvasGradientBlurEnabled = p.readSafely(Keys.CANVAS_GRADIENT_BLUR_ENABLED) ?: false,
                 canvasOverCellular = p.readSafely(Keys.CANVAS_OVER_CELLULAR) ?: true,
@@ -1492,7 +1496,16 @@ class SettingsPreferences @Inject constructor(
     }
 
     suspend fun setCanvasEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.CANVAS_ENABLED] = enabled }
+        dataStore.edit {
+            if (it[Keys.SONG_LOOP_ENABLED] == null) {
+                it[Keys.SONG_LOOP_ENABLED] = it[Keys.CANVAS_ENABLED] ?: true
+            }
+            it[Keys.CANVAS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSongLoopEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SONG_LOOP_ENABLED] = enabled }
     }
 
     suspend fun setCanvasFullBleed(enabled: Boolean) {

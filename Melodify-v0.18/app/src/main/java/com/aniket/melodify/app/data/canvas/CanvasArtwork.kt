@@ -16,8 +16,8 @@ private val releaseTags = setOf(
     "original",
 )
 private val creditTokens = setOf("feat", "ft", "featuring", "with")
-private val accentMarksRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
-private val symbolStripRegex = Regex("[^a-z0-9\\s]")
+private val latinAccentMarksRegex = Regex("(\\p{IsLatin})\\p{M}+")
+private val symbolStripRegex = Regex("[^\\p{L}\\p{M}\\p{N}\\s]")
 private val spaceCollapseRegex = Regex("\\s+")
 private val artistSplitRegex = Regex(
     "(?:\\s*,\\s*|\\s*&\\s*|\\s+×\\s+|\\s+x\\s+|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\bwith\\b)",
@@ -62,8 +62,9 @@ data class CanvasArtwork(
 
 internal fun String.normalizeForMatch(): String {
     val decomposed = Normalizer.normalize(this, Normalizer.Form.NFD)
-    val ascii = accentMarksRegex.replace(decomposed, "").lowercase(Locale.ROOT)
-    return spaceCollapseRegex.replace(symbolStripRegex.replace(ascii, " "), " ").trim()
+    val clean = Normalizer.normalize(latinAccentMarksRegex.replace(decomposed, "$1"), Normalizer.Form.NFC)
+        .lowercase(Locale.ROOT)
+    return spaceCollapseRegex.replace(symbolStripRegex.replace(clean, " "), " ").trim()
 }
 
 internal fun splitArtists(raw: String): List<String> =
@@ -90,7 +91,7 @@ internal fun canvasGet(
     }
 }
 
-private fun sameCreditedArtists(wantedRaw: String, actualRaw: String): Boolean {
+internal fun sameCreditedArtists(wantedRaw: String, actualRaw: String): Boolean {
     val wantedList = splitArtists(wantedRaw)
     val actualList = splitArtists(actualRaw)
     if (wantedList.isEmpty() || actualList.isEmpty()) return false
@@ -101,20 +102,57 @@ private fun sameCreditedArtists(wantedRaw: String, actualRaw: String): Boolean {
     }
 }
 
-private fun sameRecordingTitle(firstRaw: String, secondRaw: String): Boolean {
+internal fun sameRecordingTitle(firstRaw: String, secondRaw: String): Boolean {
     val a = firstRaw.normalizeForMatch()
     val b = secondRaw.normalizeForMatch()
-    if (a == b) return true
     if (a.isEmpty() || b.isEmpty()) return false
+    if (a == b) return true
 
     val aTokens = a.split(' ')
     val bTokens = b.split(' ')
     val (shortForm, longForm) = if (aTokens.size <= bTokens.size) a to b else b to a
-    if (!longForm.startsWith(shortForm)) return false
+    if (!longForm.startsWith("$shortForm ")) return false
 
     val remainder = longForm.removePrefix(shortForm).trim().split(' ').filter { it.isNotEmpty() }
     if (remainder.isEmpty()) return true
     if (remainder.size > 3) return false
+    if (remainder.any { it in setOf("live", "remix", "acoustic", "instrumental", "karaoke", "sped", "slowed", "demo", "dub") }) return false
     if (remainder[0] in creditTokens) return true
     return remainder.all { token -> token in releaseTags || token.all(Char::isDigit) }
 }
+
+internal fun isSpotifyCanvasRecording(
+    requestedTitle: String, requestedArtist: String, requestedDurationMs: Long?,
+    candidateTitle: String?, candidateArtists: List<String>, candidateDurationMs: Long?,
+): Boolean {
+    if (candidateTitle.isNullOrBlank() || !sameRecordingTitle(requestedTitle, candidateTitle)) return false
+    if (!sameCreditedArtists(requestedArtist, candidateArtists.joinToString(", "))) return false
+    if (requestedDurationMs != null && requestedDurationMs > 0 &&
+        candidateDurationMs != null && candidateDurationMs > 0 &&
+        kotlin.math.abs(requestedDurationMs - candidateDurationMs) > 8_000L
+    ) return false
+    return true
+}
+
+
+/** Album promos and per-recording video loops are not interchangeable. */
+enum class CanvasKind(private val suffix: String) {
+    ANY(""), ALBUM_MOTION("|album-motion"), SONG_LOOP("|song-loop");
+
+    internal fun songCacheKey(trackKey: String): String = "song|$trackKey$suffix"
+
+    internal fun accepts(source: CanvasSource): Boolean = when (this) {
+        ANY -> true
+        ALBUM_MOTION -> source == CanvasSource.APPLE || source == CanvasSource.TIDAL
+        SONG_LOOP -> source == CanvasSource.SPOTIFY
+    }
+}
+
+internal fun CanvasArtwork.matchesMotionAlbum(wantedAlbum: String, wantedArtist: String): Boolean {
+    val albumKey = wantedAlbum.normalizeForMatch()
+    return CanvasKind.ALBUM_MOTION.accepts(source) && albumKey.isNotBlank() &&
+        album?.normalizeForMatch() == albumKey && sameCreditedArtists(wantedArtist, artist.orEmpty())
+}
+
+internal fun albumArtAfterCanvasFailure(active: CanvasArtwork, album: CanvasArtwork?): CanvasArtwork? =
+    album?.takeIf { active.source == CanvasSource.SPOTIFY && CanvasKind.ALBUM_MOTION.accepts(it.source) }
