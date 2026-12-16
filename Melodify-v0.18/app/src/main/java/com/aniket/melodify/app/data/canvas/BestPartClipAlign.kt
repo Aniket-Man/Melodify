@@ -28,6 +28,7 @@ internal object BestPartClipAlign {
         val offset = referenceStartMs - from
         val query = decode(context, reference, referenceStartMs, QUERY_MS)
         val candidate = decode(context, source, from, offset + SEARCH_MS + QUERY_MS)
+        android.util.Log.d("BestPartClipAlign", "decoded windows query=${query.size} candidate=${candidate.size}")
         return match(query, candidate)?.let { from + it * FRAME_MS }
     }
 
@@ -65,6 +66,9 @@ internal object BestPartClipAlign {
             val startUs = startMs * 1000
             val endUs = (startMs + lengthMs) * 1000
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
+                return rawPcm(extractor, inputFormat, startUs, endUs)
+            }
             val decoder = MediaCodec.createDecoderByType(mime)
             codec = decoder
             decoder.configure(inputFormat, null, null, 0)
@@ -146,6 +150,45 @@ internal object BestPartClipAlign {
         finally {
             try { codec?.release() } finally { extractor.release() }
         }
+    }
+
+    private suspend fun rawPcm(extractor: MediaExtractor, format: MediaFormat, startUs: Long, endUs: Long): List<DoubleArray> {
+        val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        if (rate !in 8_000..192_000 || channels !in 1..8) return emptyList()
+        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+            format.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) return emptyList()
+        val stride = (rate / 8_000).coerceAtLeast(1)
+        val samples = FloatArray((rate * FRAME_MS / (1000 * stride)).toInt())
+        val pcm = java.nio.ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.LITTLE_ENDIAN)
+        val output = ArrayList<DoubleArray>()
+        var counter = 0
+        var fill = 0
+        while (extractor.sampleTime in 0L until endUs) {
+            currentCoroutineContext().ensureActive()
+            val pts = extractor.sampleTime
+            pcm.clear()
+            val bytes = extractor.readSampleData(pcm, 0)
+            if (bytes <= 0 || bytes > pcm.capacity()) break
+            pcm.position(0)
+            pcm.limit(bytes)
+            var index = 0
+            while (pcm.remaining() >= channels * 2) {
+                val us = pts + (index++).toLong() * 1_000_000L / rate
+                var mono = 0
+                repeat(channels) { mono += pcm.getShort().toInt() }
+                if (us < startUs) continue
+                if (us >= endUs) break
+                if (counter++ % stride != 0) continue
+                samples[fill++] = (mono / channels) / 32768f
+                if (fill == samples.size) {
+                    output.add(features(samples, rate.toDouble() / stride))
+                    fill = 0
+                }
+            }
+            if (!extractor.advance()) break
+        }
+        return output
     }
 
     private fun features(pcm: FloatArray, rate: Double): DoubleArray {
