@@ -47,14 +47,15 @@ class PdfReaderPlaybackUiTest {
         val temp = File(ctx.cacheDir, id).apply { mkdirs() }
         val pdf = File(temp, "two-pages.pdf")
         val lines = listOf("The first spoken line appears here.", "The second spoken line appears lower.")
-        PdfDocument().use { doc ->
+        val doc = PdfDocument()
+        try {
             lines.forEachIndexed { index, line ->
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(360, 480, index + 1).create())
                 page.canvas.drawText(line, 40f, if (index == 0) 120f else 295f, Paint().apply { textSize = 13f })
                 doc.finishPage(page)
             }
             pdf.outputStream().use(doc::writeTo)
-        }
+        } finally { doc.close() }
         val book = Audiobook(id, "Two-page reader fixture", "", "en", document = Uri.fromFile(pdf).toString(), pages = 2)
         val voice = "@pdf1:indic:mithi:anirban"
         val audioRoot = File(ctx.cacheDir, "audiobook-pages/" + id)
