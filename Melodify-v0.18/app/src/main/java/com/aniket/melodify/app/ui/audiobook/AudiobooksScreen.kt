@@ -115,6 +115,7 @@ internal fun AudiobooksScreen(
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val covers by viewModel.covers.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val pdfStart by viewModel.pdfStart.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val playbackError by viewModel.playback.error.collectAsStateWithLifecycle()
 
@@ -270,7 +271,7 @@ internal fun AudiobooksScreen(
                     if (continueBook != null) {
                         item {
                             ContinueCard(continueBook.first, continueBook.second) {
-                                viewModel.playback.play(continueBook.first)
+                                viewModel.startReading(continueBook.first)
                             }
                         }
                     }
@@ -334,6 +335,11 @@ internal fun AudiobooksScreen(
         }
     }
 
+    pdfStart?.let { request ->
+        androidx.compose.runtime.key(request.book.id) {
+            PdfStartDialog(request.book, viewModel::dismissPdfStart, viewModel::confirmPdfStart)
+        }
+    }
     if (draft != null) {
         EditBookSheet(
             vm = viewModel,
@@ -551,7 +557,7 @@ private fun BookDetails(
                 }
                 Button(
                     enabled = canPlay,
-                    onClick = { vm.playback.play(book) },
+                    onClick = { vm.startReading(book) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (hasProgress) "Resume" else "Play") }
                 if (!canPlay && !preparing) Text("Connect to play this recording.", style = MaterialTheme.typography.bodySmall)
@@ -669,7 +675,7 @@ private fun BookDetails(
     if (languageDialog) {
         BookLanguageDialog(vm, book, language, voice, { languageDialog = false }) { target, selectedVoice ->
             languageDialog = false
-            vm.playback.play(book, language = target, voice = selectedVoice)
+            vm.startReading(book, language = target, voice = selectedVoice)
         }
     }
     if (askDownload) {
@@ -902,12 +908,12 @@ private fun EditBookSheet(
                 Button(enabled = !busy, onClick = {
                     onSave(book.copy(title = title, author = author, language = source, isbn = isbn, voice = voiceName), false)
                 }) { Text("Save book") }
-                if (!draft.existing) TextButton(enabled = !busy && playableVoice != null, onClick = {
+                if (!draft.existing) TextButton(enabled = !busy && source.isNotBlank(), onClick = {
                     onSave(book.copy(
                         title = title, author = author, language = source, isbn = isbn,
-                        voice = playableVoice,
+                        voice = playableVoice ?: voiceName,
                     ), true)
-                }) { Text("Start reading") }
+                }) { Text("Choose starting page") }
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -1070,6 +1076,57 @@ internal fun VoicePicker(voices: List<Voice>, selection: String?, onSelect: (Str
         }
         TextButton(enabled = selected != null, onClick = { preview(selected) }) { Text("Preview voice") }
     }
+}
+
+@Composable
+internal fun PdfStartDialog(book: Audiobook, dismiss: () -> Unit, onStart: (Int) -> Unit) {
+    val recommended = remember(book.id, book.pages, book.headings) {
+        com.aniket.melodify.app.data.audiobook.pdfNarrationStart(book)
+    }
+    val headings = remember(book.headings, book.pages) {
+        book.headings.filter { it.page in 0 until book.pages && it.title.isNotBlank() }
+            .distinctBy { it.page }.sortedBy { it.page }
+    }
+    var enteredPage by rememberSaveable(book.id) { mutableStateOf((recommended + 1).toString()) }
+    val target = enteredPage.toIntOrNull()?.takeIf { it in 1..book.pages }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Where should narration start?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (headings.isEmpty()) "This PDF has no linked contents. Choose any page."
+                    else "Choose from the PDF contents or enter a page number.")
+                TextButton(onClick = { enteredPage = (recommended + 1).toString() }) {
+                    Text("Recommended · Page ${recommended + 1}")
+                }
+                if (headings.isNotEmpty()) {
+                    LazyColumn(Modifier.fillMaxWidth().then(Modifier.height(
+                        (headings.size * 54).coerceIn(54, 216).dp
+                    ))) {
+                        items(headings, key = { it.page }) { heading ->
+                            FilterChip(selected = target == heading.page + 1,
+                                onClick = { enteredPage = (heading.page + 1).toString() },
+                                label = {
+                                    Text("${heading.title} · Page ${heading.page + 1}",
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                })
+                        }
+                    }
+                }
+                OutlinedTextField(enteredPage, { enteredPage = it.filter(Char::isDigit).take(10) },
+                    singleLine = true, label = { Text("Page 1–${book.pages}") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Not now") } },
+        confirmButton = {
+            Button(enabled = target != null, onClick = { target?.let { onStart(it - 1) } }) {
+                Text("Start from page ${target ?: "…"}")
+            }
+        },
+    )
 }
 
 @Composable

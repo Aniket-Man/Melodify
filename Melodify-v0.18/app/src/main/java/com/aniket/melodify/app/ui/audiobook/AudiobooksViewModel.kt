@@ -39,6 +39,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class PdfStartRequest(
+    val book: Audiobook,
+    val language: String?,
+    val voice: String?,
+    val checkTranslationModels: Boolean,
+)
+
 internal data class BookDraft(val book: Audiobook, val preview: String, val existing: Boolean)
 
 @HiltViewModel
@@ -60,6 +67,8 @@ internal class AudiobooksViewModel @Inject constructor(
 
     private val _draft = MutableStateFlow<BookDraft?>(null)
     val draft = _draft.asStateFlow()
+    private val _pdfStart = MutableStateFlow<PdfStartRequest?>(null)
+    val pdfStart = _pdfStart.asStateFlow()
     private val _copyProgress = MutableStateFlow<com.aniket.melodify.app.data.audiobook.PdfCopyProgress?>(null)
     val copyProgress = _copyProgress.asStateFlow()
     private val _busy = MutableStateFlow(false)
@@ -189,14 +198,39 @@ internal class AudiobooksViewModel @Inject constructor(
         if (start) {
             val defaults = library.readerSettings.value
             val requested = defaults.language.ifBlank { saved.language }
-            if (requested != saved.language) {
-                // The explicit Language dialog can download models before starting.
-                if (!library.modelsReady(saved.language, requested)) {
-                    _message.value = "Book saved. Open Language to set up the translation packs, or choose Original."
-                } else playback.play(saved, language = requested, voice = defaults.voice)
-            } else playback.play(saved, language = saved.language, voice = defaults.voice.takeIf {
-                defaults.language == saved.language
-            } ?: saved.voice)
+            val voice = defaults.voice.takeIf { defaults.language == requested } ?: saved.voice.takeIf {
+                requested == saved.language
+            }
+            if (saved.isPdf) _pdfStart.value = PdfStartRequest(saved, requested, voice, true)
+            else playback.play(saved, language = requested, voice = voice)
+        }
+    }
+
+    internal fun startReading(book: Audiobook, language: String? = null, voice: String? = null) {
+        viewModelScope.launch {
+            val active = playback.player.state.value.current?.cursor()?.id == book.id
+            if (book.isPdf && !active && library.progressFor(book.id) == null) {
+                _pdfStart.value = PdfStartRequest(book, language, voice, false)
+            } else {
+                playback.play(book, language = language, voice = voice)
+            }
+        }
+    }
+
+    internal fun dismissPdfStart() { _pdfStart.value = null }
+
+    internal fun confirmPdfStart(page: Int) {
+        val request = _pdfStart.value ?: return
+        if (page !in 0 until request.book.pages) return
+        _pdfStart.value = null
+        operate {
+            val target = request.language
+            if (request.checkTranslationModels && target != null && target != request.book.language &&
+                !com.aniket.melodify.app.data.audiobook.PdfRendition.parse(request.voice).indic &&
+                !library.modelsReady(request.book.language, target)
+            ) {
+                _message.value = "Book saved. Open Language to set up the translation packs, or choose Original."
+            } else playback.play(request.book, chapter = page, language = target, voice = request.voice)
         }
     }
 
