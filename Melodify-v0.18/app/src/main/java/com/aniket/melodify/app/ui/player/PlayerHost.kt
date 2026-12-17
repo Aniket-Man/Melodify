@@ -856,10 +856,12 @@ internal fun ExpandedPlayer(
     val state by viewModel.fullPlayerState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val lyricsProviderStatuses by viewModel.lyricsProviderStatuses.collectAsStateWithLifecycle()
-    val canvas by viewModel.canvasState.collectAsStateWithLifecycle()
+    val visuals by viewModel.visuals.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
     val currentTrack = state.current
+    val visualKey = currentTrack?.let(viewModel::visualTrackKey)
+    val pickLoop = rememberSongLoopPicker(visualKey, currentTrack?.let(viewModel::suggestedLoopAnchor), viewModel::saveSongLoop)
     val bookActions = com.aniket.melodify.app.ui.audiobook.LocalSharedBookActions.current
     val isBook = currentTrack?.mediaType == MediaType.AUDIOBOOK_SECTION
     val displayTrack = if (isBook) currentTrack?.copy(
@@ -902,10 +904,9 @@ internal fun ExpandedPlayer(
             lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
             translationLanguage = settings.translationLanguage,
             nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
-            canvas = if (isBook) null else canvas?.takeIf {
-                if (it.source == com.aniket.melodify.app.data.canvas.CanvasSource.SPOTIFY) settings.songLoopEnabled
-                else settings.canvasEnabled
-            },
+            canvas = visuals.album.takeIf { !isBook && visuals.key == visualKey && settings.canvasEnabled },
+            songLoop = visuals.loop.takeIf { !isBook && visuals.key == visualKey && settings.songLoopEnabled },
+            onPickSongLoop = pickLoop.takeIf { currentTrack?.mediaType == MediaType.SONG && settings.songLoopEnabled },
             canvasEnabled = settings.canvasEnabled || settings.songLoopEnabled,
             canvasFullBleedEnabled = settings.canvasFullBleed,
             canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
