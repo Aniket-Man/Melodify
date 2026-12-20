@@ -222,6 +222,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import com.aniket.melodify.app.data.canvas.CanvasKind
 import com.aniket.melodify.app.data.canvas.CanvasSource
+import com.aniket.melodify.app.data.canvas.OfficialMvLoopFetcher
+import com.aniket.melodify.app.data.hybrid.bestpart.BestPartLyric
+import com.aniket.melodify.app.data.hybrid.bestpart.playerBestPart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
@@ -343,6 +346,7 @@ class PlayerViewModel @Inject constructor(
     @ApplicationContext appContext: Context,
     private val networkMonitor: com.aniket.melodify.app.data.network.NetworkMonitor,
     private val canvasRepository: com.aniket.melodify.app.data.canvas.CanvasRepository,
+    private val mvLoopFetcher: OfficialMvLoopFetcher,
     private val settingsPreferences: com.aniket.melodify.app.data.local.SettingsPreferences,
     val navigator: com.aniket.melodify.app.ui.navigation.ArtistAlbumNavigator,
     val genreExplorer: com.aniket.melodify.app.ui.genres.GenreExplorer,
@@ -491,16 +495,15 @@ class PlayerViewModel @Inject constructor(
 
     private fun localLoop(uri: Uri) = CanvasArtwork(url = uri.toString(), source = CanvasSource.LOCAL_CLIP)
 
-    internal fun suggestedLoopAnchor(track: PlayableTrack): Long? {
+    private fun syncedLoopLyrics(track: PlayableTrack): List<BestPartLyric>? {
         val lyrics = (_lyricsState.value as? LyricsUiState.Success)
             ?.takeIf { it.isSynced && it.trackKey == lyricsTrackKey(track) } ?: return null
-        return com.aniket.melodify.app.data.hybrid.bestpart.playerBestPart(
-            null,
-            lyrics.lines.map { line ->
-                com.aniket.melodify.app.data.hybrid.bestpart.BestPartLyric(line.timeMs, line.text)
-            },
-            track.durationMs ?: 0L,
-        )?.startMs
+        return lyrics.lines.map { line -> BestPartLyric(line.timeMs, line.text) }
+    }
+
+    internal fun suggestedLoopAnchor(track: PlayableTrack): Long? {
+        val lyrics = syncedLoopLyrics(track) ?: return null
+        return playerBestPart(null, lyrics, track.durationMs ?: 0L)?.startMs
     }
 
     internal suspend fun saveSongLoop(key: String, source: Uri, startMs: Long): Boolean {
@@ -610,8 +613,17 @@ class PlayerViewModel @Inject constructor(
                         val loop = saved?.let(::localLoop) ?: if (onlineVisualsAllowed) {
                             canvasRepository.canvasFor(track, cellularAllowed = cellular, kind = CanvasKind.SONG_LOOP)
                         } else null
-                        if (loop != null && stillShowing(key) && _visuals.value.loop?.source != CanvasSource.LOCAL_CLIP) {
-                            _visuals.value = _visuals.value.copy(loop = loop)
+                        if (loop != null) {
+                            if (stillShowing(key) && _visuals.value.loop?.source != CanvasSource.LOCAL_CLIP) {
+                                _visuals.value = _visuals.value.copy(loop = loop)
+                            }
+                        } else if (onlineVisualsAllowed) {
+                            val mvLoop = mvLoopFetcher.fetch(key, track, syncedLoopLyrics(track).orEmpty())
+                            if (mvLoop != null && stillShowing(key) && _visuals.value.loop == null) {
+                                _visuals.value = _visuals.value.copy(
+                                    loop = CanvasArtwork(url = mvLoop.toString(), source = CanvasSource.OFFICIAL_MV),
+                                )
+                            }
                         }
                     }
                 }

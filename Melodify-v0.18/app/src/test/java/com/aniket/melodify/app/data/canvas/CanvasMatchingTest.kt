@@ -193,7 +193,9 @@ class CanvasMatchingTest {
         assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.APPLE)).isTrue()
         assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.TIDAL)).isTrue()
         assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.SPOTIFY)).isFalse()
+        assertThat(CanvasKind.ALBUM_MOTION.accepts(CanvasSource.OFFICIAL_MV)).isFalse()
         assertThat(CanvasKind.SONG_LOOP.accepts(CanvasSource.SPOTIFY)).isTrue()
+        assertThat(CanvasKind.SONG_LOOP.accepts(CanvasSource.OFFICIAL_MV)).isTrue()
         assertThat(CanvasKind.SONG_LOOP.accepts(CanvasSource.APPLE)).isFalse()
     }
 

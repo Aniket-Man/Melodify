@@ -29,6 +29,7 @@ enum class CanvasSource {
     APPLE,
     TIDAL,
     LOCAL_CLIP,
+    OFFICIAL_MV,
 }
 
 fun CanvasSource.displayName(): String = when (this) {
@@ -36,6 +37,7 @@ fun CanvasSource.displayName(): String = when (this) {
     CanvasSource.TIDAL -> "TIDAL Video Cover"
     CanvasSource.SPOTIFY -> "Spotify Canvas"
     CanvasSource.LOCAL_CLIP -> "Saved video loop"
+    CanvasSource.OFFICIAL_MV -> "Official MV loop"
 }
 
 data class CanvasArtwork(
@@ -156,7 +158,7 @@ enum class CanvasKind(private val suffix: String) {
     internal fun accepts(source: CanvasSource): Boolean = when (this) {
         ANY -> true
         ALBUM_MOTION -> source == CanvasSource.APPLE || source == CanvasSource.TIDAL
-        SONG_LOOP -> source == CanvasSource.SPOTIFY
+        SONG_LOOP -> source == CanvasSource.SPOTIFY || source == CanvasSource.OFFICIAL_MV
     }
 }
 

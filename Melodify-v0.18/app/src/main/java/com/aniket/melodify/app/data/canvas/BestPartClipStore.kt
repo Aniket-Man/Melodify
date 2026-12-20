@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 
-/** Loops may only originate from videos explicitly selected through Android's document picker. */
+/** Loops originate from user-picked videos or clips built by the official-MV loop fetcher. */
 @OptIn(UnstableApi::class)
 internal class BestPartClipStore(context: Context) {
     private val app = context.applicationContext
