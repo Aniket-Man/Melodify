@@ -44,6 +44,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -64,13 +66,14 @@ class OfficialMvLoopFetcher @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) {
     private val clips by lazy { BestPartClipStore(appContext) }
+    private val generationGate = Mutex()
 
     /** Returns a local cached clip built and transcoded from the official video, or null. */
     internal suspend fun fetch(trackKey: String, track: PlayableTrack, lyrics: List<BestPartLyric>,
         options: LoopFetchOptions = LoopFetchOptions()): Uri? {
         if (trackKey.isBlank()) return null
         return try {
-            withContext(Dispatchers.IO) {
+            generationGate.withLock { withContext(Dispatchers.IO) {
                 val cacheKey = options.cacheKey(trackKey)
                 clips.cached(cacheKey)?.let { return@withContext it }
                 val bundle = syncedVideoRepository.resolveVideo(
@@ -84,7 +87,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                 if (streams.isEmpty()) return@withContext null
                 val decisionKey = options.analysisKey(trackKey, bundle.videoId)
                 val cached = cachedDecision(decisionKey, options.durationMs)
-                val selected = if (cached != null) cached else {
+                val selections = if (cached != null) listOf(cached) else {
                     // Probe with a low resolution rendition only; never download five HD clips.
                     val preview = loopVideoCandidates(bundle, maxQuality = minOf(360, options.quality)).firstOrNull()
                         ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
@@ -98,16 +101,17 @@ class OfficialMvLoopFetcher @Inject constructor(
                             selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music)
                         } else {
                             // Still validate the single downloaded source clip before publication.
-                            val info = readStream(streams.first()) ?: return@coroutineScope null
+                            val info = readStream(streams.first()) ?: return@coroutineScope emptyList<LoopCandidateDecision>()
                             val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
                                 bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
-                                ?: return@coroutineScope null
-                            LoopCandidateDecision(anchor.startMs, options.durationMs, 0f)
+                                ?: return@coroutineScope emptyList<LoopCandidateDecision>()
+                            listOf(LoopCandidateDecision(anchor.startMs, options.durationMs, 0f))
                         }
                     }
-                } ?: return@withContext null
-                // One winning timestamp, tried at the requested resolution then lower compatible resolutions.
-                for (stream in streams) {
+                }
+                // Prefer requested source resolution, and try one independently
+                // ranked alternative if the first cannot pass final validation.
+                for (selected in selections.take(2)) for (stream in streams) {
                     currentCoroutineContext().ensureActive()
                     val loop = try {
                         val ctx = readStream(stream) ?: continue
@@ -127,7 +131,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     }
                 }
                 null
-            }
+            } }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -157,7 +161,7 @@ class OfficialMvLoopFetcher @Inject constructor(
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
         options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>,
-    ): LoopCandidateDecision? {
+    ): List<LoopCandidateDecision> {
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
             options.durationMs, options.searchMode, music)
         val beat = initial.firstOrNull()?.takeIf { options.searchMode != LoopSearchMode.FAST && options.beatAware }
@@ -248,7 +252,14 @@ class OfficialMvLoopFetcher @Inject constructor(
                     refined += decision
                 }
             }
-            return selectRankedLoop(winner, refined, inspected, finalists.size, ai)
+            val fullyCompared = finalists.isNotEmpty() && inspected == finalists.size
+            if (fullyCompared && refined.isEmpty()) return emptyList()
+            val primary = selectRankedLoop(winner, refined, inspected, finalists.size, ai)
+            val comparable = if (fullyCompared) refined else finalists.map {
+                if (completeEarlyAi) it.early else it.coarse
+            }
+            return (listOfNotNull(primary) + comparable.sortedByDescending { it.score })
+                .distinctBy { it.startMs }.take(2)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { finalists.forEach { it.clip.file.delete() } }
         }
@@ -315,9 +326,14 @@ class OfficialMvLoopFetcher @Inject constructor(
         val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs, sourceBudget(ctx.stream)) ?: return null
         val clip = downloadWindow(ctx, plan) ?: return null
         try {
-            val framing = LoopSceneAnalyzer.analyze(clip.file, clip.startMs, decision.durationMs, context = appContext,
-                useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
-            if (framing?.usable != true) return null
+            val validated = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, decision.durationMs,
+                optimize=false, context=appContext, useAi=options.engine != LoopEngineMode.CLASSIC,
+                usePose=options.engine == LoopEngineMode.ADVANCED) ?: return null
+            val framing=validated.framing
+            if (!framing.usable) return null
+            // Reject an extreme discontinuity instead of silently accepting a
+            // preview whose final framing is fundamentally different.
+            if (options.seamless && validated.metrics.seam < .15f) return null
             if (framing.durationMs + 200L < decision.durationMs) return null
             val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs,
                 preserveSourceCodec = true)
