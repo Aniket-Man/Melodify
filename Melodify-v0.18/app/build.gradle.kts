@@ -217,11 +217,14 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
     inputs.property("modelSources", loopModelSources.mapValues { it.value.first + "|" + it.value.second })
     outputs.dir(loopModelAssets)
     doLast {
-        val dir = loopModelAssets.get().dir("loop-models").asFile
+        val dir = outputs.files.singleFile.resolve("loop-models")
         dir.mkdirs()
         fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it) }
-        for ((name, source) in loopModelSources) {
+        @Suppress("UNCHECKED_CAST")
+        val sources = inputs.properties.getValue("modelSources") as Map<String, String>
+        for ((name, pinned) in sources) {
+            val source = pinned.substringBeforeLast('|') to pinned.substringAfterLast('|')
             val out = dir.resolve(name)
             if (out.isFile && sha(out.readBytes()) == source.second) continue
             val connection = URI.create(source.first).toURL().openConnection()
