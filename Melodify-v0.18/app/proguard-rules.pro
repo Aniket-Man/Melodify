@@ -111,6 +111,9 @@
 -keep class ai.onnxruntime.** { *; }
 
 # Local cinematic-loop model runtimes use JNI to reach these Java classes.
--keep class com.google.mediapipe.** { *; }
+# Preserve MediaPipe JNI entry points, but allow the unused graph profiling API
+# to be removed. tasks-vision does not package its optional profiling proto.
+-keep class !com.google.mediapipe.framework.GraphProfiler,com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
 -keep class org.tensorflow.lite.** { *; }
 
