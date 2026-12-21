@@ -16,17 +16,31 @@ class LoopCompositionTest {
         assertThat(t.translateY+2400*t.scaleY*active.bottom).isAtLeast(2399.99f)
     }
 
-    @Test fun pairIsKeptWholeAndBackgroundDancerDoesNotStealFocus() {
+    @Test fun widePairKeepsPrimaryAndFillsViewportWhileClosePairRemainsWhole() {
         val tracker = LoopSubjectTracker()
         val left = LoopRegion(.15f,.2f,.31f,.55f)
         val right = LoopRegion(.68f,.2f,.84f,.55f)
         val dancer = LoopRegion(.45f,.3f,.51f,.42f)
         val group = tracker.update(listOf(LoopSubject(left,1f),LoopSubject(dancer,1f),LoopSubject(right,1f)),false)!!
         assertThat(group).isEqualTo(left.union(right))
-        val t = calculateLoopTransform(1080f,1920f,16f/9,LoopVideoSettings(),group.center,
-            subject=group,allProtected=listOf(group))!!
-        assertThat(t.translateX+1080*t.scaleX*group.left).isAtLeast(0f)
-        assertThat(t.translateX+1080*t.scaleX*group.right).isAtMost(1080f)
+        val lead = requireNotNull(tracker.primary)
+        assertThat(lead == left || lead == right).isTrue()
+        for (h in listOf(1920f,2400f,2600f)) {
+            val t = calculateLoopTransform(1080f,h,16f/9,LoopVideoSettings(),lead.center,
+                subject=group,allProtected=listOf(group),primary=lead,allPrimary=listOf(lead))!!
+            assertThat(t.scaleY).isAtLeast(1f)
+            assertThat(t.translateY).isAtMost(.001f)
+            assertThat(t.translateY+h*t.scaleY).isAtLeast(h-.001f)
+            assertThat(t.translateX+1080*t.scaleX*lead.left).isAtLeast(-.01f)
+            assertThat(t.translateX+1080*t.scaleX*lead.right).isAtMost(1080.01f)
+        }
+        // A small enough pair is still protected together in full-screen mode.
+        val close = LoopRegion(.37f,.2f,.59f,.55f)
+        val t = calculateLoopTransform(1080f,1920f,16f/9,LoopVideoSettings(),close.center,
+            subject=close,allProtected=listOf(close))!!
+        assertThat(t.scaleY).isAtLeast(1f)
+        assertThat(t.translateX+1080*t.scaleX*close.left).isAtLeast(-.01f)
+        assertThat(t.translateX+1080*t.scaleX*close.right).isAtMost(1080.01f)
     }
 
     @Test fun pixelBudgetStopsExtraZoomOnLowResolutionButAllowsNative4k() {

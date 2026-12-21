@@ -1,7 +1,7 @@
 name: Melodify cover-first Canvas QA
 on:
   push:
-    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28, qa-smart-loop-engine-v5.4.29, qa-cinematic-loop-v5.4.30, qa-cinematic-loop-v5.4.31]
+    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28, qa-smart-loop-engine-v5.4.29, qa-cinematic-loop-v5.4.30, qa-cinematic-loop-v5.4.31, qa-loop-fullscreen-v5.4.32]
 permissions:
   contents: read
 jobs:

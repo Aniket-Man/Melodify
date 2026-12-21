@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
-    private const val CACHE_VERSION = 4
+    private const val CACHE_VERSION = 5
 
     data class Inspection(val framing: LoopFramingPlan, val boundary: LoopBoundary, val metrics: LoopVisualMetrics)
 
@@ -93,8 +93,8 @@ internal object LoopSceneAnalyzer {
                         val b = contentBounds(current)
                         bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
                             b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
-                        previousFocus = subject?.center ?: result.focus
-                        samples += LoopFocusSample(time, previousFocus, subject)
+                        previousFocus = tracker.primary?.center ?: result.focus
+                        samples += LoopFocusSample(time, previousFocus, subject, tracker.primary)
                     }
                     previousMeasure?.let { old ->
                         val change = .55f * histogramDistance(old.histogram, result.histogram) +
@@ -154,10 +154,10 @@ internal object LoopSceneAnalyzer {
         runCatching {
             val temp = File.createTempFile("framing-", ".tmp", cache.parentFile)
             try {
-                fun region(r: LoopRegion?) = r?.let { "|${it.left}|${it.top}|${it.right}|${it.bottom}" }.orEmpty()
+                fun region(r: LoopRegion?) = r?.let { "|${it.left}|${it.top}|${it.right}|${it.bottom}" } ?: "||||"
                 temp.writeText(buildString {
                     appendLine("${file.length()}|${file.lastModified()}|${plan.durationMs}|${plan.usable}|${plan.score}${region(plan.content)}")
-                    plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}${region(it.subject)}") }
+                    plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}${region(it.subject)}${region(it.primary)}") }
                 })
                 temp.renameTo(cache)
             } finally { temp.delete() }
@@ -170,11 +170,11 @@ internal object LoopSceneAnalyzer {
         val header = lines.first().split('|')
         if (header[0].toLong() != file.length()) return null
         fun region(parts: List<String>, offset: Int): LoopRegion? =
-            if (parts.size < offset+4) null else LoopRegion(parts[offset].toFloat(),parts[offset+1].toFloat(),
+            if (parts.size < offset+4 || parts.subList(offset,offset+4).any { it.toFloatOrNull() == null }) null else LoopRegion(parts[offset].toFloat(),parts[offset+1].toFloat(),
                 parts[offset+2].toFloat(),parts[offset+3].toFloat()).takeIf { it.valid() }
         LoopFramingPlan(header[2].toLong(), lines.drop(1).filter(String::isNotBlank).map {
             val p = it.split('|')
-            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()),region(p,3))
+            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()),region(p,3),region(p,7))
         }, header[3].toBooleanStrict(), header[4].toFloat(),region(header,5) ?: LoopRegion())
     }.getOrNull()
 

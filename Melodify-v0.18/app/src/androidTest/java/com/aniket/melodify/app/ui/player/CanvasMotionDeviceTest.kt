@@ -1,6 +1,17 @@
 package com.aniket.melodify.app.ui.player
 
 import android.net.Uri
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import java.util.concurrent.atomic.AtomicReference
+import com.aniket.melodify.app.data.canvas.LoopFocusSample
+import com.aniket.melodify.app.data.canvas.LoopFramingPlan
+import com.aniket.melodify.app.data.canvas.LoopRegion
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -120,7 +131,52 @@ class CanvasMotionDeviceTest {
             assertTrue(plan.content.top > .08f)
             assertTrue(plan.content.bottom < .92f)
             assertTrue(LoopSceneAnalyzer.analyze(clip) == plan)
-        } finally { clip.delete(); File(clip.path+".frame-v4").delete() }
+        } finally { clip.delete(); File(clip.path+".frame-v5").delete() }
+    }
+
+    @Test fun oversizedGroupDoesNotLetterboxTheActualTextureView() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File.createTempFile("wide-group-", ".mp4", instrumentation.targetContext.cacheDir)
+        instrumentation.context.assets.open("canvas-motion-landscape.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        val visible = AtomicBoolean(false)
+        val root = AtomicReference<View>()
+        val group = LoopRegion(.05f,.2f,.95f,.6f)
+        val primary = LoopRegion(.15f,.2f,.30f,.6f)
+        val plan = LoopFramingPlan(3000,listOf(
+            LoopFocusSample(0,primary.center,group,primary),
+            LoopFocusSample(3000,primary.center,group,primary)))
+        fun texture(view: View): TextureView? {
+            if (view is TextureView) return view
+            if (view is ViewGroup) for (n in 0 until view.childCount) {
+                texture(view.getChildAt(n))?.let { return it }
+            }
+            return null
+        }
+        try {
+            compose.setContent {
+                val view = LocalView.current
+                SideEffect { root.set(view.rootView) }
+                CanvasArtworkPlayer(
+                    canvas = CanvasArtwork(Uri.fromFile(clip).toString(),source=CanvasSource.OFFICIAL_MV),
+                    isPlaying = true, modifier = Modifier.size(160.dp,320.dp),
+                    contentMode = CanvasContentMode.CROP, loopSettings = LoopVideoSettings(),
+                    loopPlan = plan, onCoverChanged = { if (it > .95f) visible.set(true) },
+                )
+            }
+            compose.waitUntil(timeoutMillis=30_000L) { visible.get() }
+            compose.runOnIdle {
+                val view = requireNotNull(texture(requireNotNull(root.get())))
+                val matrix = view.getTransform(Matrix())
+                val mapped = RectF(0f,0f,view.width.toFloat(),view.height.toFloat())
+                matrix.mapRect(mapped)
+                assertTrue(mapped.left <= .01f && mapped.top <= .01f)
+                assertTrue(mapped.right >= view.width-.01f && mapped.bottom >= view.height-.01f)
+                val clipBounds = view.clipBounds
+                assertTrue(clipBounds == null || (clipBounds.width() >= view.width-1 && clipBounds.height() >= view.height-1))
+            }
+        } finally { clip.delete() }
     }
 
     private fun render(source: CanvasSource, mode: CanvasContentMode) {

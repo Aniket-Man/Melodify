@@ -2,7 +2,7 @@ package com.aniket.melodify.app.data.canvas
 
 
 data class LoopFocus(val x: Float = .5f, val y: Float = .5f)
-data class LoopFocusSample(val timeMs: Long, val focus: LoopFocus, val subject: LoopRegion? = null)
+data class LoopFocusSample(val timeMs: Long, val focus: LoopFocus, val subject: LoopRegion? = null, val primary: LoopRegion? = null)
 
 data class LoopFramingPlan(
     val durationMs: Long,
@@ -23,16 +23,20 @@ data class LoopFramingPlan(
         val t = linear * linear * (3f - 2f * linear)
         return LoopFocus(a.focus.x + (b.focus.x - a.focus.x) * t, a.focus.y + (b.focus.y - a.focus.y) * t)
     }
-    val protectedWindows: List<LoopRegion> = samples.zipWithNext().mapNotNull { (a,b) ->
-        a.subject?.let { r -> b.subject?.let(r::union) ?: r } ?: b.subject
-    } + listOfNotNull(samples.lastOrNull()?.subject)
-    fun protectedAt(positionMs: Long): LoopRegion? {
+    private fun windows(region: (LoopFocusSample) -> LoopRegion?): List<LoopRegion> =
+        samples.zipWithNext().mapNotNull { (a,b) ->
+            region(a)?.let { r -> region(b)?.let(r::union) ?: r } ?: region(b)
+        } + listOfNotNull(samples.lastOrNull()?.let(region))
+    val protectedWindows = windows { it.subject }
+    val primaryWindows = windows { it.primary }
+    private fun regionAt(positionMs: Long, region: (LoopFocusSample) -> LoopRegion?): LoopRegion? {
         val right = samples.indexOfFirst { it.timeMs > positionMs }
         val a = if (right < 0) samples.lastOrNull() else samples.getOrNull((right-1).coerceAtLeast(0))
         val b = samples.getOrNull(right)
-        // Protect both observations between sample times, including crossing subjects.
-        return a?.subject?.let { r -> b?.subject?.let(r::union) ?: r } ?: b?.subject
+        return a?.let(region)?.let { r -> b?.let(region)?.let(r::union) ?: r } ?: b?.let(region)
     }
+    fun protectedAt(positionMs: Long) = regionAt(positionMs) { it.subject }
+    fun primaryAt(positionMs: Long) = regionAt(positionMs) { it.primary }
 }
 
 data class LoopTextureTransform(val scaleX: Float, val scaleY: Float, val translateX: Float, val translateY: Float)
@@ -50,6 +54,8 @@ fun calculateLoopTransform(
     sourceWidth: Float = 0f,
     sourceHeight: Float = 0f,
     allProtected: List<LoopRegion> = emptyList(),
+    primary: LoopRegion? = null,
+    allPrimary: List<LoopRegion> = emptyList(),
 ): LoopTextureTransform? {
     if (!width.isFinite() || !height.isFinite() || !videoAspect.isFinite() ||
         width <= 0f || height <= 0f || videoAspect <= 0f) return null
@@ -62,11 +68,14 @@ fun calculateLoopTransform(
     val coverY = maxOf(1f, 1f / ratio)
     val naturalW = region.width / coverX
     val naturalH = region.height / coverY
-    // Keep scale constant for the entire clip. A duo that cannot fit a portrait
-    // crop must use fitted content, rather than oscillate between zoom levels.
-    val safety = if (smart) allProtected.ifEmpty { listOfNotNull(subject) } else emptyList()
-    val fit = s.framing == LoopFramingMode.ORIGINAL ||
-        safety.any { it.width > naturalW || it.height > naturalH }
+    // Smart Fit must cover the viewport. If co-leads cannot fit at cover scale,
+    // protect the primary performer instead of shrinking the entire landscape video.
+    fun fits(r: LoopRegion) = r.valid() && r.width <= naturalW + .0001f && r.height <= naturalH + .0001f
+    val groups = allProtected.ifEmpty { listOfNotNull(subject) }
+    val useGroup = groups.all(::fits) && (subject == null || fits(subject))
+    val safety = if (!smart) emptyList() else if (useGroup) groups else allPrimary.ifEmpty { listOfNotNull(primary) }
+    val targetRegion = if (!smart) null else if (useGroup) subject else primary
+    val fit = s.framing == LoopFramingMode.ORIGINAL
     val pixels = if (sourceWidth > 0f && sourceHeight > 0f)
         minOf(naturalW*sourceWidth/width, naturalH*sourceHeight/height) else s.zoom
     val groupCap = safety.minOfOrNull { minOf(naturalW/it.width, naturalH/it.height) } ?: s.zoom
@@ -90,8 +99,8 @@ fun calculateLoopTransform(
         return if (a <= b) target.coerceIn(a,b) else target.coerceIn(lower,upper)
     }
     return LoopTextureTransform(sx,sy,
-        offset(width,sx,region.left,region.right,focus.x,s.horizontal,subject?.left,subject?.right),
-        offset(height,sy,region.top,region.bottom,focus.y,s.vertical,subject?.top,subject?.bottom))
+        offset(width,sx,region.left,region.right,focus.x,s.horizontal,targetRegion?.left,targetRegion?.right),
+        offset(height,sy,region.top,region.bottom,focus.y,s.vertical,targetRegion?.top,targetRegion?.bottom))
 }
 
 /** Avoid large reframing jumps and ensure the last sampled position rejoins the first. */
@@ -120,9 +129,9 @@ internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): 
         lastTime = sample.timeMs
         sample.copy(focus = previous)
     }.toMutableList()
-    if (result.first().timeMs > 0) result.add(0, LoopFocusSample(0, start, sorted.first().subject))
+    if (result.first().timeMs > 0) result.add(0, LoopFocusSample(0, start, sorted.first().subject, sorted.first().primary))
     // Keep the loop boundary stable; otherwise the wrap visibly pans.
-    if (result.last().timeMs < durationMs) result.add(LoopFocusSample(durationMs, start, sorted.first().subject))
+    if (result.last().timeMs < durationMs) result.add(LoopFocusSample(durationMs, start, sorted.first().subject, sorted.first().primary))
     else if (result.last().timeMs == durationMs) result[result.lastIndex] = result.last().copy(focus=start)
     return result
 }

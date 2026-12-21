@@ -134,13 +134,13 @@ fun CanvasArtworkPlayer(
         val content = plan?.content ?: com.aniket.melodify.app.data.canvas.LoopRegion()
         val transform = calculateLoopTransform(view.width.toFloat(), view.height.toFloat(), videoAspect, settings, focus,
             content, plan?.protectedAt(position),sourceSize.width.toFloat(),sourceSize.height.toFloat(),
-            plan?.protectedWindows.orEmpty())
+            plan?.protectedWindows.orEmpty(), plan?.primaryAt(position), plan?.primaryWindows.orEmpty())
             ?: return false
         view.setTransform(Matrix().apply {
             setScale(transform.scaleX, transform.scaleY)
             postTranslate(transform.translateX, transform.translateY)
         })
-        // Clip embedded bars even when the safe group composition uses fitted content.
+        // Clip embedded bars when the user explicitly requests original-fit composition.
         val left = (view.width*transform.scaleX*content.left+transform.translateX).toInt().coerceIn(0,view.width)
         val top = (view.height*transform.scaleY*content.top+transform.translateY).toInt().coerceIn(0,view.height)
         val right = kotlin.math.ceil(view.width*transform.scaleX*content.right+transform.translateX).toInt().coerceIn(left,view.width)
