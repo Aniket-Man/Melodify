@@ -93,7 +93,7 @@ class SongLoopPolicyTest {
         val sources = bundle(listOf(fullHd, portraitHd, sd, fourK))
         assertThat(loopVideoCandidates(sources, maxQuality = 2160) { _, _, _ -> true })
             .containsExactly(fourK,fullHd,portraitHd,sd).inOrder()
-        assertThat(loopVideoCandidates(sources, maxQuality = 2160) { _, _, h -> h <= 1080 })
+        assertThat(loopVideoCandidates(sources, maxQuality = 2160) { _, w, h -> minOf(w,h) <= 1080 })
             .containsExactly(fullHd,portraitHd,sd).inOrder()
         assertThat(loopVideoCandidates(sources, maxQuality = 1080) { _, _, _ -> true })
             .containsExactly(fullHd, portraitHd, sd).inOrder()
