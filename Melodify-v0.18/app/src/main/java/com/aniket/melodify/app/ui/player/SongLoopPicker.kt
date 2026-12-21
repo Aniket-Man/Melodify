@@ -34,7 +34,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
 
-private const val CLIP_MS = 10_000L
 
 /** Select a user-authorized local video. No external URL or song data is shared. */
 @Composable
@@ -42,6 +41,7 @@ internal fun rememberSongLoopPicker(
     trackKey: String?,
     suggestedAnchor: Long?,
     onSave: suspend (String, Uri, Long) -> Boolean,
+    durationMs: Long = 10_000L,
 ): () -> Unit {
     var requestedKey by remember { mutableStateOf<String?>(null) }
     var draft by remember(trackKey) { mutableStateOf<Uri?>(null) }
@@ -51,7 +51,7 @@ internal fun rememberSongLoopPicker(
     }
     if (trackKey != null) draft?.let { video ->
         key(trackKey, video) {
-            SongLoopEditor(video, suggestedAnchor, onDismiss = { draft = null }, onSave = { start ->
+            SongLoopEditor(video, suggestedAnchor, durationMs, onDismiss = { draft = null }, onSave = { start ->
                 onSave(trackKey, video, start)
             })
         }
@@ -68,6 +68,7 @@ internal fun rememberSongLoopPicker(
 private fun SongLoopEditor(
     video: Uri,
     suggestedAnchor: Long?,
+    durationMs: Long,
     onDismiss: () -> Unit,
     onSave: suspend (Long) -> Boolean,
 ) {
@@ -80,7 +81,7 @@ private fun SongLoopEditor(
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
-    val maxStart = ((duration ?: 0L) - CLIP_MS).coerceAtLeast(0L)
+    val maxStart = ((duration ?: 0L) - durationMs).coerceAtLeast(0L)
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { reference ->
         val anchor = referenceSeconds.toDoubleOrNull()?.takeIf { it in 0.0..86_400.0 }?.times(1000)?.roundToLong()
         if (reference != null && anchor != null) scope.launch {
@@ -147,7 +148,7 @@ private fun SongLoopEditor(
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && (duration ?: 0L) > 0L,
+                enabled = !busy && (duration ?: 0L) >= durationMs,
                 onClick = {
                     scope.launch {
                         busy = true

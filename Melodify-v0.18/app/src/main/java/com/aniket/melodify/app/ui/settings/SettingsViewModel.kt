@@ -191,7 +191,6 @@ class SettingsViewModel @Inject constructor(
     fun setSpotifyCanvasEnabled(enabled: Boolean) {
         viewModelScope.launch {
             spotifyPreferences.setCanvasEnabled(enabled)
-            settingsPreferences.setSongLoopEnabled(enabled)
             if (enabled) {
                 spotifyPreferences.setPreferSpotifyCanvas(true)
             }
@@ -1012,7 +1011,11 @@ class SettingsViewModel @Inject constructor(
     fun setCanvasEnabled(enabled: Boolean) = launchSettingsAction("update canvas enabled setting") {
         settingsPreferences.setCanvasEnabled(enabled)
     }
-    fun setSongLoopEnabled(enabled: Boolean) = setSpotifyCanvasEnabled(enabled)
+    fun setSongLoopEnabled(enabled: Boolean) = launchSettingsAction("update song loop enabled") {
+        settingsPreferences.setSongLoopEnabled(enabled)
+    }
+    fun setLoopVideoSettings(settings: com.aniket.melodify.app.data.canvas.LoopVideoSettings) =
+        launchSettingsAction("update loop video settings") { settingsPreferences.setLoopVideoSettings(settings) }
 
     fun setCanvasFullBleed(enabled: Boolean) = launchSettingsAction("update canvas full-bleed setting") {
         settingsPreferences.setCanvasFullBleed(enabled)

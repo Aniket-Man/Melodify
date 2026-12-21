@@ -861,7 +861,7 @@ internal fun ExpandedPlayer(
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
     val currentTrack = state.current
     val visualKey = currentTrack?.let(viewModel::visualTrackKey)
-    val pickLoop = rememberSongLoopPicker(visualKey, currentTrack?.let(viewModel::suggestedLoopAnchor), viewModel::saveSongLoop)
+    val pickLoop = rememberSongLoopPicker(visualKey, currentTrack?.let(viewModel::suggestedLoopAnchor), viewModel::saveSongLoop, settings.loopVideoSettings.fetchOptions.durationMs)
     val bookActions = com.aniket.melodify.app.ui.audiobook.LocalSharedBookActions.current
     val isBook = currentTrack?.mediaType == MediaType.AUDIOBOOK_SECTION
     val displayTrack = if (isBook) currentTrack?.copy(
@@ -904,8 +904,13 @@ internal fun ExpandedPlayer(
             lyricsButtonsAutoHideSeconds = settings.lyricsButtonsAutoHideSeconds,
             translationLanguage = settings.translationLanguage,
             nowPlayingMiniLyricsEnabled = !isBook && settings.nowPlayingMiniLyricsEnabled,
-            canvas = visuals.album.takeIf { !isBook && visuals.key == visualKey && settings.canvasEnabled },
+            canvas = visuals.album.takeIf {
+                !isBook && visuals.key == visualKey && settings.canvasEnabled &&
+                    !(settings.songLoopEnabled && visuals.loopResolved && visuals.loop == null &&
+                        settings.loopVideoSettings.fallback == com.aniket.melodify.app.data.canvas.LoopVideoFallback.COVER)
+            },
             songLoop = visuals.loop.takeIf { !isBook && visuals.key == visualKey && settings.songLoopEnabled },
+            loopVideoSettings = settings.loopVideoSettings,
             onPickSongLoop = pickLoop.takeIf { currentTrack?.mediaType == MediaType.SONG && settings.songLoopEnabled },
             canvasEnabled = settings.canvasEnabled || settings.songLoopEnabled,
             canvasFullBleedEnabled = settings.canvasFullBleed,

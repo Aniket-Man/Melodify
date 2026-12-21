@@ -1,7 +1,7 @@
 package com.aniket.melodify.app.data.download
 
 /** Bounded source bytes fetched for one song loop before Media3 trims and transcodes it. */
-internal const val MAX_SONG_LOOP_SOURCE_BYTES = 12L * 1024 * 1024
+internal const val MAX_SONG_LOOP_SOURCE_BYTES = 24L * 1024 * 1024
 
 internal data class ByteRange(val start: Long, val endInclusive: Long) {
     val length: Long get() = endInclusive - start + 1

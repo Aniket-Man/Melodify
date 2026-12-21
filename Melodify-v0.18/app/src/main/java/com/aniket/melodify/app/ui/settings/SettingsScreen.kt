@@ -588,6 +588,7 @@ fun SettingsScreen(
     var showYtLibraryVisibilitySheet by remember { mutableStateOf(false) }
     var showYtChannelSheet by remember { mutableStateOf(false) }
     var showYtDisconnectConfirm by remember { mutableStateOf(false) }
+    var showLoopVideoSettings by remember { mutableStateOf(false) }
     var showSpotifyDisconnectConfirm by remember { mutableStateOf(false) }
     var showRecommendationSourceDialog by remember { mutableStateOf(false) }
     var showStatsProviderDialog by remember { mutableStateOf(false) }
@@ -2049,7 +2050,7 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_canvas_enabled))
-                    val canvasRowCount = if (misc.canvasEnabled || misc.songLoopEnabled) 5 else 2
+                    val canvasRowCount = if (misc.canvasEnabled || misc.songLoopEnabled) 6 else 3
                     SettingsGroup(rowCount = canvasRowCount) { index, position ->
                         when (index) {
                             0 -> SettingsToggleCard(
@@ -2073,7 +2074,17 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setSongLoopEnabled,
                                 position = position,
                             )
-                            2 -> SettingsToggleCard(
+                            2 -> SettingsActionCard(
+                                icon = Icons.Rounded.SmartDisplay,
+                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                title = "Background loop video settings",
+                                subtitle = "${misc.loopVideoSettings.quality}p • ${misc.loopVideoSettings.framing.label()}",
+                                onClick = { showLoopVideoSettings = true },
+                                position = position,
+                                isHighlighted = highlightedSettingId == "appearance.loop_video_settings",
+                            )
+                            3 -> SettingsToggleCard(
                                 icon = Icons.Rounded.Visibility,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -2084,7 +2095,7 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.canvas_full_bleed"),
                             )
-                            3 -> SettingsToggleCard(
+                            4 -> SettingsToggleCard(
                                 icon = Icons.Rounded.AutoAwesome,
                                 iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -2095,7 +2106,7 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.canvas_gradient_blur"),
                             )
-                            4 -> SettingsToggleCard(
+                            5 -> SettingsToggleCard(
                                 icon = Icons.Rounded.CloudDownload,
                                 iconContainer = MaterialTheme.colorScheme.surfaceVariant,
                                 iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2782,6 +2793,12 @@ fun SettingsScreen(
         }
         }
     }
+    }
+
+    if (showLoopVideoSettings) {
+        LoopVideoSettingsDialog(misc.loopVideoSettings, viewModel::setLoopVideoSettings) {
+            showLoopVideoSettings = false
+        }
     }
 
     // -- Clear-all-data confirm --

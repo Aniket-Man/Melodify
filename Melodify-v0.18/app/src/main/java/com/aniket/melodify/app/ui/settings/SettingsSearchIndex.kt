@@ -1113,6 +1113,20 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "appearance.loop_video_settings",
+                    title = "Background loop video settings",
+                    subtitle = "Quality, framing, subject tracking, zoom and position",
+                    keywords = listOf("loop video", "video quality", "720p", "1080p", "zoom", "crop", "position", "reframe"),
+                    icon = Icons.Rounded.SmartDisplay,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.NOW_PLAYING,
+                    section = "Canvas",
+                    type = EntryType.ACTION,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "appearance.canvas_full_bleed",
                     title = "Canvas Full Bleed",
                     subtitle = "Expand canvas video to fill entire screen behind controls",

@@ -69,7 +69,7 @@ jobs:
       - name: Test audiobook timing, music quality selection and song loops
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --tests '*.WavPageTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.SongLoopPolicyTest' --tests '*.CanvasMatchingTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.AuthorProfileTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --tests '*.WavPageTest' --tests '*.SpeechTimingTest' --tests '*.UpgradeCandidateTest' --tests '*.StreamingQualityPolicyTest' --tests '*.AddonVariantMismatchTest' --tests '*.AddonLanguageMismatchTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.PdfEngineIdentityTest' --tests '*.PdfModelInstallStoreTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.CanvasMatchingTest' --no-daemon --stacktrace
       - name: Build signed release APK
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

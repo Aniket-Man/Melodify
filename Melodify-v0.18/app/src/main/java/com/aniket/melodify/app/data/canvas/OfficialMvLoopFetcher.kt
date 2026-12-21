@@ -38,7 +38,6 @@ import okhttp3.Request
 import okhttp3.Response
 
 private const val TAG = "OfficialMvLoopFetcher"
-private const val LOOP_DURATION_MS = 10_000L
 
 /**
  * Builds a song loop from a verified official music video when no Spotify Canvas
@@ -54,10 +53,13 @@ class OfficialMvLoopFetcher @Inject constructor(
     private val clips by lazy { BestPartClipStore(appContext) }
 
     /** Returns a local cached clip built and transcoded from the official video, or null. */
-    internal suspend fun fetch(trackKey: String, track: PlayableTrack, lyrics: List<BestPartLyric>): Uri? {
+    internal suspend fun fetch(trackKey: String, track: PlayableTrack, lyrics: List<BestPartLyric>,
+        options: LoopFetchOptions = LoopFetchOptions()): Uri? {
         if (trackKey.isBlank()) return null
         return try {
             withContext(Dispatchers.IO) {
+                val cacheKey = options.cacheKey(trackKey)
+                clips.cached(cacheKey)?.let { return@withContext it }
                 val bundle = syncedVideoRepository.resolveVideo(
                     trackTitle = track.title,
                     trackArtist = track.artist,
@@ -67,11 +69,11 @@ class OfficialMvLoopFetcher @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 val heat = BestParts.heatmapFor(appContext, bundle.videoId)
                 currentCoroutineContext().ensureActive()
-                val candidates = loopVideoCandidates(bundle)
+                val candidates = loopVideoCandidates(bundle, maxQuality = options.quality)
                 for (stream in candidates) {
                     currentCoroutineContext().ensureActive()
                     val loop = try {
-                        buildClip(trackKey, bundle.introOffsetMs, stream, heat, lyrics)
+                        buildClip(cacheKey, bundle.introOffsetMs, stream, heat, lyrics, options.durationMs)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -96,6 +98,7 @@ class OfficialMvLoopFetcher @Inject constructor(
         stream: YouTubeVideoStream,
         heat: Heatmap?,
         lyrics: List<BestPartLyric>,
+        durationMs: Long,
     ): Uri? {
         if (stream.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) return null
         val initRange = parseByteRange(stream.initRange) ?: return null
@@ -105,13 +108,46 @@ class OfficialMvLoopFetcher @Inject constructor(
         val indexBytes = fetchBytes(stream, indexRange) ?: return null
         currentCoroutineContext().ensureActive()
         val index = parseFmp4StreamIndex(initBytes, indexBytes, indexRange.start) ?: return null
-        val anchor = chooseLoopAnchor(heat, lyrics, index.totalDurationMs, introOffsetMs, LOOP_DURATION_MS) ?: return null
-        val plan = planFmp4Clip(index, anchor, LOOP_DURATION_MS) ?: return null
+        val anchor = chooseLoopAnchor(heat, lyrics, index.totalDurationMs, introOffsetMs, durationMs) ?: return null
+        // Try the audio-selected anchor first. Keep a usable candidate when a
+        // nearby alternative scores worse or fails, rather than discarding it.
+        val alternatives = listOf(anchor, (anchor + durationMs / 2).coerceAtMost(index.totalDurationMs - durationMs)).distinct()
+        val candidates = mutableListOf<ClipCandidate>()
+        try {
+            for (candidate in alternatives) {
+                currentCoroutineContext().ensureActive()
+                val result = downloadCandidate(stream, initBytes, index, candidate, durationMs) ?: continue
+                candidates += result
+                if ((result.analysis?.score ?: 1f) >= .62f) break
+            }
+            for (candidate in candidates.sortedByDescending { it.analysis?.score ?: .55f }) {
+                val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(candidate.file), candidate.startMs, durationMs)
+                if (uri != null) {
+                    candidate.analysis?.let { plan -> uri.path?.let { LoopSceneAnalyzer.save(File(it), plan) } }
+                    return uri
+                }
+            }
+            return null
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { candidates.forEach { it.file.delete() } }
+        }
+    }
+
+    private data class ClipCandidate(val file: File, val startMs: Long, val analysis: LoopFramingPlan?)
+
+    private suspend fun downloadCandidate(
+        stream: YouTubeVideoStream,
+        initBytes: ByteArray,
+        index: com.aniket.melodify.app.data.download.Fmp4StreamIndex,
+        anchor: Long,
+        durationMs: Long,
+    ): ClipCandidate? {
+        val plan = planFmp4Clip(index, anchor, durationMs) ?: return null
         val fragments = fetchBytes(stream, plan.selectedRange) ?: return null
         currentCoroutineContext().ensureActive()
         val output = patchFmp4Clip(fragments, plan) ?: return null
-
         val temp = File.createTempFile("official-mv-loop-", ".mp4", appContext.cacheDir)
+        var keep = false
         try {
             FileOutputStream(temp).use { out ->
                 out.write(initBytes)
@@ -119,14 +155,12 @@ class OfficialMvLoopFetcher @Inject constructor(
                 out.write(output.fragmentBytes)
             }
             currentCoroutineContext().ensureActive()
-            return clips.prepareAuthorized(
-                trackKey = trackKey,
-                source = Uri.fromFile(temp),
-                startMs = output.clipStartMs,
-                durationMs = LOOP_DURATION_MS,
-            )
+            val analysis = LoopSceneAnalyzer.analyze(temp, output.clipStartMs, durationMs)
+            if (analysis?.usable == false) return null
+            keep = true
+            return ClipCandidate(temp, output.clipStartMs, analysis)
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { temp.delete() }
+            if (!keep) withContext(NonCancellable + Dispatchers.IO) { temp.delete() }
         }
     }
 

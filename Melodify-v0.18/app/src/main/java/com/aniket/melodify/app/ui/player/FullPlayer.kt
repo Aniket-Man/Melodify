@@ -391,6 +391,7 @@ internal fun FullPlayer(
     nowPlayingMiniLyricsEnabled: Boolean = false,
     canvas: com.aniket.melodify.app.data.canvas.CanvasArtwork? = null,
     songLoop: com.aniket.melodify.app.data.canvas.CanvasArtwork? = null,
+    loopVideoSettings: com.aniket.melodify.app.data.canvas.LoopVideoSettings = com.aniket.melodify.app.data.canvas.LoopVideoSettings(),
     onPickSongLoop: (() -> Unit)? = null,
     canvasEnabled: Boolean = true,
     canvasFullBleedEnabled: Boolean = true,
@@ -494,13 +495,14 @@ internal fun FullPlayer(
     val fullBleedBlocked = isTabletLandscape
     val referencePlayer = bitChordPortrait && !showSyncedVideo
     val showFullBleed = bookActions == null && canvasFullBleedEnabled && (!bitChordPortrait || isCanvasActive) && !showSyncedVideo && !fullBleedBlocked
-    val showSleeveCanvas = isCanvasActive && !showFullBleed && !showSyncedVideo
+    val loopCoversArtwork = songLoopCoverage >= .98f && currentTab == FullPlayerTab.NOW_PLAYING && !showSyncedVideo
+    val showSleeveCanvas = isCanvasActive && !showFullBleed && !showSyncedVideo && !loopCoversArtwork
     // activeCanvas is the single gate every render branch below keys off, so it also
     // carries the Animated Album Canvas toggle. The ViewModel nulls canvasState
     // asynchronously, so without this a disabled toggle still paints one frame of
     // motion artwork over the cover.
-    val activeCanvas = remember(canvas, canvasFullBleedEnabled, canvasEnabled) {
-        if (!canvasEnabled) {
+    val activeCanvas = remember(canvas, canvasFullBleedEnabled, canvasEnabled, loopCoversArtwork) {
+        if (!canvasEnabled || loopCoversArtwork) {
             null
         } else {
             val tall = canvas?.tallUrl
@@ -769,7 +771,8 @@ internal fun FullPlayer(
     )
     val heroArtworkVisible = showFullBleed && currentTab == FullPlayerTab.NOW_PLAYING &&
         (!track.artworkUrl.isNullOrBlank() || !resolvedAmbientUrl.isNullOrBlank() || activeCanvas != null)
-    val mediaBackgroundVisible = canvasMotionVisible || (showSyncedVideo && currentTab == FullPlayerTab.NOW_PLAYING)
+    val loopBackgroundVisible = songLoopCoverage > .01f && currentTab == FullPlayerTab.NOW_PLAYING && !showSyncedVideo
+    val mediaBackgroundVisible = canvasMotionVisible || loopBackgroundVisible || (showSyncedVideo && currentTab == FullPlayerTab.NOW_PLAYING)
     val solidBackgroundVisible = isSolidBg && !heroArtworkVisible && !mediaBackgroundVisible
     val monetColorsBackgroundVisible = isMonetColorsBg && !heroArtworkVisible && !mediaBackgroundVisible
     val playerForeground = when {
@@ -978,7 +981,7 @@ internal fun FullPlayer(
         LocalPlayerForeground provides playerForeground,
         LocalPlayerButtonContainer provides if (!isControlsTranslucent) solidButtonContainerColor else null,
         LocalPlayerButtonContent provides if (!isControlsTranslucent) solidButtonContentColor else null,
-        LocalCanvasMotionSource provides if (canvasMotionVisible || isFullBleedVideo) canvasMotionSource else null,
+        LocalCanvasMotionSource provides if (canvasMotionVisible || songLoop != null || isFullBleedVideo) canvasMotionSource else null,
         LocalPlayerLikeMotion provides likeMotion,
         LocalLyricsGlassMenuHost provides lyricsGlassHost.takeIf { playerGlassEnabled },
         LocalLyricsAlignment provides LyricsAlignment(lyricsCentered, onSetLyricsCentered),
@@ -1288,7 +1291,7 @@ internal fun FullPlayer(
             }
             // Gradient mode blurs the live video below; a sampled backdrop trails it by 320 ms
             // and TextureView readbacks can stall playback on the UI thread.
-            if (canvasMotionVisible && !liveCanvasGradientBlur) {
+            if (canvasMotionVisible && !loopBackgroundVisible && !liveCanvasGradientBlur) {
                 CanvasMotionBackdrop(
                     source = canvasMotionSource,
                     isPlaying = state.isPlaying && windowActive && shownDismissY <= 1f && !glassTrackMenuOpen,
@@ -1407,6 +1410,7 @@ internal fun FullPlayer(
                         pausedForTransition = shownDismissY > 1f || glassTrackMenuOpen,
                         modifier = Modifier.fillMaxSize(),
                         onCoverage = { songLoopCoverage = it },
+                        settings = loopVideoSettings,
                     )
                 }
             }
@@ -1849,7 +1853,7 @@ internal fun FullPlayer(
                                     nowPlayingDesign = nowPlayingDesign,
                                     wavySeekbarEnabled = wavySeekbarEnabled,
                                     showSleeveCanvas = showSleeveCanvas,
-                                    canvas = activeCanvas ?: canvas,
+                                    canvas = activeCanvas,
                                     canvasFullBleed = canvasFullBleedEnabled && bookActions == null,
                                     hideArtwork = isFullBleedVideo,
                                     ambientColor = ambientColor,
@@ -2144,9 +2148,9 @@ internal fun FullPlayer(
                                                     track = track,
                                                     modifier = Modifier.fillMaxSize(),
                                                     corner = 22.dp,
-                                                    canvas = if (showSleeveCanvas) canvas else null,
+                                                    canvas = if (showSleeveCanvas) activeCanvas else null,
                                                     isPlaying = state.isPlaying,
-                                                    pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
+                                                    pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING || loopCoversArtwork,
                                                     onAspectRatioChanged = { canvasAspect = it },
                                                     sleeveElevation = if (state.isPlaying) 28.dp else 12.dp,
                                                 )

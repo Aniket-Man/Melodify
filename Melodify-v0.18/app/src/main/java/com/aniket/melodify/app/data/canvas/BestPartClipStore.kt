@@ -2,6 +2,7 @@ package com.aniket.melodify.app.data.canvas
 
 import android.content.Context
 import android.net.Uri
+import android.media.MediaMetadataRetriever
 import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.annotation.OptIn
@@ -10,6 +11,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -50,16 +53,23 @@ internal class BestPartClipStore(context: Context) {
         source: Uri,
         startMs: Long,
         durationMs: Long = 10_000,
+        quality: Int = 720,
     ): Uri? {
         if (trackKey.isBlank() || startMs !in 0L..MAX_START_MS ||
             source.scheme != "content" || !DocumentsContract.isDocumentUri(app, source)
         ) return null
-        return prepareAuthorized(trackKey, source, startMs, durationMs)
+        return prepareAuthorized(trackKey, source, startMs, durationMs, quality)
     }
 
     @androidx.annotation.VisibleForTesting
-    internal suspend fun prepareAuthorized(trackKey: String, source: Uri, startMs: Long, durationMs: Long): Uri? {
+    internal suspend fun prepareAuthorized(
+        trackKey: String, source: Uri, startMs: Long, durationMs: Long,
+        maxQuality: Int? = null,
+    ): Uri? {
         val boundedDuration = durationMs.coerceIn(3_000, 20_000)
+        val targetShortSide = maxQuality?.let { quality ->
+            withContext(Dispatchers.IO) { downscaleTarget(source, quality) }
+        }
         return io.withLock {
             val temp = withContext(Dispatchers.IO) {
                 if (!folder.isDirectory && !folder.mkdirs()) return@withContext null
@@ -68,7 +78,7 @@ internal class BestPartClipStore(context: Context) {
             try {
                 val ready = withTimeout(45_000) {
                     withContext(Dispatchers.Main.immediate) {
-                        transcode(source, startMs, boundedDuration, temp)
+                        transcode(source, startMs, boundedDuration, temp, targetShortSide)
                     }
                 }
                 if (!ready) return@withLock null
@@ -103,11 +113,33 @@ internal class BestPartClipStore(context: Context) {
         for (file in files) {
             if (bytes <= MAX_CACHE_BYTES) break
             val len = file.length()
-            if (file != keep && file.delete()) bytes -= len
+            if (file != keep && file.delete()) {
+                bytes -= len
+                folder.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
+            }
         }
     }
 
-    private suspend fun transcode(source: Uri, startMs: Long, length: Long, temp: File): Boolean =
+    private fun downscaleTarget(source: Uri, maxQuality: Int): Int? {
+        val cap = maxQuality.takeIf { it in LoopVideoSettings.QUALITIES } ?: 720
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(app, source)
+            val w = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+            val h = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+            val short = minOf(w, h)
+            val long = maxOf(w, h)
+            if (short <= 0 || long <= 0) return null
+            val target = minOf(cap, (short.toLong() * (cap * 16 / 9) / long).toInt())
+            target.takeIf { it < short }?.let { (it / 2 * 2).coerceAtLeast(2) }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { reader.release() }
+        }
+    }
+
+    private suspend fun transcode(source: Uri, startMs: Long, length: Long, temp: File, targetShortSide: Int?): Boolean =
         suspendCancellableCoroutine { continuation ->
             val item = MediaItem.Builder()
                 .setUri(source)
@@ -116,7 +148,11 @@ internal class BestPartClipStore(context: Context) {
                     .setEndPositionMs(startMs + length)
                     .build())
                 .build()
-            val edited = EditedMediaItem.Builder(item).setRemoveAudio(true).build()
+            val edited = EditedMediaItem.Builder(item).setRemoveAudio(true).apply {
+                if (targetShortSide != null) {
+                    setEffects(Effects(emptyList(), listOf(Presentation.createForShortSide(targetShortSide))))
+                }
+            }.build()
             val transformer = Transformer.Builder(app)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .addListener(object : Transformer.Listener {

@@ -47,6 +47,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -55,6 +57,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.aniket.melodify.app.data.canvas.CANVAS_UA
 import com.aniket.melodify.app.data.canvas.CanvasArtwork
 import com.aniket.melodify.app.data.canvas.CanvasCache
+import com.aniket.melodify.app.data.canvas.LoopVideoSettings
+import com.aniket.melodify.app.data.canvas.LoopFramingPlan
+import com.aniket.melodify.app.data.canvas.LoopFramingMode
+import com.aniket.melodify.app.data.canvas.LoopVideoFallback
+import com.aniket.melodify.app.data.canvas.LoopFocus
+import com.aniket.melodify.app.data.canvas.LoopSceneAnalyzer
+import com.aniket.melodify.app.data.canvas.calculateLoopTransform
+import java.io.File
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -87,6 +97,8 @@ fun CanvasArtworkPlayer(
     bottomFade: Float = 0f,
     bottomFadeEndPx: Float? = null,
     pausedForTransition: Boolean = false,
+    loopSettings: LoopVideoSettings? = null,
+    loopPlan: LoopFramingPlan? = null,
 ) {
     val appContext = LocalContext.current
 
@@ -102,6 +114,8 @@ fun CanvasArtworkPlayer(
     val latestCanvas by rememberUpdatedState(canvas)
     val latestMode by rememberUpdatedState(contentMode)
     val latestPinTop by rememberUpdatedState(alignPortraitTop)
+    val latestLoopSettings by rememberUpdatedState(loopSettings)
+    val latestLoopPlan by rememberUpdatedState(loopPlan)
     val latestPresentationAlpha by rememberUpdatedState(presentationAlpha)
     val notifyAspect by rememberUpdatedState(onAspectRatioChanged)
     val notifyRendered by rememberUpdatedState(onRenderedChanged)
@@ -109,6 +123,28 @@ fun CanvasArtworkPlayer(
     val notifyFailure by rememberUpdatedState(LocalCanvasPlaybackFailure.current)
 
     val exoPlayer = remember { buildCanvasExoPlayer(appContext) }
+    fun applyFraming(view: TextureView): Boolean {
+        val settings = latestLoopSettings
+        if (settings == null) return view.updateScaleMatrix(videoAspect, latestMode, latestPinTop)
+        val plan = latestLoopPlan
+        val focus = plan?.focusAt(exoPlayer.currentPosition) ?: LoopFocus()
+        val transform = calculateLoopTransform(view.width.toFloat(), view.height.toFloat(), videoAspect, settings, focus)
+            ?: return false
+        view.setTransform(Matrix().apply {
+            setScale(transform.scaleX, transform.scaleY)
+            postTranslate(transform.translateX, transform.translateY)
+        })
+        return true
+    }
+
+    LaunchedEffect(loopSettings?.quality) {
+        loopSettings?.let {
+            val longSide = (it.quality * 16f / 9f).toInt() + 16
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(longSide, longSide).build()
+            selectLoopRendition(exoPlayer, exoPlayer.currentTracks, it.quality)
+        }
+    }
 
     val motionSource = LocalCanvasMotionSource.current
     val currentCanvasLoaded = activeUrl == canvas.url || activeUrl == canvas.fallbackUrl
@@ -125,7 +161,7 @@ fun CanvasArtworkPlayer(
             override fun onVideoSizeChanged(size: VideoSize) {
                 val effectiveWidth = size.width * size.pixelWidthHeightRatio
                 val ratio = if (effectiveWidth.isFinite() && effectiveWidth > 0f && size.height > 0) {
-                    effectiveWidth / size.height
+                    if (size.unappliedRotationDegrees % 180 != 0) size.height / effectiveWidth else effectiveWidth / size.height
                 } else {
                     0f
                 }
@@ -134,7 +170,11 @@ fun CanvasArtworkPlayer(
                 }
                 videoAspect = ratio
                 notifyAspect(ratio)
-                videoSurfaceView?.updateScaleMatrix(ratio, latestMode, latestPinTop)
+                videoSurfaceView?.let { applyFraming(it) }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                latestLoopSettings?.let { selectLoopRendition(exoPlayer, tracks, it.quality) }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -228,6 +268,7 @@ fun CanvasArtworkPlayer(
             val wrappedListener = surfaceView.surfaceTextureListener
             surfaceView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 private var awaitingNewSurface = false
+                private var lastFrameUpdate = 0L
 
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                     wrappedListener?.onSurfaceTextureAvailable(surface, width, height)
@@ -252,13 +293,19 @@ fun CanvasArtworkPlayer(
 
                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
                     wrappedListener?.onSurfaceTextureUpdated(surface)
-                    if (frameRendered) return
+                    if (frameRendered) {
+                        val config = latestLoopSettings
+                        if (latestLoopPlan != null && config?.framing == LoopFramingMode.SMART && config.trackSubject) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastFrameUpdate >= 80L) {
+                                videoSurfaceView?.let { applyFraming(it) }
+                                lastFrameUpdate = now
+                            }
+                        }
+                        return
+                    }
 
-                    val matrixApplied = videoSurfaceView?.updateScaleMatrix(
-                        videoAspect,
-                        latestMode,
-                        latestPinTop,
-                    ) == true
+                    val matrixApplied = videoSurfaceView?.let { applyFraming(it) } == true
                     val isPortraitFit = latestMode == CanvasContentMode.FIT_PORTRAIT &&
                         videoAspect > 0f && videoAspect < 1f
                     val view = videoSurfaceView
@@ -268,13 +315,14 @@ fun CanvasArtworkPlayer(
                     val boundsMatched = !isPortraitFit ||
                         (view != null && view.width > 0 && view.height > 0)
 
-                    if ((latestMode == CanvasContentMode.CROP || matrixApplied) && boundsMatched) {
+                    if (matrixApplied && boundsMatched) {
                         frameRendered = true
                         frameCounter++
                     }
                 }
             }
 
+            surfaceView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> applyFraming(view as TextureView) }
             videoSurfaceView = surfaceView
             MaskContainerView(viewCtx).apply {
                 layoutParams = ViewGroup.LayoutParams(
@@ -287,12 +335,12 @@ fun CanvasArtworkPlayer(
         update = { container ->
             val surfaceView = container.getChildAt(0) as TextureView
             videoSurfaceView = surfaceView
-            surfaceView.alpha = if (contentMode == CanvasContentMode.FIT_PORTRAIT && videoAspect <= 0f) {
+            surfaceView.alpha = if (videoAspect <= 0f) {
                 0f
             } else {
                 revealAlpha * presentationAlpha()
             }
-            surfaceView.updateScaleMatrix(videoAspect, contentMode, alignPortraitTop)
+            applyFraming(surfaceView)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 surfaceView.applyApi31BottomFade(bottomFade, containerBounds, bottomFadeEndPx)
             } else {
@@ -323,6 +371,27 @@ private fun buildCanvasExoPlayer(context: Context): ExoPlayer {
         .setMaxVideoSize(2048, 2048)
         .build()
     return player
+}
+
+/** Choose the best supported rendition within the short-side cap. A fixed provider
+ * clip has no alternative rendition; keep it native rather than claiming an upscale. */
+@OptIn(UnstableApi::class)
+private fun selectLoopRendition(player: ExoPlayer, tracks: Tracks, quality: Int) {
+    val longSide = (quality * 16f / 9f).toInt() + 16
+    val candidates = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { group ->
+        (0 until group.length).filter { i ->
+            val f = group.getTrackFormat(i)
+            group.isTrackSupported(i) && minOf(f.width, f.height) in 1..quality && maxOf(f.width, f.height) <= longSide
+        }.map { i -> group to i }
+    }
+    val selected = candidates.maxWithOrNull(compareBy<Pair<Tracks.Group, Int>> {
+        val f = it.first.getTrackFormat(it.second)
+        minOf(f.width, f.height)
+    }.thenBy { it.first.getTrackFormat(it.second).bitrate }) ?: return
+    val override = TrackSelectionOverride(selected.first.mediaTrackGroup, selected.second)
+    if (player.trackSelectionParameters.overrides[selected.first.mediaTrackGroup] != override) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+    }
 }
 
 private fun TextureView.updateScaleMatrix(
@@ -447,7 +516,10 @@ private fun detectMimeType(url: String): String? {
     }
 }
 
-/** Separate video layer. Its opacity remains zero before the decoder surfaces a real frame. */
+/**
+ * Decode only after the locally available framing analysis is ready; remote
+ * curated loops have no offline samples and retain their native composition.
+ */
 @Composable
 internal fun SongLoopBackground(
     canvas: CanvasArtwork,
@@ -456,30 +528,57 @@ internal fun SongLoopBackground(
     pausedForTransition: Boolean,
     modifier: Modifier = Modifier,
     onCoverage: (Float) -> Unit = {},
+    settings: LoopVideoSettings = LoopVideoSettings(),
 ) {
+    val failure = LocalCanvasPlaybackFailure.current
+    val file = remember(canvas.url) {
+        runCatching { android.net.Uri.parse(canvas.url).takeIf { it.scheme == "file" }?.path?.let(::File) }
+            .getOrNull()
+    }
     var coverage by remember(canvas.url) { mutableFloatStateOf(0f) }
-    var aspect by remember(canvas.url) { mutableFloatStateOf(0f) }
-    androidx.compose.foundation.layout.Box(modifier) {
-        // The original album player owns the ambient source. Don't clear it when this layer exits.
-        androidx.compose.runtime.CompositionLocalProvider(LocalCanvasMotionSource provides null) {
-            CanvasArtworkPlayer(
-                canvas = canvas,
-                isPlaying = isPlaying,
-                contentMode = if (aspect in 0.01f..0.80f) CanvasContentMode.CROP else CanvasContentMode.FIT_CENTER,
-                presentationAlpha = presentationAlpha,
-                onCoverChanged = { coverage = it; onCoverage(it) },
-                onAspectRatioChanged = { aspect = it },
-                pausedForTransition = pausedForTransition,
-                modifier = Modifier.fillMaxSize(),
-            )
+    var plan by remember(canvas.url) { mutableStateOf<LoopFramingPlan?>(null) }
+    var analyzed by remember(canvas.url) { mutableStateOf(file == null) }
+    val analyze = settings.framing == LoopFramingMode.SMART && settings.trackSubject && file != null
+    LaunchedEffect(canvas.url, analyze) {
+        if (analyze && !analyzed) {
+            plan = LoopSceneAnalyzer.analyze(file)
+            analyzed = true
         }
+    }
+    val rejected = analyze && analyzed && plan?.usable == false && settings.fallback != LoopVideoFallback.FIT
+    LaunchedEffect(rejected) {
+        if (rejected) failure(canvas)
+    }
+    if (rejected || (analyze && !analyzed)) return
+    val config = if (analyze && plan?.usable == false && settings.fallback == LoopVideoFallback.FIT) {
+        settings.copy(framing = LoopFramingMode.ORIGINAL)
+    } else settings
+    androidx.compose.foundation.layout.Box(modifier) {
+        // The underlay is deliberately opaque at full coverage even in Original mode;
+        // a fitted clip must not expose a second moving video in its margins.
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = coverage }
+                .background(androidx.compose.ui.graphics.Color.Black),
+        )
+        CanvasArtworkPlayer(
+            canvas = canvas,
+            isPlaying = isPlaying,
+            contentMode = CanvasContentMode.CROP,
+            presentationAlpha = presentationAlpha,
+            onCoverChanged = { coverage = it; onCoverage(it) },
+            pausedForTransition = pausedForTransition,
+            modifier = Modifier.fillMaxSize(),
+            loopSettings = config,
+            loopPlan = plan,
+        )
+        val darkness = settings.darkness
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer { alpha = coverage }.background(
             androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .54f),
+                0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = darkness * .55f),
                 .23f to androidx.compose.ui.graphics.Color.Transparent,
-                .50f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .10f),
-                .78f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .60f),
-                1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .78f),
+                .50f to androidx.compose.ui.graphics.Color.Black.copy(alpha = darkness * .20f),
+                .78f to androidx.compose.ui.graphics.Color.Black.copy(alpha = (darkness * 1.30f).coerceAtMost(.95f)),
+                1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = (darkness * 1.65f).coerceAtMost(.98f)),
             ),
         ))
     }

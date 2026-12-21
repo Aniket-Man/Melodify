@@ -85,6 +85,21 @@ class SongLoopPolicyTest {
     }
 
     @Test
+    fun selectedQualityAllows1080pAndPortraitButNever4k() {
+        val fullHd = stream(url = "1080", width = 1920, height = 1080)
+        val portraitHd = stream(url = "portrait720", width = 720, height = 1280)
+        val sd = stream(url = "480", width = 854, height = 480)
+        val fourK = stream(url = "4k", width = 3840, height = 2160)
+        val sources = bundle(listOf(fullHd, portraitHd, sd, fourK))
+        assertThat(loopVideoCandidates(sources, maxQuality = 1080) { _, _, _ -> true })
+            .containsExactly(fullHd, portraitHd, sd).inOrder()
+        assertThat(loopVideoCandidates(sources) { _, _, _ -> true })
+            .containsExactly(portraitHd, sd).inOrder()
+        assertThat(loopVideoCandidates(sources, maxQuality = 480) { _, _, _ -> true })
+            .containsExactly(sd)
+    }
+
+    @Test
     fun loopCandidatesIncludeTheDefaultStreamAndRespectDecoderSupport() {
         val rejectedByDecoder = stream(url = "u-720", height = 720)
         val onlyDefault = stream(url = "u-480", width = 854, height = 480)

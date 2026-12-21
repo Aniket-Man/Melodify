@@ -17,6 +17,8 @@ import android.net.Uri
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aniket.melodify.app.data.canvas.BestPartClipStore
+import com.aniket.melodify.app.data.canvas.LoopFetchOptions
+import com.aniket.melodify.app.data.canvas.LoopVideoSource
 import com.aniket.melodify.app.data.canvas.CanvasArtwork
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
@@ -476,6 +478,7 @@ class PlayerViewModel @Inject constructor(
         val key: String? = null,
         val album: CanvasArtwork? = null,
         val loop: CanvasArtwork? = null,
+        val loopResolved: Boolean = false,
     )
 
     private val clips = BestPartClipStore(appContext)
@@ -484,6 +487,8 @@ class PlayerViewModel @Inject constructor(
     // The cover-only channel is retained for existing artwork consumers.
     val canvasState = _visuals.map { it.album }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private var canvasJob: Job? = null
+    private var loopRetryJob: Job? = null
+    private var visualGeneration = 0L
 
     internal fun visualTrackKey(track: PlayableTrack): String =
         track.playbackUrl?.takeIf { track.isLocalTrack() && it.isNotBlank() }?.let { "local|$it" }
@@ -508,9 +513,10 @@ class PlayerViewModel @Inject constructor(
 
     internal suspend fun saveSongLoop(key: String, source: Uri, startMs: Long): Boolean {
         if (!stillShowing(key)) return false
-        val output = clips.prepare(key, source, startMs) ?: return false
+        val options = settings.value.loopVideoSettings.fetchOptions
+        val output = clips.prepare("user|$key", source, startMs, options.durationMs, options.quality) ?: return false
         if (stillShowing(key) && settings.value.songLoopEnabled) {
-            _visuals.value = _visuals.value.copy(loop = localLoop(output))
+            _visuals.value = _visuals.value.copy(loop = localLoop(output), loopResolved = true)
         }
         return true
     }
@@ -522,7 +528,28 @@ class PlayerViewModel @Inject constructor(
         when {
             snapshot.loop.isFailed() -> {
                 canvasRepository.forgetUnplayableArtwork(failed)
-                _visuals.value = snapshot.copy(loop = null)
+                _visuals.value = snapshot.copy(loop = null, loopResolved = true)
+                val generation = visualGeneration
+                val track = player.chromeState.value.current
+                val key = snapshot.key
+                val config = settings.value
+                // One alternate playback source per generation, not an infinite retry.
+                if (key != null && track != null && config.songLoopEnabled &&
+                    config.loopVideoSettings.source != LoopVideoSource.SAVED_ONLY &&
+                    (config.canvasOverCellular || !networkMonitor.isOnCellular()) &&
+                    loopRetryJob == null && failed.source != CanvasSource.LOCAL_CLIP
+                ) {
+                    loopRetryJob = viewModelScope.launch {
+                        val alternative = if (failed.source == CanvasSource.SPOTIFY) {
+                            resolveMvLoop(key, track, config.loopVideoSettings.fetchOptions)
+                        } else {
+                            canvasRepository.canvasFor(track, cellularAllowed = config.canvasOverCellular, kind = CanvasKind.SONG_LOOP)
+                        }
+                        if (visualGeneration == generation && stillShowing(key) && _visuals.value.loop == null) {
+                            _visuals.value = _visuals.value.copy(loop = alternative, loopResolved = true)
+                        }
+                    }
+                }
             }
             snapshot.album.isFailed() -> {
                 canvasRepository.forgetUnplayableArtwork(failed)
@@ -530,6 +557,11 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+
+    private suspend fun resolveMvLoop(key: String, track: PlayableTrack, options: LoopFetchOptions): CanvasArtwork? =
+        mvLoopFetcher.fetch(key, track, syncedLoopLyrics(track).orEmpty(), options)?.let {
+            CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV)
+        }
 
     private companion object {
         /** Spinner only appears when loading actually takes time; cache
@@ -582,16 +614,20 @@ class PlayerViewModel @Inject constructor(
             combine(
                 player.chromeState.map { it.current }.distinctUntilChanged(),
                 settingsPreferences.settings.map {
-                    Triple(it.canvasEnabled, it.songLoopEnabled, it.canvasOverCellular)
+                    Triple(it.canvasEnabled, it.songLoopEnabled, it.canvasOverCellular) to it.loopVideoSettings.fetchOptions
                 }.distinctUntilChanged(),
                 networkMonitor.isCellular,
             ) { track, toggles, onCellular -> Triple(track, toggles, onCellular) }.collect { (track, toggles, onCellular) ->
-                val (albumEnabled, loopEnabled, cellular) = toggles
+                val (basic, loopOptions) = toggles
+                val (albumEnabled, loopEnabled, cellular) = basic
+                val generation = ++visualGeneration
                 val onlineVisualsAllowed = cellular || !onCellular
                 val key = track?.let(::visualTrackKey)
                 val previous = _visuals.value
                 canvasJob?.cancel()
-                _visuals.value = PlayerVisuals(key = key)
+                loopRetryJob?.cancel()
+                loopRetryJob = null
+                _visuals.value = PlayerVisuals(key = key, loopResolved = !loopEnabled)
                 if (track == null || key == null || (!albumEnabled && !loopEnabled) ||
                     track.mediaType != com.aniket.melodify.app.playback.MediaType.SONG
                 ) return@collect
@@ -599,31 +635,41 @@ class PlayerViewModel @Inject constructor(
                 if (albumEnabled && onlineVisualsAllowed) {
                     _visuals.value = _visuals.value.copy(album =
                         canvasRepository.cachedAlbumMotion(track, cellularAllowed = cellular)
-                        ?: previous.album.takeIf { previous.key == key && cellular })
+                        ?: previous.album.takeIf { previous.key == key && onlineVisualsAllowed })
                 }
                 canvasJob = viewModelScope.launch {
                     // Separate children and state slots: a ready URL is not a visible frame.
                     if (albumEnabled && onlineVisualsAllowed) launch {
                         val art = canvasRepository.canvasFor(track, cellularAllowed = cellular,
                             kind = CanvasKind.ALBUM_MOTION)
-                        if (art != null && stillShowing(key)) _visuals.value = _visuals.value.copy(album = art)
+                        if (art != null && visualGeneration == generation && stillShowing(key)) _visuals.value = _visuals.value.copy(album = art)
                     }
                     if (loopEnabled) launch {
-                        val saved = clips.cached(key)
-                        val loop = saved?.let(::localLoop) ?: if (onlineVisualsAllowed) {
-                            canvasRepository.canvasFor(track, cellularAllowed = cellular, kind = CanvasKind.SONG_LOOP)
-                        } else null
-                        if (loop != null) {
-                            if (stillShowing(key) && _visuals.value.loop?.source != CanvasSource.LOCAL_CLIP) {
-                                _visuals.value = _visuals.value.copy(loop = loop)
-                            }
-                        } else if (onlineVisualsAllowed) {
-                            val mvLoop = mvLoopFetcher.fetch(key, track, syncedLoopLyrics(track).orEmpty())
-                            if (mvLoop != null && stillShowing(key) && _visuals.value.loop == null) {
-                                _visuals.value = _visuals.value.copy(
-                                    loop = CanvasArtwork(url = mvLoop.toString(), source = CanvasSource.OFFICIAL_MV),
-                                )
-                            }
+                        val saved = clips.cached("user|$key")
+                        val legacy = if (loopOptions.source == LoopVideoSource.SAVED_ONLY ||
+                            (loopOptions.quality == 720 && loopOptions.durationSeconds == 10)) clips.cached(key) else null
+                        suspend fun spotify() = canvasRepository.canvasFor(track, cellularAllowed = cellular, kind = CanvasKind.SONG_LOOP)
+                        suspend fun musicVideo(): CanvasArtwork? {
+                            val cached = clips.cached(loopOptions.cacheKey(key))
+                            if (cached != null) return CanvasArtwork(url = cached.toString(), source = CanvasSource.OFFICIAL_MV)
+                            return if (onlineVisualsAllowed) resolveMvLoop(key, track, loopOptions) else null
+                        }
+                        val loop = saved?.let(::localLoop) ?: when (loopOptions.source) {
+                            LoopVideoSource.SAVED_ONLY -> legacy?.let(::localLoop)
+                            LoopVideoSource.MUSIC_VIDEO_FIRST -> musicVideo() ?: (if (onlineVisualsAllowed) spotify() else null)
+                            LoopVideoSource.AUTO -> legacy?.let(::localLoop) ?:
+                                clips.cached(loopOptions.cacheKey(key))?.let {
+                                    CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV)
+                                } ?: (if (onlineVisualsAllowed) spotify() else null) ?: musicVideo()
+                            LoopVideoSource.CANVAS_FIRST ->
+                                (if (onlineVisualsAllowed) spotify() else null) ?: musicVideo()
+                        } ?: legacy?.let(::localLoop)
+                        if (visualGeneration == generation && stillShowing(key)) {
+                            val existing = _visuals.value.loop
+                            _visuals.value = _visuals.value.copy(
+                                loop = existing?.takeIf { it.source == CanvasSource.LOCAL_CLIP } ?: loop,
+                                loopResolved = true,
+                            )
                         }
                     }
                 }

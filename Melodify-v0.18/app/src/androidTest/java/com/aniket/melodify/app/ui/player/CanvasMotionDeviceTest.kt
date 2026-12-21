@@ -10,6 +10,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aniket.melodify.app.data.canvas.CanvasArtwork
 import com.aniket.melodify.app.data.canvas.CanvasSource
+import com.aniket.melodify.app.data.canvas.LoopVideoSettings
+import com.aniket.melodify.app.data.canvas.LoopFramingMode
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Rule
@@ -52,6 +54,30 @@ class CanvasMotionDeviceTest {
                 )
             }
             compose.waitUntil(timeoutMillis = 20_000L) { initiallyTransparent.get() && revealed.get() }
+        } finally { clip.delete() }
+    }
+
+    @Test
+    fun landscapeMusicLoopRendersInPortraitViewport() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File.createTempFile("wide-loop-", ".mp4", instrumentation.targetContext.cacheDir)
+        instrumentation.context.assets.open("canvas-motion-landscape.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        val visible = AtomicBoolean(false)
+        try {
+            compose.setContent {
+                SongLoopBackground(
+                    canvas = CanvasArtwork(Uri.fromFile(clip).toString(), source = CanvasSource.OFFICIAL_MV),
+                    isPlaying = true,
+                    presentationAlpha = { 1f },
+                    pausedForTransition = false,
+                    modifier = Modifier.size(160.dp, 320.dp),
+                    settings = LoopVideoSettings(framing = LoopFramingMode.SMART, quality = 1080),
+                    onCoverage = { if (it > .95f) visible.set(true) },
+                )
+            }
+            compose.waitUntil(timeoutMillis = 30_000L) { visible.get() }
         } finally { clip.delete() }
     }
 
