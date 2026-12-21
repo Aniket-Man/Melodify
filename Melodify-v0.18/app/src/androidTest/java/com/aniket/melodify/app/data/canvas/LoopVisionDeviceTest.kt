@@ -1,0 +1,40 @@
+package com.aniket.melodify.app.data.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LoopVisionDeviceTest {
+    @Test fun packagedModelsActuallyRunOnDevice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = Bitmap.createBitmap(320, 192, Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(bitmap).apply {
+                drawColor(Color.DKGRAY)
+                val paint = Paint().apply { color = Color.CYAN }
+                drawRect(32f, 30f, 148f, 170f, paint)
+                paint.color = Color.YELLOW
+                drawCircle(210f, 78f, 38f, paint)
+            }
+            // Strictly instantiate the packaged models; no catch-and-classic fallback in this test.
+            LocalLoopVision.open(context, usePose = true).use { vision ->
+                val detections = vision.detect(bitmap)
+                assertTrue(detections.all { it.region.valid() && it.confidence.isFinite() })
+                // Force actual pose inference even when the generated pattern has no people.
+                val pose = vision.estimatePose(bitmap, LoopRegion(.1f, .1f, .9f, .9f))
+                assertTrue(pose == null || pose.valid())
+                assertFalse(bitmap.isRecycled)
+                // A second inference exercises model reuse and frame ownership.
+                assertTrue(vision.detect(bitmap).all { it.region.valid() })
+            }
+        } finally { bitmap.recycle() }
+    }
+}

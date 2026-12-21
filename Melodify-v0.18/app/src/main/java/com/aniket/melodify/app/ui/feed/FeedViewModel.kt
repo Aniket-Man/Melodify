@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aniket.melodify.app.R
+import com.aniket.melodify.app.data.canvas.LoopRecommendationHints
 import com.aniket.melodify.app.data.feed.FeedMix
 import com.aniket.melodify.app.data.feed.isHomeFeedFresh
 import com.aniket.melodify.app.data.feed.homeFeedAccountKey
@@ -264,6 +265,17 @@ class FeedViewModel @Inject constructor(
     }
 
     init {
+        viewModelScope.launch {
+            uiState.map { state ->
+                val candidates = if (state.isChipActive) {
+                    state.chipShelves.flatMap { shelf -> shelf.items.filterIsInstance<HomeShelfItem.Track>().map { it.track } }
+                } else {
+                    state.homeRecommendations.map { it.track } + state.feedData.quickPicks +
+                        state.feedData.becauseYouListenTo?.items.orEmpty()
+                }
+                candidates.distinctBy { it.videoId }.take(12).map { it.toPlayableTrack() }
+            }.distinctUntilChanged().collect { LoopRecommendationHints.publish(it) }
+        }
         viewModelScope.launch {
             ytAuth.awaitLoadedConnection()
             combine(

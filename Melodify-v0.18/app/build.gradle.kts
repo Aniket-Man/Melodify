@@ -1,4 +1,8 @@
 import java.io.File
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.GZIPInputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -191,7 +195,62 @@ val testNativeAudiobooks = providers.gradleProperty("melodifyNativeAudiobooksPro
 
 val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudiobooks").orNull == "true"
 
+
+// Versioned upstream model bytes are checked before entering packaged assets. A cached
+// build needs no model download, and the application never fetches executable models.
+val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
+val loopModelSources = mapOf(
+    "efficientdet-lite0-int8.tflite" to Pair(
+        "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite",
+        "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
+    ),
+    "blazeface-full-sparse.tflite" to Pair(
+        "https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range-Sparse/resolve/06e2fd00dfe029e84b5bf1caa23e0c4c542e83e7/blaze_face_full_range_sparse.tflite",
+        "2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1"
+    ),
+    "movenet-lightning-int8.tflite" to Pair(
+        "https://www.kaggle.com/api/v1/models/google/movenet/tfLite/singlepose-lightning-tflite-int8/1/download",
+        "cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105"
+    )
+)
+val prepareLoopModels = tasks.register("prepareLoopModels") {
+    inputs.property("modelSources", loopModelSources.mapValues { it.value.first + "|" + it.value.second })
+    outputs.dir(loopModelAssets)
+    doLast {
+        val dir = loopModelAssets.get().dir("loop-models").asFile
+        dir.mkdirs()
+        fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        for ((name, source) in loopModelSources) {
+            val out = dir.resolve(name)
+            if (out.isFile && sha(out.readBytes()) == source.second) continue
+            val connection = URI.create(source.first).toURL().openConnection()
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 60_000
+            val archive = connection.getInputStream().use { it.readNBytes(12 * 1024 * 1024 + 1) }
+            require(archive.size <= 12 * 1024 * 1024) { "Loop model exceeds size budget: $name" }
+            val bytes = if (name == "movenet-lightning-int8.tflite") {
+                // Google's versioned Kaggle archive contains exactly one model, 4.tflite.
+                // Parse only that member, never extract paths supplied by a remote tar.
+                GZIPInputStream(archive.inputStream()).use { gz ->
+                    val header = gz.readNBytes(512)
+                    require(header.size == 512 && String(header, 0, 100, Charsets.US_ASCII).trimEnd('\u0000') == "4.tflite")
+                    val size = String(header, 124, 12, Charsets.US_ASCII).trim('\u0000', ' ').toInt(8)
+                    require(size in 1..(5 * 1024 * 1024))
+                    gz.readNBytes(size).also { require(it.size == size) }
+                }
+            } else archive
+            require(sha(bytes) == source.second) { "SHA-256 mismatch for loop model $name" }
+            val tmp = dir.resolve("$name.tmp")
+            tmp.writeBytes(bytes)
+            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(loopModelAssets)
+    androidResources.noCompress += "tflite"
     if (candidateNativeAudiobooks) {
         sourceSets.getByName("main").java.srcDir("src/enginePrototype/java")
     } else if (testNativeAudiobooks) {
@@ -267,8 +326,8 @@ android {
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 73
-        versionName = "5.4.32"
+        versionCode = 74
+        versionName = "5.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
@@ -478,6 +537,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
     if (candidateNativeAudiobooks) {
         implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     } else if (testNativeAudiobooks) {
@@ -663,3 +724,9 @@ tasks.matching {
 }.configureEach {
     dependsOn(prepareNativeBridge)
 }
+
+// Model bytes must be present before any variant packages its assets.
+tasks.matching { it.name == "preBuild" || it.name.matches(Regex("merge.*Assets")) }.configureEach {
+    dependsOn(prepareLoopModels)
+}
+

@@ -1,5 +1,7 @@
 package com.aniket.melodify.app.data.canvas
 
+enum class LoopEngineMode { CLASSIC, HYBRID, ADVANCED }
+
 enum class LoopFramingMode { SMART, FILL, ORIGINAL, MANUAL }
 enum class LoopVideoSource { AUTO, CANVAS_FIRST, MUSIC_VIDEO_FIRST, SAVED_ONLY }
 enum class LoopVideoFallback { ARTWORK, COVER, FIT }
@@ -13,10 +15,13 @@ data class LoopFetchOptions(
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
     val seamless: Boolean = true,
     val beatAware: Boolean = true,
+    val engine: LoopEngineMode = LoopEngineMode.HYBRID,
+    val sourceQualityBoost: Boolean = false,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey"
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v3|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey|$videoId"
+    fun cacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey" +
+        if (sourceQualityBoost) "|boost" else ""
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v4|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(
@@ -33,8 +38,15 @@ data class LoopVideoSettings(
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
     val seamless: Boolean = true,
     val beatAware: Boolean = true,
+    val engine: LoopEngineMode = LoopEngineMode.HYBRID,
+    val sourceQualityBoost: Boolean = false,
+    val prefetchEnabled: Boolean = true,
+    val prefetchRecommendations: Boolean = true,
+    val prefetchCount: Int = 5,
+    val prefetchOverCellular: Boolean = false,
+    val cacheLimitMb: Int = 1024,
 ) {
-    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware)
+    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware, engine, sourceQualityBoost)
     fun normalized() = copy(
         quality = quality.takeIf { it in QUALITIES } ?: 720,
         zoom = zoom.takeIf(Float::isFinite)?.coerceIn(1f, 2f) ?: 1f,
@@ -42,15 +54,21 @@ data class LoopVideoSettings(
         vertical = vertical.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f,
         darkness = darkness.takeIf(Float::isFinite)?.coerceIn(0f, .8f) ?: .45f,
         durationSeconds = durationSeconds.takeIf { it in DURATIONS } ?: 20,
+        prefetchCount = prefetchCount.takeIf { it in PREFETCH_COUNTS } ?: 5,
+        cacheLimitMb = cacheLimitMb.takeIf { it in CACHE_LIMITS_MB } ?: 1024,
     )
     fun encode(): String = with(normalized()) {
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,
-            trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless, beatAware).joinToString("|")
+            trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless, beatAware,
+            engine.name, sourceQualityBoost, prefetchEnabled, prefetchRecommendations,
+            prefetchCount, prefetchOverCellular, cacheLimitMb).joinToString("|")
     }
 
     companion object {
         val QUALITIES = listOf(360, 480, 720, 1080, 1440, 2160)
         val DURATIONS = listOf(6, 10, 15, 20)
+        val PREFETCH_COUNTS = listOf(3, 5, 10)
+        val CACHE_LIMITS_MB = listOf(512, 1024, 2048, 5120)
         fun decode(value: String?): LoopVideoSettings {
             val parts = value?.split('|') ?: return LoopVideoSettings()
             return runCatching {
@@ -62,6 +80,13 @@ data class LoopVideoSettings(
                     parts.getOrNull(10)?.let { runCatching { LoopSearchMode.valueOf(it) }.getOrNull() } ?: LoopSearchMode.BALANCED,
                     parts.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
                     parts.getOrNull(12)?.toBooleanStrictOrNull() ?: true,
+                    parts.getOrNull(13)?.let { runCatching { LoopEngineMode.valueOf(it) }.getOrNull() } ?: LoopEngineMode.HYBRID,
+                    parts.getOrNull(14)?.toBooleanStrictOrNull() ?: false,
+                    parts.getOrNull(15)?.toBooleanStrictOrNull() ?: true,
+                    parts.getOrNull(16)?.toBooleanStrictOrNull() ?: true,
+                    parts.getOrNull(17)?.toIntOrNull() ?: 5,
+                    parts.getOrNull(18)?.toBooleanStrictOrNull() ?: false,
+                    parts.getOrNull(19)?.toIntOrNull() ?: 1024,
                 ).normalized()
             }.getOrDefault(LoopVideoSettings())
         }

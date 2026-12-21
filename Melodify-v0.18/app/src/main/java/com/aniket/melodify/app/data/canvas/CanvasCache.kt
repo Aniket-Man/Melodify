@@ -1,6 +1,15 @@
 package com.aniket.melodify.app.data.canvas
 
 import android.content.Context
+import android.net.Uri
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -38,6 +47,36 @@ object CanvasCache {
         val evictor = LeastRecentlyUsedCacheEvictor(CACHE_LIMIT_BYTES)
         val dbProvider = StandaloneDatabaseProvider(context)
         cache = SimpleCache(cacheDir, evictor, dbProvider)
+    }
+
+    /** Warm only known progressive clips; HLS/DASH playlists need their own segment plan.
+     * Bound bytes and read time so prediction does not turn into unbounded streaming. */
+    internal suspend fun warmProgressive(context: Context, artwork: CanvasArtwork): Boolean = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(artwork.url)
+        if (uri.scheme != "https" || !uri.path.orEmpty().endsWith(".mp4", ignoreCase = true)) return@withContext false
+        val maxBytes = 8L * 1024L * 1024L
+        val http = DefaultHttpDataSource.Factory().setUserAgent(CANVAS_UA)
+            .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(4_000).setReadTimeoutMs(4_000)
+        val source = dataSourceFactory(context, DefaultDataSource.Factory(context, http)).createDataSource()
+        try {
+            val expected = source.open(DataSpec.Builder().setUri(uri).build())
+            if (expected <= 0 || expected > maxBytes) return@withContext false
+            val buffer = ByteArray(32 * 1024)
+            var read = 0L
+            while (read < expected) {
+                currentCoroutineContext().ensureActive()
+                val count = source.read(buffer, 0, minOf(buffer.size.toLong(), expected - read).toInt())
+                if (count <= 0) break
+                read += count
+            }
+            read == expected
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { source.close() }
+        }
     }
 
     /**

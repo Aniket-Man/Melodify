@@ -109,3 +109,8 @@
 -keep class com.aniket.melodify.app.data.audiobook.engine.NativePdfNarrationBackend { public <init>(android.content.Context); }
 -keep class com.aniket.melodify.app.data.audiobook.engine.NativeSentencePiece { *; }
 -keep class ai.onnxruntime.** { *; }
+
+# Local cinematic-loop model runtimes use JNI to reach these Java classes.
+-keep class com.google.mediapipe.** { *; }
+-keep class org.tensorflow.lite.** { *; }
+

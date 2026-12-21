@@ -39,6 +39,16 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
+    /** Global generated-video cache budget, with the playing file protected from speculative eviction. */
+    suspend fun configureCacheLimit(cacheLimitMb: Int, keep: Uri? = null) = io.withLock {
+        withContext(Dispatchers.IO) {
+            cacheLimitBytes = (cacheLimitMb.takeIf { it in LoopVideoSettings.CACHE_LIMITS_MB } ?: 1024) * 1024L * 1024L
+            pinned = keep?.takeIf { it.scheme == "file" }?.path?.let(::File)
+                ?.takeIf { it.parentFile == folder }
+            trim(null)
+        }
+    }
+
     suspend fun align(source: Uri, reference: Uri, referenceStartMs: Long): Long? =
         io.withLock {
             try {
@@ -65,6 +75,7 @@ internal class BestPartClipStore(context: Context) {
     internal suspend fun prepareAuthorized(
         trackKey: String, source: Uri, startMs: Long, durationMs: Long,
         maxQuality: Int? = null,
+        preserveSourceCodec: Boolean = false,
     ): Uri? {
         val boundedDuration = durationMs.coerceIn(3_000, 20_000)
         val targetShortSide = maxQuality?.let { quality ->
@@ -78,7 +89,7 @@ internal class BestPartClipStore(context: Context) {
             try {
                 val ready = withTimeout(90_000) {
                     withContext(Dispatchers.Main.immediate) {
-                        transcode(source, startMs, boundedDuration, temp, targetShortSide)
+                        transcode(source, startMs, boundedDuration, temp, targetShortSide, preserveSourceCodec)
                     }
                 }
                 if (!ready) return@withLock null
@@ -106,19 +117,7 @@ internal class BestPartClipStore(context: Context) {
         f.name.startsWith("${digest(trackKey)}-") && f.name.endsWith(".mp4") && !f.name.endsWith(".partial.mp4") && f.length() in 1L..MAX_CLIP_BYTES
     }?.maxByOrNull { it.lastModified() }?.also { it.setLastModified(System.currentTimeMillis()) }
 
-    private fun trim(keep: File) {
-        val files = folder.listFiles { file -> file.isFile && file.name.endsWith(".mp4") && !file.name.endsWith(".partial.mp4") }
-            .orEmpty().sortedBy { it.lastModified() }
-        var bytes = files.sumOf { it.length() }
-        for (file in files) {
-            if (bytes <= MAX_CACHE_BYTES) break
-            val len = file.length()
-            if (file != keep && file.delete()) {
-                bytes -= len
-                folder.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
-            }
-        }
-    }
+    private fun trim(keep: File?) = trimGeneratedLoopFiles(folder, cacheLimitBytes, setOfNotNull(keep, pinned))
 
     private fun downscaleTarget(source: Uri, maxQuality: Int): Int? {
         val cap = maxQuality.takeIf { it in LoopVideoSettings.QUALITIES } ?: 720
@@ -139,7 +138,7 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
-    private suspend fun transcode(source: Uri, startMs: Long, length: Long, temp: File, targetShortSide: Int?): Boolean =
+    private suspend fun transcode(source: Uri, startMs: Long, length: Long, temp: File, targetShortSide: Int?, preserveSourceCodec: Boolean): Boolean =
         suspendCancellableCoroutine { continuation ->
             val item = MediaItem.Builder()
                 .setUri(source)
@@ -154,7 +153,7 @@ internal class BestPartClipStore(context: Context) {
                 }
             }.build()
             val transformer = Transformer.Builder(app)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .apply { if (!preserveSourceCodec || targetShortSide != null) setVideoMimeType(MimeTypes.VIDEO_H264) }
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (continuation.isActive) continuation.resume(true)
@@ -175,9 +174,26 @@ internal class BestPartClipStore(context: Context) {
         val io = Mutex()
         const val MAX_START_MS = 8 * 60 * 60 * 1000L
         const val MAX_CLIP_BYTES = 64 * 1024 * 1024L
-        const val MAX_CACHE_BYTES = 160 * 1024 * 1024L
+        private var cacheLimitBytes = 1024 * 1024 * 1024L
+        private var pinned: File? = null
 
         fun digest(key: String): String =
             MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+}
+
+/** Oldest generated clip first; an active player and a new export must remain readable. */
+internal fun trimGeneratedLoopFiles(folder: File, byteLimit: Long, protected: Set<File>) {
+    val files = folder.listFiles { file ->
+        file.isFile && file.name.endsWith(".mp4") && !file.name.endsWith(".partial.mp4")
+    }.orEmpty().sortedBy { it.lastModified() }
+    var bytes = files.sumOf { it.length() }
+    for (file in files) {
+        if (bytes <= byteLimit) break
+        val len = file.length()
+        if (file !in protected && file.delete()) {
+            bytes -= len
+            folder.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
+        }
     }
 }

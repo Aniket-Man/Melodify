@@ -24,6 +24,17 @@ class CinematicVisionTest {
         assertThat(measureVision(bars,null,LoopFocus()).visible).isTrue()
         assertThat(measureVision(frame { _,_ -> rgb(0) },null,LoopFocus()).visible).isFalse()
     }
+    @Test fun compressedBlackBarsAndAdaptiveCuts() {
+        val bars = frame { x,y -> rgb(if (y<5 || y>=35) 22 else if ((x+y)%2==0) 90 else 190) }
+        assertThat(contentBounds(bars).top).isEqualTo(5)
+        assertThat(contentBounds(bars).bottom).isEqualTo(35)
+        val lowLight = frame { x,y -> rgb(if ((x+y)%2==0) 14 else 32) }
+        assertThat(contentBounds(lowLight)).isEqualTo(VisionBounds(0,0,64,40))
+        assertThat(loopShotCut(listOf(.08f,.10f,.09f), .45f)).isTrue()
+        assertThat(loopShotCut(listOf(.28f,.34f,.32f,.35f), .45f)).isFalse()
+        assertThat(loopShotCut(emptyList(), .75f)).isTrue()
+    }
+
     @Test fun saliencyPrefersRightHandSubjectWithoutFaceDetector() {
         val image = frame { x,y -> rgb(if (x in 43..58 && y in 10..29) if ((x+y)%2==0) 235 else 60 else 90) }
         val v = measureVision(image,null,LoopFocus())
@@ -67,3 +78,4 @@ class CinematicVisionTest {
         assertThat(previous.quality).isEqualTo(1080)
     }
 }
+

@@ -1,0 +1,36 @@
+Cinematic loop local vision models and runtimes
+==============================================
+Unmodified model bytes, packaged at build time and verified with SHA-256.
+No app runtime model download is needed. Only anonymous geometric regions
+are retained; no names, face templates, biometric embeddings, or images are
+saved by the local vision engine.
+
+EfficientDet-Lite0 INT8 (person detector)
+Google AI Edge / MediaPipe Authors
+Apache License 2.0, as stated by the publisher's model repository:
+https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/tree/2c3b3e2fc45b9fddf8ef8ad03a63ca874458add6
+Official immutable release path:
+https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+SHA-256: 0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb
+Downloaded bytes independently matched the model repository at the pinned commit.
+
+BlazeFace Full-range Sparse FP16 (face detector)
+Google AI Edge / MediaPipe Authors
+Apache License 2.0, as stated by the publisher's model repository:
+https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range-Sparse/tree/06e2fd00dfe029e84b5bf1caa23e0c4c542e83e7
+SHA-256: 2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1
+
+MoveNet SinglePose Lightning INT8 v4 (pose estimation)
+Google / TensorFlow Authors
+Apache License 2.0, as stated by Google in the model card and distribution:
+https://storage.googleapis.com/movenet/MoveNet.SinglePose%20Model%20Card.pdf
+https://www.kaggle.com/models/google/movenet/tfLite/singlepose-lightning-tflite-int8
+Version 1 of the Kaggle INT8 archive, only verified member 4.tflite is retained.
+Model SHA-256: cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105
+
+MediaPipe Tasks Vision 0.10.35: Apache License 2.0
+https://github.com/google-ai-edge/mediapipe
+LiteRT 1.4.2: Apache License 2.0
+https://github.com/google-ai-edge/LiteRT
+The Melodify integration is an original implementation of the documented APIs.
+A copy of Apache License 2.0 is included in LICENSE-apache-2.0.txt.

@@ -23,8 +23,10 @@ internal data class VisionMeasure(
 /** Letterbox rows/columns must be uniformly dark, and only edge bands may be removed.
  * This excludes bars from analysis, never invents pixels or crops the source file. */
 internal fun contentBounds(f: VisionFrame): VisionBounds {
-    fun darkRow(y: Int): Boolean = (0 until f.width).count { f.luma[y * f.width + it] < 18f } >= f.width * .96
-    fun darkCol(x: Int): Boolean = (0 until f.height).count { f.luma[it * f.width + x] < 18f } >= f.height * .96
+    // A slightly raised black floor tolerates compression ringing/limited-range blacks.
+    // Require almost the complete edge band and persistent content bounds upstream.
+    fun darkRow(y: Int): Boolean = (0 until f.width).count { f.luma[y * f.width + it] <= 24f } >= f.width * .96
+    fun darkCol(x: Int): Boolean = (0 until f.height).count { f.luma[it * f.width + x] <= 24f } >= f.height * .96
     var t = 0; var b = f.height; var l = 0; var r = f.width
     while (t < f.height / 4 && darkRow(t)) t++
     while (b > f.height * 3 / 4 && darkRow(b - 1)) b--
@@ -146,6 +148,17 @@ internal fun measureVision(frame: VisionFrame, old: VisionFrame?, previous: Loop
 
 /** Rolling foreground change vs local baseline; hard cuts also need appreciable
  * absolute changes so stationary scenes are not mislabeled. */
+/** Causal counterpart of the PySceneDetect adaptive content ratio. The look-back
+ * excludes the candidate so ordinary dance movement raises the baseline, not cut count.
+ * A clear large jump can reset tracking even before a neighborhood is available. */
+internal fun loopShotCut(changes: List<Float>, current: Float): Boolean {
+    if (!current.isFinite()) return false
+    if (current >= .65f) return true
+    val history = changes.takeLast(4).filter { it.isFinite() }
+    val baseline = if (history.isEmpty()) .12f else history.average().toFloat()
+    return current > .30f && current > maxOf(.09f, baseline) * 2.2f
+}
+
 internal fun adaptiveCuts(changes: List<Float>): Int = changes.indices.count { i ->
     val neighbors = (maxOf(0,i-2)..minOf(changes.lastIndex,i+2)).filter { it != i }.map { changes[it] }
     val baseline = if (neighbors.isEmpty()) .12f else neighbors.average().toFloat()
@@ -186,3 +199,4 @@ internal fun seamBlendPixels(old: IntArray, next: IntArray): IntArray? {
         (old[i] and 0x00ffffff) or (a shl 24)
     }
 }
+

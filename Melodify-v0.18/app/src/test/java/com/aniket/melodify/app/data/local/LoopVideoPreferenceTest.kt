@@ -3,6 +3,7 @@ package com.aniket.melodify.app.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
+import com.aniket.melodify.app.data.canvas.LoopEngineMode
 import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.ui.settings.SettingsSearchIndex
 import com.aniket.melodify.app.ui.settings.SettingsTab
@@ -30,7 +31,8 @@ class LoopVideoPreferenceTest {
                 produceFile = { File(tmp.root, "loop_video.preferences_pb") })
             val prefs = SettingsPreferences(dataStore, mockk<Context>(relaxed = true))
             assertThat(prefs.settings.first().loopVideoSettings.quality).isEqualTo(720)
-            val saved = LoopVideoSettings(framing = LoopFramingMode.MANUAL, quality = 2160, zoom = 1.4f, horizontal = .4f)
+            val saved = LoopVideoSettings(framing = LoopFramingMode.MANUAL, quality = 2160, zoom = 1.4f, horizontal = .4f,
+                engine = LoopEngineMode.ADVANCED, sourceQualityBoost = true, prefetchCount = 10, prefetchOverCellular = true, cacheLimitMb = 2048)
             prefs.setLoopVideoSettings(saved)
             val updated = withTimeout(5000) { prefs.settings.first { it.loopVideoSettings == saved } }
             assertThat(updated.loopVideoSettings).isEqualTo(saved)
@@ -39,6 +41,17 @@ class LoopVideoPreferenceTest {
             assertThat(disabled.canvasEnabled).isTrue()
             assertThat(disabled.loopVideoSettings).isEqualTo(saved)
         } finally { scope.cancel() }
+    }
+
+    @Test fun olderLoopSettingsAndCacheKeysRemainCompatible() {
+        val old = LoopVideoSettings.decode("SMART|720|1.0|0.0|0.0|0.45|true|20|AUTO|ARTWORK|BALANCED|true|true")
+        assertThat(old).isEqualTo(LoopVideoSettings())
+        assertThat(old.fetchOptions.cacheKey("id")).isEqualTo("mv-v5|720|20|BALANCED|true|true|id")
+        assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.cacheKey("id")).isEqualTo(old.fetchOptions.cacheKey("id"))
+        assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.analysisKey("id", "video"))
+            .isNotEqualTo(old.fetchOptions.analysisKey("id", "video"))
+        assertThat(old.copy(sourceQualityBoost = true).fetchOptions.cacheKey("id"))
+            .isNotEqualTo(old.fetchOptions.cacheKey("id"))
     }
 
     @Test fun loopVideoSettingsAreSearchableInNowPlaying() {

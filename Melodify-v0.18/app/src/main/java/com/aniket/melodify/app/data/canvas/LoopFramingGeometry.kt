@@ -1,8 +1,11 @@
 package com.aniket.melodify.app.data.canvas
 
+import kotlin.math.abs
+import kotlin.math.exp
 
 data class LoopFocus(val x: Float = .5f, val y: Float = .5f)
-data class LoopFocusSample(val timeMs: Long, val focus: LoopFocus, val subject: LoopRegion? = null, val primary: LoopRegion? = null)
+data class LoopFocusSample(val timeMs: Long, val focus: LoopFocus, val subject: LoopRegion? = null,
+    val primary: LoopRegion? = null, val shotCut: Boolean = false)
 
 data class LoopFramingPlan(
     val durationMs: Long,
@@ -10,6 +13,7 @@ data class LoopFramingPlan(
     val usable: Boolean = true,
     val score: Float = 0f,
     val content: LoopRegion = LoopRegion(),
+    val analysisMode: String = "classic",
 ) {
     fun focusAt(positionMs: Long): LoopFocus {
         if (samples.isEmpty()) return LoopFocus()
@@ -17,23 +21,47 @@ data class LoopFramingPlan(
         val right = samples.indexOfFirst { it.timeMs > time }
         if (right == 0) return samples.first().focus
         if (right < 0) return samples.last().focus
-        val a = samples[right - 1]
-        val b = samples[right]
-        val linear = ((time - a.timeMs).toFloat() / (b.timeMs - a.timeMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-        val t = linear * linear * (3f - 2f * linear)
-        return LoopFocus(a.focus.x + (b.focus.x - a.focus.x) * t, a.focus.y + (b.focus.y - a.focus.y) * t)
+        val a = samples[right - 1]; val b = samples[right]
+        if (b.shotCut) return a.focus
+        val length = (b.timeMs-a.timeMs).coerceAtLeast(1L).toFloat()
+        val t = ((time-a.timeMs)/length).coerceIn(0f,1f)
+        // Monotone cubic Hermite avoids stop/start at every keyframe. A zero
+        // endpoint tangent prevents overshoot near a hold or the loop seam.
+        fun axis(component: (LoopFocus)->Float): Float {
+            fun slope(i: Int): Float {
+                if (i <= 0 || i >= samples.lastIndex || samples[i].shotCut || samples[i+1].shotCut) return 0f
+                val x = samples[i-1]; val y = samples[i]; val z = samples[i+1]
+                val left = (component(y.focus)-component(x.focus))/(y.timeMs-x.timeMs).coerceAtLeast(1L)
+                val next = (component(z.focus)-component(y.focus))/(z.timeMs-y.timeMs).coerceAtLeast(1L)
+                return if (left*next <= 0f) 0f else 2f*left*next/(left+next)
+            }
+            val start=component(a.focus); val end=component(b.focus)
+            val t2=t*t; val t3=t2*t
+            return ((2*t3-3*t2+1)*start+(t3-2*t2+t)*slope(right-1)*length+
+                (-2*t3+3*t2)*end+(t3-t2)*slope(right)*length).coerceIn(minOf(start,end),maxOf(start,end))
+        }
+        return LoopFocus(axis { it.x },axis { it.y })
     }
     private fun windows(region: (LoopFocusSample) -> LoopRegion?): List<LoopRegion> =
-        samples.zipWithNext().mapNotNull { (a,b) ->
-            region(a)?.let { r -> region(b)?.let(r::union) ?: r } ?: region(b)
+        samples.zipWithNext().flatMap { (a,b) ->
+            val ra=region(a); val rb=region(b)
+            if (b.shotCut) listOfNotNull(ra,rb) else listOfNotNull(ra?.let { r -> rb?.let(r::union) ?: r } ?: rb)
         } + listOfNotNull(samples.lastOrNull()?.let(region))
     val protectedWindows = windows { it.subject }
     val primaryWindows = windows { it.primary }
     private fun regionAt(positionMs: Long, region: (LoopFocusSample) -> LoopRegion?): LoopRegion? {
         val right = samples.indexOfFirst { it.timeMs > positionMs }
-        val a = if (right < 0) samples.lastOrNull() else samples.getOrNull((right-1).coerceAtLeast(0))
-        val b = samples.getOrNull(right)
-        return a?.let(region)?.let { r -> b?.let(region)?.let(r::union) ?: r } ?: b?.let(region)
+        if (right < 0) return samples.lastOrNull()?.let(region)
+        val a=samples.getOrNull(right-1) ?: return region(samples[right])
+        val b=samples[right]
+        val ra=region(a)
+        if (b.shotCut) return ra
+        val rb=region(b)
+        if (ra==null || rb==null) return ra ?: rb
+        val t=((positionMs-a.timeMs).toFloat()/(b.timeMs-a.timeMs).coerceAtLeast(1L)).coerceIn(0f,1f)
+        // Interpolate protected bounds too: snapping to consecutive unions can jerk
+        // the view even when the mathematical focus itself is smooth.
+        return ra.blend(rb,t)
     }
     fun protectedAt(positionMs: Long) = regionAt(positionMs) { it.subject }
     fun primaryAt(positionMs: Long) = regionAt(positionMs) { it.primary }
@@ -64,21 +92,23 @@ fun calculateLoopTransform(
     val smart = s.framing == LoopFramingMode.SMART && s.trackSubject
     val contentAspect = videoAspect * region.width / region.height
     val ratio = contentAspect / (width / height)
+    if (!ratio.isFinite() || ratio <= 0f) return null
     val coverX = maxOf(1f, ratio)
     val coverY = maxOf(1f, 1f / ratio)
     val naturalW = region.width / coverX
     val naturalH = region.height / coverY
-    // Smart Fit must cover the viewport. If co-leads cannot fit at cover scale,
-    // protect the primary performer instead of shrinking the entire landscape video.
     fun fits(r: LoopRegion) = r.valid() && r.width <= naturalW + .0001f && r.height <= naturalH + .0001f
     val groups = allProtected.ifEmpty { listOfNotNull(subject) }
-    val useGroup = groups.all(::fits) && (subject == null || fits(subject))
-    val safety = if (!smart) emptyList() else if (useGroup) groups else allPrimary.ifEmpty { listOfNotNull(primary) }
-    val targetRegion = if (!smart) null else if (useGroup) subject else primary
+    val primaries = allPrimary.ifEmpty { listOfNotNull(primary) }
+    // Never let one widely separated group in a different shot forbid two
+    // nearby co-leads. Keep safe zoom global to avoid scale pumping at cuts.
+    val safety = if (smart) (groups + primaries).filter { it.valid() } else emptyList()
+    val usableSubject = subject?.takeIf(::fits)
+    val targetRegion = if (smart) usableSubject ?: primary?.takeIf { it.valid() } ?: subject?.takeIf { it.valid() } else null
     val fit = s.framing == LoopFramingMode.ORIGINAL
-    val pixels = if (sourceWidth > 0f && sourceHeight > 0f)
+    val pixels = if (sourceWidth.isFinite() && sourceHeight.isFinite() && sourceWidth > 0f && sourceHeight > 0f)
         minOf(naturalW*sourceWidth/width, naturalH*sourceHeight/height) else s.zoom
-    val groupCap = safety.minOfOrNull { minOf(naturalW/it.width, naturalH/it.height) } ?: s.zoom
+    val groupCap = (safety + listOfNotNull(targetRegion)).minOfOrNull { minOf(naturalW/it.width, naturalH/it.height) } ?: s.zoom
     val zoom = if (fit) 1f else if (smart) minOf(s.zoom, pixels.coerceAtLeast(1f), groupCap.coerceAtLeast(1f)) else s.zoom
     val sx = (if (fit) minOf(1f, ratio) else coverX) * zoom / region.width
     val sy = (if (fit) minOf(1f, 1f/ratio) else coverY) * zoom / region.height
@@ -90,48 +120,93 @@ fun calculateLoopTransform(
         if (lower > upper) return (lower+upper)/2f
         val target = when {
             s.framing == LoopFramingMode.MANUAL -> upper+(lower-upper)*(manual+1f)/2f
-            smart -> size*(.5f-f*scale)
+            smart -> size*(.5f-(if(f.isFinite()) f.coerceIn(0f,1f) else .5f)*scale)
             else -> (lower+upper)/2f
         }
-        // pLo must be right of x=0 and pHi left of x=width.
         val a = if (smart && pLo != null) maxOf(lower, -size*pLo*scale) else lower
         val b = if (smart && pHi != null) minOf(upper, size*(1f-pHi*scale)) else upper
-        return if (a <= b) target.coerceIn(a,b) else target.coerceIn(lower,upper)
+        // If a face is wider than the portrait viewport, at least center it.
+        if (a <= b) {
+            // Give the performer modest breathing room if the native crop allows it;
+            // do not zoom or expose edges to achieve decorative padding.
+            val margin = if (pLo != null && pHi != null) size*scale*(pHi-pLo)*.10f else 0f
+            val paddedA = maxOf(lower, a+margin)
+            val paddedB = minOf(upper, b-margin)
+            return if (paddedA <= paddedB) target.coerceIn(paddedA,paddedB) else target.coerceIn(a,b)
+        }
+        return if (pLo != null && pHi != null) (size*(.5f-(pLo+pHi)*.5f*scale)).coerceIn(lower,upper)
+        else target.coerceIn(lower,upper)
     }
     return LoopTextureTransform(sx,sy,
         offset(width,sx,region.left,region.right,focus.x,s.horizontal,targetRegion?.left,targetRegion?.right),
         offset(height,sy,region.top,region.bottom,focus.y,s.vertical,targetRegion?.top,targetRegion?.bottom))
 }
 
-/** Avoid large reframing jumps and ensure the last sampled position rejoins the first. */
+/**
+ * Per-shot motion decisions inspired by AutoFlip and Smart Video Reframing:
+ * hold a nearly static scene, smooth a moving one with bounded acceleration,
+ * never interpolate across a hard cut. This is a lightweight approximation,
+ * not the original affine L1 linear program.
+ */
 internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): List<LoopFocusSample> {
     if (samples.isEmpty()) return emptyList()
-    val sorted = samples.sortedBy { it.timeMs }
-    val start = sorted.first().focus
-    var previous = start
-    var vx = 0f
-    var vy = 0f
-    var lastTime = sorted.first().timeMs
-    val result = sorted.map { sample ->
-        val dt = ((sample.timeMs-lastTime)/1000f).coerceIn(.05f,3f)
-        val prediction = LoopFocus((previous.x+vx*dt).coerceIn(0f,1f), (previous.y+vy*dt).coerceIn(0f,1f))
-        val ex = (sample.focus.x-prediction.x).let { if (kotlin.math.abs(it)<.012f) 0f else it }
-        val ey = (sample.focus.y-prediction.y).let { if (kotlin.math.abs(it)<.012f) 0f else it }
-        vx = (vx+.12f*ex/dt).coerceIn(-.12f,.12f)
-        vy = (vy+.12f*ey/dt).coerceIn(-.12f,.12f)
-        val next = LoopFocus(
-            (prediction.x+.48f*ex).coerceIn(maxOf(0f,previous.x-.12f*dt),minOf(1f,previous.x+.12f*dt)),
-            (prediction.y+.48f*ey).coerceIn(maxOf(0f,previous.y-.12f*dt),minOf(1f,previous.y+.12f*dt)))
-        // Ease toward the first crop over the final quarter, rather than jump at wrap.
-        val u = ((sample.timeMs-durationMs*.75f)/(durationMs*.25f).coerceAtLeast(1f)).coerceIn(0f,1f)
-        val blend = u*u*(3f-2f*u)
-        previous = LoopFocus(next.x+(start.x-next.x)*blend, next.y+(start.y-next.y)*blend)
-        lastTime = sample.timeMs
-        sample.copy(focus = previous)
-    }.toMutableList()
-    if (result.first().timeMs > 0) result.add(0, LoopFocusSample(0, start, sorted.first().subject, sorted.first().primary))
-    // Keep the loop boundary stable; otherwise the wrap visibly pans.
-    if (result.last().timeMs < durationMs) result.add(LoopFocusSample(durationMs, start, sorted.first().subject, sorted.first().primary))
-    else if (result.last().timeMs == durationMs) result[result.lastIndex] = result.last().copy(focus=start)
+    val sorted = samples.filter { it.timeMs in 0L..durationMs }.sortedBy { it.timeMs }.distinctBy { it.timeMs }
+    if (sorted.isEmpty()) return emptyList()
+    val scenes = mutableListOf<MutableList<LoopFocusSample>>()
+    for (sample in sorted) {
+        if (scenes.isEmpty() || sample.shotCut) scenes.add(mutableListOf())
+        scenes.last().add(sample)
+    }
+    val result=mutableListOf<LoopFocusSample>()
+    for (scene in scenes) {
+        val stationary=scene.size>=3 && scene.maxOf { it.focus.x }-scene.minOf { it.focus.x }<.035f &&
+            scene.maxOf { it.focus.y }-scene.minOf { it.focus.y }<.035f
+        if(stationary) {
+            val x=scene.map { it.focus.x }.sorted()[scene.size/2]
+            val y=scene.map { it.focus.y }.sorted()[scene.size/2]
+            result.addAll(scene.map { it.copy(focus=LoopFocus(x,y)) })
+            continue
+        }
+        var previous=scene.first().focus
+        var vx=0f; var vy=0f; var lastTime=scene.first().timeMs
+        scene.forEachIndexed { i,sample ->
+            val dt=((sample.timeMs-lastTime)/1000f).coerceIn(.05f,3f)
+            // Bidirectional per-shot averaging prevents a one-frame false detection
+            // from driving the camera. No adjacent scene is allowed into the kernel.
+            var weight=0f; var x=0f; var y=0f
+            for (neighbor in scene) {
+                val delta=abs(neighbor.timeMs-sample.timeMs)
+                if(delta>800L) continue
+                val w=exp(-.5*(delta/280.0)*(delta/280.0)).toFloat()
+                weight+=w; x+=neighbor.focus.x*w; y+=neighbor.focus.y*w
+            }
+            val desired=if(i==0 || weight<=0f) sample.focus else LoopFocus(x/weight,y/weight)
+            fun velocity(old: Float, error: Float): Float {
+                val target=if(abs(error)<.012f) 0f else (.8f*error/dt).coerceIn(-.16f,.16f)
+                return target.coerceIn(old-.42f*dt,old+.42f*dt)
+            }
+            if(i>0) {
+                vx=velocity(vx,desired.x-previous.x); vy=velocity(vy,desired.y-previous.y)
+                previous=LoopFocus((previous.x+vx*dt).coerceIn(0f,1f),(previous.y+vy*dt).coerceIn(0f,1f))
+            }
+            result+=sample.copy(focus=previous)
+            lastTime=sample.timeMs
+        }
+    }
+    val first=result.first()
+    // Closing a loop with distinct shots is a cut, never a pan through two faces.
+    // Within one shot, ease to the start while letting face constraints win.
+    if(scenes.size==1) {
+        for(i in result.indices) {
+            val s=result[i]
+            val u=((s.timeMs-durationMs*.75f)/(durationMs*.25f).coerceAtLeast(1f)).coerceIn(0f,1f)
+            val b=u*u*(3f-2f*u)
+            result[i]=s.copy(focus=LoopFocus(s.focus.x+(first.focus.x-s.focus.x)*b,s.focus.y+(first.focus.y-s.focus.y)*b))
+        }
+    }
+    if(result.first().timeMs>0L) result.add(0,first.copy(timeMs=0L,shotCut=false))
+    val endpoint=first.copy(timeMs=durationMs,shotCut=scenes.size>1)
+    if(result.last().timeMs==durationMs) result[result.lastIndex]=endpoint
+    else if(result.last().timeMs<durationMs) result.add(endpoint)
     return result
 }

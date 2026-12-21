@@ -78,7 +78,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     expectedDurationMs = track.durationMs?.takeIf { it > 0L },
                 ).getOrNull() ?: return@withContext null
                 currentCoroutineContext().ensureActive()
-                val streams = loopVideoCandidates(bundle, maxQuality = options.quality)
+                val streams = loopVideoCandidates(bundle, maxQuality = if (options.sourceQualityBoost) 2160 else options.quality)
                 if (streams.isEmpty()) return@withContext null
                 val decisionKey = options.analysisKey(trackKey, bundle.videoId)
                 val cached = cachedDecision(decisionKey, options.durationMs)
@@ -104,7 +104,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     currentCoroutineContext().ensureActive()
                     val loop = try {
                         val ctx = readStream(stream) ?: continue
-                        buildWinner(cacheKey, ctx, selected)
+                        buildWinner(cacheKey, ctx, selected, options)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -193,7 +193,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     var retained = false
                     try {
                         val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
-                            options.seamless, deep = false) ?: continue
+                            options.seamless, deep = false, context = appContext, useAi = false) ?: continue
                         evaluated++
                         val decision = evaluate(anchor, analysis) ?: continue
                         if (decision.score > (winner?.score ?: -1f)) winner = decision
@@ -215,7 +215,8 @@ class OfficialMvLoopFetcher @Inject constructor(
                 for (candidate in finalists) {
                     currentCoroutineContext().ensureActive()
                     val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
-                        options.durationMs, options.seamless, deep = true) ?: continue
+                        options.durationMs, options.seamless, deep = true, context = appContext,
+                        useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED) ?: continue
                     val decision = evaluate(candidate.anchor, analysis) ?: continue
                     if (decision.score > (refined?.score ?: -1f)) refined = decision
                 }
@@ -247,23 +248,26 @@ class OfficialMvLoopFetcher @Inject constructor(
         catch (_: Exception) { null }
     }
 
-    private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision): Uri? {
+    private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision, options: LoopFetchOptions): Uri? {
         if (decision.startMs < 0L || decision.startMs > ctx.index.totalDurationMs - decision.durationMs) return null
         val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs, sourceBudget(ctx.stream)) ?: return null
         val clip = downloadWindow(ctx, plan) ?: return null
         try {
-            val framing = LoopSceneAnalyzer.analyze(clip.file, clip.startMs, decision.durationMs)
+            val framing = LoopSceneAnalyzer.analyze(clip.file, clip.startMs, decision.durationMs, context = appContext,
+                useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
             if (framing?.usable != true) return null
             if (framing.durationMs + 200L < decision.durationMs) return null
-            val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs)
+            val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs,
+                preserveSourceCodec = true)
                 ?: return null
             val exported = uri.path?.let(::File) ?: return null
             val shortSide = minOf(ctx.stream.width ?: 0, ctx.stream.height ?: 0)
-            if (shortSide > 1080 && !keepsResolution(exported,shortSide)) {
+            if (shortSide > 0 && !keepsResolution(exported,shortSide)) {
                 exported.delete()
                 return null
             }
-            LoopSceneAnalyzer.save(exported, framing)
+            LoopSceneAnalyzer.save(exported, framing, context = appContext,
+                useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
             return uri
         } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
     }
@@ -414,3 +418,4 @@ class OfficialMvLoopFetcher @Inject constructor(
             })
         }
 }
+

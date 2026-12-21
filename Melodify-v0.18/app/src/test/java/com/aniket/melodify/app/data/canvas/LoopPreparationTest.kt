@@ -1,0 +1,91 @@
+package com.aniket.melodify.app.data.canvas
+
+import com.aniket.melodify.app.playback.MediaType
+import com.aniket.melodify.app.playback.PlayableTrack
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class LoopPreparationTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun song(id: String) = PlayableTrack(id, "Artist", videoId = id)
+
+    @Test fun actualQueueBeforeRecommendationsExcludesCurrentDuplicatesAndNonSongs() {
+        val queue = listOf(song("now"), song("podcast").copy(mediaType = MediaType.PODCAST_EPISODE),
+            song("local").copy(playbackUrl = "file:///x.mp3"), song("A"), song("A"), song("B"),
+            song("C"), song("D"), song("E"))
+        val hints = listOf(song("B"), song("now"), song("F"), song("G"), song("H"), song("I"))
+        val planned = planLoopPreparation(song("now"), queue, hints, LoopVideoSettings(prefetchCount = 3))
+        assertThat(planned.map { it.videoId }).containsExactly("A", "B", "C", "F", "G", "H").inOrder()
+    }
+
+    @Test fun sourceAndPreparationPreferencesAreHonored() {
+        val queue = listOf(song("queue"))
+        val hints = listOf(song("recommendation"))
+        assertThat(planLoopPreparation(null, queue, hints, LoopVideoSettings(source = LoopVideoSource.SAVED_ONLY))).isEmpty()
+        assertThat(planLoopPreparation(null, queue, hints, LoopVideoSettings(prefetchEnabled = false)))
+            .containsExactly(song("recommendation"))
+        assertThat(planLoopPreparation(null, queue, hints, LoopVideoSettings(prefetchRecommendations = false)))
+            .containsExactly(song("queue"))
+    }
+
+    @Test fun cancelledPreparationDoesNotSuppressFutureWork() = runTest {
+        val attempts = LoopPreparationAttempts { 100L }
+        val started = CompletableDeferred<Unit>()
+        val job = launch {
+            prepareLoopCandidates(listOf(song("A")), attempts, { it.title }, { true }) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        started.await()
+        job.cancelAndJoin()
+        assertThat(attempts.shouldTry("A")).isTrue()
+        var calls = 0
+        prepareLoopCandidates(listOf(song("A"), song("A")), attempts, { it.title }, { true }) {
+            calls++
+            true
+        }
+        assertThat(calls).isEqualTo(1)
+        assertThat(attempts.shouldTry("A")).isFalse()
+    }
+
+    @Test fun failedAndCompletedWorkHasBoundedCooldown() {
+        var now = 1L
+        val attempts = LoopPreparationAttempts { now }
+        attempts.finished("failed", false)
+        attempts.finished("ready", true)
+        now += 2 * 60_000L
+        assertThat(attempts.shouldTry("failed")).isTrue()
+        assertThat(attempts.shouldTry("ready")).isFalse()
+        now += 8 * 60_000L
+        assertThat(attempts.shouldTry("ready")).isTrue()
+    }
+
+    @Test fun trimProtectsActiveClipAndDeletesOnlyEvictedSidecars() {
+        fun clip(name: String, stamp: Long) = File(folder.root, name).apply {
+            writeBytes(ByteArray(64)); setLastModified(stamp)
+        }
+        val pinned = clip("pinned.mp4", 1_000)
+        val old = clip("old.mp4", 2_000)
+        val fresh = clip("fresh.mp4", 3_000)
+        val oldPlan = File(folder.root, "old.mp4.frame-v6-hybrid").apply { writeText("test") }
+        val pinnedPlan = File(folder.root, "pinned.mp4.frame-v6-hybrid").apply { writeText("test") }
+        val partial = clip("pending.partial.mp4", 4_000)
+        trimGeneratedLoopFiles(folder.root, 128, setOf(pinned, fresh))
+        assertThat(pinned.exists()).isTrue()
+        assertThat(pinnedPlan.exists()).isTrue()
+        assertThat(fresh.exists()).isTrue()
+        assertThat(partial.exists()).isTrue()
+        assertThat(old.exists()).isFalse()
+        assertThat(oldPlan.exists()).isFalse()
+    }
+}

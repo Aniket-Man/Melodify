@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.aniket.melodify.app.data.canvas.LoopEngineMode
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
 import com.aniket.melodify.app.data.canvas.LoopSearchMode
 import com.aniket.melodify.app.data.canvas.LoopVideoFallback
@@ -58,6 +59,16 @@ internal fun LoopVideoSettingsDialog(
                     { if (it == 720) "720p • Default" else if (it == 2160) "2160p • 4K" else "${it}p" }) { draft = draft.copy(quality = it) }
                 Text("Uses the highest available compatible quality up to your selection. Fixed-source loops may have only one rendition.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LoopSwitch("Source quality boost (uses more data)", draft.sourceQualityBoost) { draft = draft.copy(sourceQualityBoost = it) }
+                LoopChoices("Vision engine", LoopEngineMode.entries, draft.engine, {
+                    when (it) {
+                        LoopEngineMode.CLASSIC -> "Classic (non-AI)"
+                        LoopEngineMode.HYBRID -> "Hybrid AI • Default"
+                        LoopEngineMode.ADVANCED -> "Advanced AI (pose analysis)"
+                    }
+                }) { draft = draft.copy(engine = it) }
+                Text("Visual AI runs on this device with a classic fallback. It does not change the playback resolution.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Loop selection", LoopSearchMode.entries, draft.searchMode, {
                     when (it) {
                         LoopSearchMode.FAST -> "Fast • up to 2 previews"
@@ -75,7 +86,7 @@ internal fun LoopVideoSettingsDialog(
                     Text("Use local audio beat timing", modifier = Modifier.weight(1f))
                     Switch(checked = draft.beatAware, onCheckedChange = { draft = draft.copy(beatAware = it) })
                 }
-                Text("Generated music-video loops only. Beat timing requires accessible local audio. Motion-aware matching may trim up to 0.8 seconds. No AI models required.",
+                Text("Generated music-video loops only. Beat timing requires accessible local audio. Motion-aware matching may trim up to 0.8 seconds. Classic mode requires no AI models.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Framing", LoopFramingMode.entries, draft.framing, { it.label() }) { draft = draft.copy(framing = it) }
                 if (draft.framing == LoopFramingMode.SMART) {
@@ -121,6 +132,20 @@ internal fun LoopVideoSettingsDialog(
                         LoopVideoFallback.FIT -> "Fit video without cropping"
                     }
                 }) { draft = draft.copy(fallback = it) }
+                LoopSwitch("Prepare upcoming songs in background", draft.prefetchEnabled) { draft = draft.copy(prefetchEnabled = it) }
+                LoopSwitch("Prepare recommendations in background", draft.prefetchRecommendations) { draft = draft.copy(prefetchRecommendations = it) }
+                if (draft.prefetchEnabled) {
+                    LoopChoices("Upcoming songs to prepare", LoopVideoSettings.PREFETCH_COUNTS, draft.prefetchCount, { "$it songs" }) {
+                        draft = draft.copy(prefetchCount = it)
+                    }
+                }
+                if (draft.prefetchEnabled || draft.prefetchRecommendations) {
+                    LoopSwitch("Allow background preparation on mobile data", draft.prefetchOverCellular) { draft = draft.copy(prefetchOverCellular = it) }
+                    Text("Mobile preparation also requires the main canvas cellular-data preference. Preparation pauses during audio buffering or low memory.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                LoopChoices("Generated loop cache limit", LoopVideoSettings.CACHE_LIMITS_MB, draft.cacheLimitMb,
+                    { if (it < 1024) "$it MB" else "${it / 1024} GB" }) { draft = draft.copy(cacheLimitMb = it) }
                 TextButton(onClick = { draft = LoopVideoSettings() }) { Text("Reset defaults") }
             }
         },
@@ -154,5 +179,14 @@ private fun LoopSlider(title: String, value: Float, range: ClosedFloatingPointRa
             Text(display, style = MaterialTheme.typography.bodySmall)
         }
         Slider(value = value, onValueChange = onChange, valueRange = range, colors = lastWaveSliderColors())
+    }
+}
+
+@Composable
+private fun LoopSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

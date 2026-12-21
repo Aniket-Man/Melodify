@@ -60,6 +60,7 @@ import com.aniket.melodify.app.data.canvas.CanvasSource
 import com.aniket.melodify.app.data.canvas.CanvasCache
 import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.data.canvas.LoopFramingPlan
+import com.aniket.melodify.app.data.canvas.LoopEngineMode
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
 import com.aniket.melodify.app.data.canvas.LoopVideoFallback
 import com.aniket.melodify.app.data.canvas.LoopFocus
@@ -150,12 +151,13 @@ fun CanvasArtworkPlayer(
         return true
     }
 
-    LaunchedEffect(loopSettings?.quality) {
+    LaunchedEffect(loopSettings?.quality, loopSettings?.sourceQualityBoost) {
         loopSettings?.let {
-            val longSide = (it.quality * 16f / 9f).toInt() + 16
+            val cap = if (it.sourceQualityBoost) 2160 else it.quality
+            val longSide = (cap * 16f / 9f).toInt() + 16
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(longSide, longSide).build()
-            selectLoopRendition(exoPlayer, exoPlayer.currentTracks, it.quality)
+            selectLoopRendition(exoPlayer, exoPlayer.currentTracks, cap)
         }
     }
 
@@ -189,7 +191,7 @@ fun CanvasArtworkPlayer(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                latestLoopSettings?.let { selectLoopRendition(exoPlayer, tracks, it.quality) }
+                latestLoopSettings?.let { selectLoopRendition(exoPlayer, tracks, if (it.sourceQualityBoost) 2160 else it.quality) }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -551,17 +553,19 @@ internal fun SongLoopBackground(
     settings: LoopVideoSettings = LoopVideoSettings(),
 ) {
     val failure = LocalCanvasPlaybackFailure.current
+    val context = LocalContext.current.applicationContext
     val file = remember(canvas.url) {
         runCatching { android.net.Uri.parse(canvas.url).takeIf { it.scheme == "file" }?.path?.let(::File) }
             .getOrNull()
     }
     var coverage by remember(canvas.url) { mutableFloatStateOf(0f) }
-    var plan by remember(canvas.url) { mutableStateOf<LoopFramingPlan?>(null) }
-    var analyzed by remember(canvas.url) { mutableStateOf(file == null) }
+    var plan by remember(canvas.url, settings.engine) { mutableStateOf<LoopFramingPlan?>(null) }
+    var analyzed by remember(canvas.url, settings.engine) { mutableStateOf(file == null) }
     val analyze = file != null
-    LaunchedEffect(canvas.url, analyze) {
+    LaunchedEffect(canvas.url, analyze, settings.engine) {
         if (analyze && !analyzed) {
-            plan = LoopSceneAnalyzer.analyze(file)
+            plan = LoopSceneAnalyzer.analyze(file, context = context, useAi = settings.engine != LoopEngineMode.CLASSIC,
+                usePose = settings.engine == LoopEngineMode.ADVANCED)
             analyzed = true
         }
     }
@@ -603,3 +607,4 @@ internal fun SongLoopBackground(
         ))
     }
 }
+
