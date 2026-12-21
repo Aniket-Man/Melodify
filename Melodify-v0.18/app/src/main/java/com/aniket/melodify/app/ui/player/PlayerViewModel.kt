@@ -652,7 +652,9 @@ class PlayerViewModel @Inject constructor(
                         suspend fun musicVideo(): CanvasArtwork? {
                             val cached = clips.cached(loopOptions.cacheKey(key))
                             if (cached != null) return CanvasArtwork(url = cached.toString(), source = CanvasSource.OFFICIAL_MV)
-                            return if (onlineVisualsAllowed) resolveMvLoop(key, track, loopOptions) else null
+                            val old = clips.cached("mv-v2|${loopOptions.quality}|${loopOptions.durationSeconds}|$key")
+                                ?.let { CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV) }
+                            return if (onlineVisualsAllowed) resolveMvLoop(key, track, loopOptions) ?: old else old
                         }
                         val loop = saved?.let(::localLoop) ?: when (loopOptions.source) {
                             LoopVideoSource.SAVED_ONLY -> legacy?.let(::localLoop)

@@ -3,15 +3,19 @@ package com.aniket.melodify.app.data.canvas
 enum class LoopFramingMode { SMART, FILL, ORIGINAL, MANUAL }
 enum class LoopVideoSource { AUTO, CANVAS_FIRST, MUSIC_VIDEO_FIRST, SAVED_ONLY }
 enum class LoopVideoFallback { ARTWORK, COVER, FIT }
+enum class LoopSearchMode(val candidateLimit: Int) { FAST(2), BALANCED(3), CINEMATIC(5) }
 
 /** Render-only changes must not restart network lookup. */
 data class LoopFetchOptions(
     val quality: Int = 720,
     val durationSeconds: Int = 10,
     val source: LoopVideoSource = LoopVideoSource.AUTO,
+    val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
+    val seamless: Boolean = true,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v2|$quality|$durationSeconds|$trackKey"
+    fun cacheKey(trackKey: String) = "mv-v3|$quality|$durationSeconds|$searchMode|$seamless|$trackKey"
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v1|$durationSeconds|$searchMode|$seamless|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(
@@ -25,8 +29,10 @@ data class LoopVideoSettings(
     val durationSeconds: Int = 10,
     val source: LoopVideoSource = LoopVideoSource.AUTO,
     val fallback: LoopVideoFallback = LoopVideoFallback.ARTWORK,
+    val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
+    val seamless: Boolean = true,
 ) {
-    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source)
+    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless)
     fun normalized() = copy(
         quality = quality.takeIf { it in QUALITIES } ?: 720,
         zoom = zoom.takeIf(Float::isFinite)?.coerceIn(1f, 2f) ?: 1f,
@@ -37,7 +43,7 @@ data class LoopVideoSettings(
     )
     fun encode(): String = with(normalized()) {
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,
-            trackSubject, durationSeconds, source.name, fallback.name).joinToString("|")
+            trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless).joinToString("|")
     }
 
     companion object {
@@ -51,6 +57,8 @@ data class LoopVideoSettings(
                     parts[2].toFloat(), parts[3].toFloat(), parts[4].toFloat(),
                     parts[5].toFloat(), parts[6].toBooleanStrict(), parts[7].toInt(),
                     LoopVideoSource.valueOf(parts[8]), LoopVideoFallback.valueOf(parts[9]),
+                    parts.getOrNull(10)?.let { runCatching { LoopSearchMode.valueOf(it) }.getOrNull() } ?: LoopSearchMode.BALANCED,
+                    parts.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
                 ).normalized()
             }.getOrDefault(LoopVideoSettings())
         }

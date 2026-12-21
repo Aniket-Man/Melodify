@@ -18,13 +18,24 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 224
-    private const val CACHE_VERSION = 1
+    private const val CACHE_VERSION = 2
+
+    data class Inspection(val framing: LoopFramingPlan, val boundary: LoopBoundary, val metrics: LoopVisualMetrics)
 
     suspend fun analyze(file: File, startMs: Long = 0, requestedDuration: Long? = null): LoopFramingPlan? =
         withContext(Dispatchers.IO) {
             val cache = File(file.path + ".frame-v$CACHE_VERSION")
             val cacheable = startMs == 0L && requestedDuration == null
             if (cacheable) read(cache, file)?.let { return@withContext it }
+            val plan = inspect(file, startMs, requestedDuration, false)?.framing
+            if (cacheable && plan != null) save(file, plan)
+            plan
+        }
+
+    /** Read small thumbnails only. Extra endpoint samples are decoded only when
+     * optimizing a low-resolution preview; exported loops need framing only. */
+    suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean): Inspection? =
+        withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(file.absolutePath)
@@ -40,26 +51,33 @@ internal object LoopSceneAnalyzer {
                 val scale = SIZE.toFloat() / maxOf(w, h)
                 val dw = ((w * scale).roundToInt().coerceAtLeast(2) / 2) * 2
                 val dh = (h * scale).roundToInt().coerceAtLeast(2)
-                val samples = mutableListOf<LoopFocusSample>()
-                var valid = 0
-                var frames = 0
-                var faces = 0
-                var cutCount = 0
-                var previousSignature: FloatArray? = null
-                var firstSignature: FloatArray? = null
-                var previousFocus = LoopFocus()
-                for (i in 0 until MAX_SAMPLES) {
-                    currentCoroutineContext().ensureActive()
-                    val time = (duration * i / MAX_SAMPLES).coerceAtMost(duration - 1)
-                    val frame = if (Build.VERSION.SDK_INT >= 27) {
+                fun frame(time: Long): Bitmap? =
+                    if (Build.VERSION.SDK_INT >= 27) {
                         retriever.getScaledFrameAtTime((startMs + time) * 1000, MediaMetadataRetriever.OPTION_CLOSEST, dw, dh)
                     } else {
                         val raw = retriever.getFrameAtTime((startMs + time) * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                         raw?.let { Bitmap.createScaledBitmap(it, dw, dh, true).also { scaled -> if (scaled !== it) it.recycle() } }
-                    } ?: continue
+                    }
+                val samples = mutableListOf<LoopFocusSample>()
+                val signatures = mutableMapOf<Long, FloatArray>()
+                var valid = 0
+                var frames = 0
+                var faces = 0
+                var cutCount = 0
+                var qualitySum = 0f
+                var cropSum = 0f
+                var motionSum = 0f
+                var previousSignature: FloatArray? = null
+                var previousFocus = LoopFocus()
+                for (i in 0 until MAX_SAMPLES) {
+                    currentCoroutineContext().ensureActive()
+                    val time = (duration - 1) * i / (MAX_SAMPLES - 1)
+                    val bitmap = frame(time) ?: continue
                     try {
-                        val result = measure(frame, previousFocus)
+                        val result = measure(bitmap, previousFocus)
                         frames++
+                        qualitySum += result.quality
+                        cropSum += result.crop
                         if (result.visible) {
                             valid++
                             if (result.face) faces++
@@ -67,23 +85,40 @@ internal object LoopSceneAnalyzer {
                             samples += LoopFocusSample(time, result.focus)
                         }
                         previousSignature?.let { old ->
-                            if (old.indices.sumOf { k -> abs(old[k] - result.signature[k]).toDouble() } / old.size > 60) cutCount++
+                            val change = old.indices.sumOf { k -> abs(old[k] - result.signature[k]).toDouble() }.toFloat() / old.size
+                            if (change > 60) cutCount++
+                            // Reward moderate motion; do not reject a deliberately static shot.
+                            motionSum += (1f - abs(change - 20f) / 70f).coerceIn(0f, 1f)
                         }
-                        if (firstSignature == null) firstSignature = result.signature
+                        signatures[time] = result.signature
                         previousSignature = result.signature
-                    } finally { frame.recycle() }
+                    } finally { bitmap.recycle() }
                 }
-                if (frames == 0) return@withContext null
-                val boundary = firstSignature?.let { first -> previousSignature?.let { last ->
-                    first.indices.sumOf { i -> abs(first[i] - last[i]).toDouble() }.toFloat() / first.size / 255f
-                } } ?: 0f
-                val score = (valid.toFloat() / frames * .65f + faces.toFloat() / frames * .35f -
-                    cutCount.toFloat() / frames * .15f - boundary * .10f)
-                    .coerceIn(0f, 1f)
+                if (frames < 2) return@withContext null
+                val offsets = if (optimize) listOf(0L, 200L, 400L) else listOf(0L)
+                val startTimes = offsets.filter { it < duration }
+                val endTimes = offsets.map { (duration - 1 - it).coerceAtLeast(0) }.distinct()
+                for (time in (startTimes + endTimes).distinct()) {
+                    currentCoroutineContext().ensureActive()
+                    if (time in signatures) continue
+                    val bitmap = frame(time) ?: continue
+                    try { signatures[time] = signature(bitmap) } finally { bitmap.recycle() }
+                }
+                fun boundaryFrames(times: List<Long>) = times.mapNotNull { t ->
+                    signatures[t]?.let { LoopBoundaryFrame(t, it) }
+                }
+                val boundary = chooseLoopBoundary(boundaryFrames(startTimes), boundaryFrames(endTimes), duration, optimize)
+                val visibility = valid.toFloat() / frames
+                val quality = qualitySum / frames
+                val metrics = LoopVisualMetrics(
+                    composition = (.60f * quality + .40f * (faces.toFloat() / frames)).coerceIn(0f, 1f),
+                    visualQuality = quality, motion = motionSum / (frames - 1),
+                    crop = cropSum / frames, seam = boundary.similarity,
+                    visibleRatio = visibility, cutRatio = cutCount.toFloat() / (frames - 1),
+                )
                 val result = LoopFramingPlan(duration, smoothLoopFocus(samples, duration),
-                    usable = valid * 2 >= frames, score = score)
-                if (cacheable) save(file, result)
-                result
+                    usable = valid * 2 >= frames, score = metrics.rank(.5f))
+                Inspection(result, boundary, metrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -112,19 +147,44 @@ internal object LoopSceneAnalyzer {
         }, header[3].toBooleanStrict(), header[4].toFloat())
     }.getOrNull()
 
-    private data class Measure(val focus: LoopFocus, val face: Boolean, val visible: Boolean, val signature: FloatArray)
+    private data class Measure(val focus: LoopFocus, val face: Boolean, val visible: Boolean,
+        val signature: FloatArray, val quality: Float, val crop: Float)
 
-    private fun measure(bitmap: Bitmap, previous: LoopFocus): Measure {
+    private fun signature(bitmap: Bitmap): FloatArray {
         val width = bitmap.width
         val height = bitmap.height
         val signature = FloatArray(64)
         for (y in 0 until 8) for (x in 0 until 8) {
-            val color = bitmap.getPixel((x * width / 8).coerceAtMost(width - 1), (y * height / 8).coerceAtMost(height - 1))
+            val color = bitmap.getPixel(((x + .5f) * width / 8).toInt().coerceAtMost(width - 1),
+                ((y + .5f) * height / 8).toInt().coerceAtMost(height - 1))
             signature[y * 8 + x] = ((color shr 16 and 255) * .299f + (color shr 8 and 255) * .587f + (color and 255) * .114f)
         }
+        return signature
+    }
+
+    private fun measure(bitmap: Bitmap, previous: LoopFocus): Measure {
+        val width = bitmap.width
+        val height = bitmap.height
+        val signature = signature(bitmap)
         val mean = signature.average()
         val contrast = signature.maxOrNull()!! - signature.minOrNull()!!
         val visible = mean > 9 && mean < 249 && contrast > 12
+        val quality = if (visible) (contrast / 100f).coerceIn(.2f, 1f) else 0f
+        // Estimate how much of the salient content fits in a portrait viewport.
+        fun cropAt(focus: LoopFocus): Float {
+            val aspect = width.toFloat() / height
+            val half = minOf(.5f, (9f / 16f) / aspect / 2f)
+            val center = focus.x.coerceIn(half, 1f - half)
+            var inside = 0f
+            var all = 0f
+            for (y in 1..6) for (x in 1..6) {
+                val k = y * 8 + x
+                val weight = abs(signature[k + 1] - signature[k - 1]) + abs(signature[k + 8] - signature[k - 8])
+                all += weight
+                if (abs((x + .5f) / 8f - center) <= half) inside += weight
+            }
+            return if (all > 0f) (inside / all).coerceIn(0f, 1f) else .5f
+        }
         val evenWidth = width / 2 * 2
         if (visible && evenWidth >= 2 && height >= 2) {
             val resized = if (evenWidth == width) bitmap else Bitmap.createScaledBitmap(bitmap, evenWidth, height, true)
@@ -141,8 +201,9 @@ internal object LoopSceneAnalyzer {
                     }
                     if (best != null) {
                         best.getMidPoint(point)
-                        return Measure(LoopFocus((point.x / evenWidth).coerceIn(0f, 1f),
-                            (point.y / height).coerceIn(0f, 1f)), true, true, signature)
+                        val focus = LoopFocus((point.x / evenWidth).coerceIn(0f, 1f),
+                            (point.y / height).coerceIn(0f, 1f))
+                        return Measure(focus, true, true, signature, quality, maxOf(.7f, cropAt(focus)))
                     }
                 }
             } catch (_: RuntimeException) {
@@ -164,6 +225,6 @@ internal object LoopSceneAnalyzer {
             weight += edge
         }
         val focus = if (weight > 200f) LoopFocus((xSum / weight).coerceIn(.2f, .8f), (ySum / weight).coerceIn(.2f, .8f)) else previous
-        return Measure(focus, false, visible, signature)
+        return Measure(focus, false, visible, signature, quality, cropAt(focus))
     }
 }

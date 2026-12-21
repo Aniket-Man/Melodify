@@ -1,7 +1,7 @@
 name: Melodify cover-first Canvas QA
 on:
   push:
-    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28]
+    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28, qa-smart-loop-engine-v5.4.29]
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --no-daemon --stacktrace
   visible-motion:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -47,6 +47,8 @@ jobs:
           mkdir -p app/src/androidTest/assets
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x240:rate=15 -t 3 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/canvas-motion-fixture.mp4
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 3 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/canvas-motion-landscape.mp4
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 6 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/loop-analysis-visible.mp4
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:size=320x180:rate=15 -t 6 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/loop-analysis-black.mp4
           chmod +x gradlew
       - name: Allow KVM for Android emulator
         run: |

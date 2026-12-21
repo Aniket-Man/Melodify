@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
+import com.aniket.melodify.app.data.canvas.LoopSearchMode
 import com.aniket.melodify.app.data.canvas.LoopVideoFallback
 import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.data.canvas.LoopVideoSource
@@ -56,6 +57,20 @@ internal fun LoopVideoSettingsDialog(
                 LoopChoices("Video quality", LoopVideoSettings.QUALITIES, draft.quality,
                     { if (it == 720) "720p • Default" else "${it}p" }) { draft = draft.copy(quality = it) }
                 Text("Uses the highest available compatible quality up to your selection. Fixed-source loops may have only one rendition.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LoopChoices("Loop selection", LoopSearchMode.entries, draft.searchMode, {
+                    when (it) {
+                        LoopSearchMode.FAST -> "Fast • up to 2 previews"
+                        LoopSearchMode.BALANCED -> "Balanced • up to 3 previews (default)"
+                        LoopSearchMode.CINEMATIC -> "Cinematic • up to 5 previews"
+                    }
+                }) { draft = draft.copy(searchMode = it) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Optimize loop boundaries", modifier = Modifier.weight(1f))
+                    Switch(checked = draft.seamless, onCheckedChange = { draft = draft.copy(seamless = it) })
+                }
+                Text("Generated music-video loops only. Boundary matching may trim up to a second from the chosen duration.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Framing", LoopFramingMode.entries, draft.framing, { it.label() }) { draft = draft.copy(framing = it) }
                 if (draft.framing == LoopFramingMode.SMART) {

@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.aniket.melodify.app.data.download.ByteRange
+import com.aniket.melodify.app.data.download.Fmp4StreamIndex
+import com.aniket.melodify.app.data.download.Fmp4ClipPlan
 import com.aniket.melodify.app.data.download.MAX_SONG_LOOP_SOURCE_BYTES
 import com.aniket.melodify.app.data.download.YOUTUBE_RANGE_BYTES
 import com.aniket.melodify.app.data.download.parseByteRange
@@ -20,6 +22,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -31,6 +34,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -67,20 +71,43 @@ class OfficialMvLoopFetcher @Inject constructor(
                     expectedDurationMs = track.durationMs?.takeIf { it > 0L },
                 ).getOrNull() ?: return@withContext null
                 currentCoroutineContext().ensureActive()
-                val heat = BestParts.heatmapFor(appContext, bundle.videoId)
-                currentCoroutineContext().ensureActive()
-                val candidates = loopVideoCandidates(bundle, maxQuality = options.quality)
-                for (stream in candidates) {
+                val streams = loopVideoCandidates(bundle, maxQuality = options.quality)
+                if (streams.isEmpty()) return@withContext null
+                val decisionKey = options.analysisKey(trackKey, bundle.videoId)
+                val cached = cachedDecision(decisionKey, options.durationMs)
+                val selected = if (cached != null) cached else {
+                    val heat = BestParts.heatmapFor(appContext, bundle.videoId)
+                    currentCoroutineContext().ensureActive()
+                    // Probe with a low resolution rendition only; never download five HD clips.
+                    val preview = loopVideoCandidates(bundle, maxQuality = minOf(360, options.quality)).firstOrNull()
+                        ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
+                    val previewCtx = preview?.let { readStream(it) }
+                    if (previewCtx != null) {
+                        selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options)
+                    } else {
+                        // A compatible low-res stream may not exist. Keep one bounded candidate.
+                        val info = readStream(streams.first()) ?: return@withContext null
+                        val anchor = chooseLoopAnchor(heat, lyrics, info.index.totalDurationMs,
+                            bundle.introOffsetMs, options.durationMs) ?: return@withContext null
+                        LoopCandidateDecision(anchor, options.durationMs, 0f)
+                    }
+                } ?: return@withContext null
+                // One winning timestamp, tried at the requested resolution then lower compatible resolutions.
+                for (stream in streams) {
                     currentCoroutineContext().ensureActive()
                     val loop = try {
-                        buildClip(cacheKey, bundle.introOffsetMs, stream, heat, lyrics, options.durationMs)
+                        val ctx = readStream(stream) ?: continue
+                        buildWinner(cacheKey, ctx, selected)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         Log.w(TAG, "Could not build loop from ${stream.itag}/${stream.height}p: ${error.message}")
                         null
                     }
-                    if (loop != null) return@withContext loop
+                    if (loop != null) {
+                        if (selected.score > 0f) storeDecision(decisionKey, selected)
+                        return@withContext loop
+                    }
                 }
                 null
             }
@@ -92,75 +119,119 @@ class OfficialMvLoopFetcher @Inject constructor(
         }
     }
 
-    private suspend fun buildClip(
-        trackKey: String,
-        introOffsetMs: Long,
-        stream: YouTubeVideoStream,
-        heat: Heatmap?,
-        lyrics: List<BestPartLyric>,
-        durationMs: Long,
-    ): Uri? {
+    private data class StreamContext(val stream: YouTubeVideoStream, val init: ByteArray, val index: Fmp4StreamIndex)
+    private data class DownloadedClip(val file: File, val startMs: Long)
+
+    private suspend fun readStream(stream: YouTubeVideoStream): StreamContext? {
         if (stream.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) return null
         val initRange = parseByteRange(stream.initRange) ?: return null
         val indexRange = parseByteRange(stream.indexRange) ?: return null
-        val initBytes = fetchBytes(stream, initRange) ?: return null
+        val init = fetchBytes(stream, initRange) ?: return null
         currentCoroutineContext().ensureActive()
         val indexBytes = fetchBytes(stream, indexRange) ?: return null
-        currentCoroutineContext().ensureActive()
-        val index = parseFmp4StreamIndex(initBytes, indexBytes, indexRange.start) ?: return null
-        val anchor = chooseLoopAnchor(heat, lyrics, index.totalDurationMs, introOffsetMs, durationMs) ?: return null
-        // Try the audio-selected anchor first. Keep a usable candidate when a
-        // nearby alternative scores worse or fails, rather than discarding it.
-        val alternatives = listOf(anchor, (anchor + durationMs / 2).coerceAtMost(index.totalDurationMs - durationMs)).distinct()
-        val candidates = mutableListOf<ClipCandidate>()
-        try {
-            for (candidate in alternatives) {
-                currentCoroutineContext().ensureActive()
-                val result = downloadCandidate(stream, initBytes, index, candidate, durationMs) ?: continue
-                candidates += result
-                if ((result.analysis?.score ?: 1f) >= .62f) break
-            }
-            for (candidate in candidates.sortedByDescending { it.analysis?.score ?: .55f }) {
-                val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(candidate.file), candidate.startMs, durationMs)
-                if (uri != null) {
-                    candidate.analysis?.let { plan -> uri.path?.let { LoopSceneAnalyzer.save(File(it), plan) } }
-                    return uri
-                }
-            }
-            return null
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { candidates.forEach { it.file.delete() } }
-        }
+        val index = parseFmp4StreamIndex(init, indexBytes, indexRange.start) ?: return null
+        return StreamContext(stream, init, index)
     }
 
-    private data class ClipCandidate(val file: File, val startMs: Long, val analysis: LoopFramingPlan?)
+    private suspend fun selectPreview(
+        ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
+        options: LoopFetchOptions,
+    ): LoopCandidateDecision? {
+        val anchors = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
+            options.durationMs, options.searchMode)
+        // Limit preview bytes across the entire selection, not per candidate.
+        var remaining = 12L * 1024 * 1024
+        var winner: LoopCandidateDecision? = null
+        var evaluated = 0
+        withTimeoutOrNull(32_000L) {
+            for (anchor in anchors) {
+                currentCoroutineContext().ensureActive()
+                val plan = planFmp4Clip(ctx.index, anchor.startMs, options.durationMs) ?: continue
+                if (plan.selectedRange.length > remaining) continue
+                remaining -= plan.selectedRange.length
+                val clip = downloadWindow(ctx, plan) ?: continue
+                try {
+                    val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs, options.seamless)
+                        ?: continue
+                    evaluated++
+                    if (!analysis.framing.usable) continue
+                    val seam = analysis.boundary
+                    if (seam.durationMs !in (options.durationMs - 800L)..options.durationMs) continue
+                    val score = analysis.metrics.rank(anchor.relevance)
+                    val decision = LoopCandidateDecision(anchor.startMs + seam.offsetMs, seam.durationMs, score)
+                    if (score > (winner?.score ?: -1f)) winner = decision
+                } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
+            }
+        }
+        // Never accept a segment already measured as unsuitable. If the preview
+        // endpoint failed entirely, one verified-source candidate is still tried.
+        return winner ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
+            ?.let { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }
+    }
 
-    private suspend fun downloadCandidate(
-        stream: YouTubeVideoStream,
-        initBytes: ByteArray,
-        index: com.aniket.melodify.app.data.download.Fmp4StreamIndex,
-        anchor: Long,
-        durationMs: Long,
-    ): ClipCandidate? {
-        val plan = planFmp4Clip(index, anchor, durationMs) ?: return null
-        val fragments = fetchBytes(stream, plan.selectedRange) ?: return null
+    private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision): Uri? {
+        if (decision.startMs < 0L || decision.startMs > ctx.index.totalDurationMs - decision.durationMs) return null
+        val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs) ?: return null
+        val clip = downloadWindow(ctx, plan) ?: return null
+        try {
+            val framing = LoopSceneAnalyzer.analyze(clip.file, clip.startMs, decision.durationMs)
+            if (framing?.usable == false) return null
+            if (framing != null && framing.durationMs + 200L < decision.durationMs) return null
+            val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs)
+                ?: return null
+            framing?.let { calculated -> uri.path?.let { LoopSceneAnalyzer.save(File(it), calculated) } }
+            return uri
+        } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
+    }
+
+    private suspend fun downloadWindow(ctx: StreamContext, plan: Fmp4ClipPlan): DownloadedClip? {
+        val fragments = fetchBytes(ctx.stream, plan.selectedRange) ?: return null
         currentCoroutineContext().ensureActive()
         val output = patchFmp4Clip(fragments, plan) ?: return null
         val temp = File.createTempFile("official-mv-loop-", ".mp4", appContext.cacheDir)
         var keep = false
         try {
             FileOutputStream(temp).use { out ->
-                out.write(initBytes)
+                out.write(ctx.init)
                 out.write(output.sidxBytes)
                 out.write(output.fragmentBytes)
             }
             currentCoroutineContext().ensureActive()
-            val analysis = LoopSceneAnalyzer.analyze(temp, output.clipStartMs, durationMs)
-            if (analysis?.usable == false) return null
             keep = true
-            return ClipCandidate(temp, output.clipStartMs, analysis)
+            return DownloadedClip(temp, output.clipStartMs)
         } finally {
             if (!keep) withContext(NonCancellable + Dispatchers.IO) { temp.delete() }
+        }
+    }
+
+    private fun decisionFile(key: String): File {
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        return File(File(appContext.cacheDir, "loop-decisions-v1"), "$hash.txt")
+    }
+
+    private fun cachedDecision(key: String, requestedMs: Long): LoopCandidateDecision? = runCatching {
+        val file = decisionFile(key)
+        if (!file.isFile || file.length() !in 1L..128L) return null
+        val values = file.readText().trim().split('|')
+        LoopCandidateDecision(values[0].toLong(), values[1].toLong(), values[2].toFloat()).takeIf {
+            it.startMs >= 0L && it.durationMs in (requestedMs - 800)..requestedMs &&
+                it.score.isFinite() && it.score in 0f..1f
+        }?.also { file.setLastModified(System.currentTimeMillis()) }
+    }.getOrNull()
+
+    private fun storeDecision(key: String, decision: LoopCandidateDecision) {
+        runCatching {
+            val file = decisionFile(key)
+            val folder = file.parentFile ?: return
+            if (!folder.isDirectory && !folder.mkdirs()) return
+            val temp = File.createTempFile("decision-", ".tmp", folder)
+            try {
+                temp.writeText("${decision.startMs}|${decision.durationMs}|${decision.score}")
+                temp.renameTo(file)
+            } finally { temp.delete() }
+            folder.listFiles { f -> f.extension == "txt" }?.sortedByDescending { it.lastModified() }
+                ?.drop(128)?.forEach { it.delete() }
         }
     }
 

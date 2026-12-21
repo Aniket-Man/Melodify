@@ -12,6 +12,10 @@ import com.aniket.melodify.app.data.canvas.CanvasArtwork
 import com.aniket.melodify.app.data.canvas.CanvasSource
 import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
+import com.aniket.melodify.app.data.canvas.LoopSceneAnalyzer
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Rule
@@ -79,6 +83,29 @@ class CanvasMotionDeviceTest {
             }
             compose.waitUntil(timeoutMillis = 30_000L) { visible.get() }
         } finally { clip.delete() }
+    }
+
+    @Test
+    fun visiblePreviewRanksAboveBlackAndBoundariesStayInsideTheDownloadedClip() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        suspend fun inspect(asset: String): LoopSceneAnalyzer.Inspection? {
+            val clip = File.createTempFile("preview-analysis-", ".mp4", instrumentation.targetContext.cacheDir)
+            instrumentation.context.assets.open(asset).use { input ->
+                clip.outputStream().use { input.copyTo(it) }
+            }
+            return try { LoopSceneAnalyzer.inspect(clip, 0, 6_000, true) } finally { clip.delete() }
+        }
+        val visible = inspect("loop-analysis-visible.mp4")
+        val black = inspect("loop-analysis-black.mp4")
+        assertNotNull(visible)
+        assertNotNull(black)
+        val a = requireNotNull(visible)
+        val b = requireNotNull(black)
+        assertTrue(a.framing.usable)
+        assertTrue(!b.framing.usable)
+        assertTrue(a.metrics.rank(.5f) > b.metrics.rank(.5f))
+        assertTrue(a.boundary.durationMs in 5_200L..6_000L)
+        assertTrue(a.boundary.offsetMs + a.boundary.durationMs <= 6_000L)
     }
 
     private fun render(source: CanvasSource, mode: CanvasContentMode) {
