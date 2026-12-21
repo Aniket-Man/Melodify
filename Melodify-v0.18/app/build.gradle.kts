@@ -249,7 +249,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
 }
 
 android {
-    sourceSets.getByName("main").assets.srcDir(loopModelAssets)
+    sourceSets.getByName("main").assets.srcDir(loopModelAssets.get().asFile)
     androidResources.noCompress += "tflite"
     if (candidateNativeAudiobooks) {
         sourceSets.getByName("main").java.srcDir("src/enginePrototype/java")
