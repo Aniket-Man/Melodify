@@ -27,7 +27,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --tests '*.CinematicVisionTest' --tests '*.LoopCompositionTest' --tests '*.HybridLoopCompositionTest' --tests '*.LoopPreparationTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.StreamingQualityPolicyTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --no-daemon --stacktrace
   visible-motion:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
