@@ -131,10 +131,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == '7a8a9deb81b92042c8e7dde3bd0698eea780c1fc' &&
-       github.event.head_commit.message == 'Release Melodify 5.5.0 hybrid cinematic loop engine' &&
-       needs.signed-apk.outputs.version_name == '5.5.0' &&
-       needs.signed-apk.outputs.version_code == '74')
+       github.event.before == 'b97fb5c327994174206d955faebeb6defaa8358b' &&
+       github.event.head_commit.message == 'Release Melodify 5.6.0 cinematic loop engine core' &&
+       needs.signed-apk.outputs.version_name == '5.6.0' &&
+       needs.signed-apk.outputs.version_code == '75')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -148,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-cinematic-loop-v5.5.0")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-cinematic-loop-v6")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -190,7 +190,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 74 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 75 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
