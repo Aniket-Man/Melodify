@@ -115,5 +115,7 @@
 # to be removed. tasks-vision does not package its optional profiling proto.
 -keep class !com.google.mediapipe.framework.GraphProfiler,com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
+# Tasks loads graph configurations, not the optional graph-template overload.
+-dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
 -keep class org.tensorflow.lite.** { *; }
 
