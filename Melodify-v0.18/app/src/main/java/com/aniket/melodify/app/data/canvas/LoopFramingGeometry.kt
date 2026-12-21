@@ -196,7 +196,16 @@ internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): 
     val first=result.first()
     // Closing a loop with distinct shots is a cut, never a pan through two faces.
     // Within one shot, ease to the start while letting face constraints win.
-    if(scenes.size==1) {
+    val last=sorted.last()
+    val firstPrimary=first.primary
+    val lastPrimary=last.primary
+    val endNear=abs(first.focus.x-last.focus.x)<.14f && abs(first.focus.y-last.focus.y)<.14f
+    val primaryNear=if(firstPrimary!=null && lastPrimary!=null)
+        firstPrimary.overlap(lastPrimary)>.25f else firstPrimary==null && lastPrimary==null
+    val closeNaturally=scenes.size==1 && endNear && primaryNear
+    // A distant end subject must not be pulled off-screen just to close the path.
+    // The seam optimizer can reject this cut or choose a different boundary.
+    if(closeNaturally) {
         for(i in result.indices) {
             val s=result[i]
             val u=((s.timeMs-durationMs*.75f)/(durationMs*.25f).coerceAtLeast(1f)).coerceIn(0f,1f)
@@ -205,7 +214,7 @@ internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): 
         }
     }
     if(result.first().timeMs>0L) result.add(0,first.copy(timeMs=0L,shotCut=false))
-    val endpoint=first.copy(timeMs=durationMs,shotCut=scenes.size>1)
+    val endpoint=first.copy(timeMs=durationMs,shotCut=!closeNaturally)
     if(result.last().timeMs==durationMs) result[result.lastIndex]=endpoint
     else if(result.last().timeMs<durationMs) result.add(endpoint)
     return result

@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
-    private const val CACHE_VERSION = 6
+    private const val CACHE_VERSION = 7
     private val analysisGate = Mutex()
     private fun mode(context: Context?, useAi: Boolean, usePose: Boolean) =
         if (context == null || !useAi) "classic" else if (usePose) "advanced" else "hybrid"
@@ -50,7 +50,7 @@ internal object LoopSceneAnalyzer {
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             var vision: LocalLoopVision? = null
-            var actualMode = mode(context, deep && useAi, usePose)
+            var actualMode = mode(context, useAi, usePose)
             try {
                 retriever.setDataSource(file.absolutePath)
                 val total = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return@withContext null
@@ -62,7 +62,7 @@ internal object LoopSceneAnalyzer {
                 val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                 val w = if (rotation % 180 == 0) width else height
                 val h = if (rotation % 180 == 0) height else width
-                val scale = (if (deep) 384f else 160f) / maxOf(w, h)
+                val scale = (if (deep) 384f else if (useAi && context != null) 256f else 160f) / maxOf(w, h)
                 val dw = ((w * scale).roundToInt().coerceAtLeast(8) / 2) * 2
                 val dh = (h * scale).roundToInt().coerceAtLeast(8)
                 val tracker = LoopSubjectTracker()
@@ -89,6 +89,7 @@ internal object LoopSceneAnalyzer {
                 val samples = mutableListOf<LoopFocusSample>()
                 val signatures = mutableMapOf<Long, FloatArray>()
                 val histograms = mutableMapOf<Long, FloatArray>()
+                val thumbnails = mutableMapOf<Long, VisionFrame>()
                 val changes = mutableListOf<Float>()
                 var valid = 0
                 var frames = 0
@@ -150,6 +151,7 @@ internal object LoopSceneAnalyzer {
                         motionSum += (1f - abs(score-.18f)*1.4f - camera*m.confidence*.2f -
                             m.residual*m.confidence*.15f).coerceIn(0f,1f)
                     }
+                    thumbnails[time] = current
                     signatures[time] = result.signature
                     histograms[time] = result.histogram
                     previous = current
@@ -167,13 +169,19 @@ internal object LoopSceneAnalyzer {
                     val bitmap = frame(time) ?: continue
                     val f = try { thumbnail(bitmap) } finally { bitmap.recycle() }
                     val measured = measureVision(f, null, previousFocus)
+                    thumbnails[time] = f
                     signatures[time] = measured.signature
                     histograms[time] = measured.histogram
                 }
+                val framingSamples = smoothLoopFocus(samples, duration)
+                val content = stableContentBounds(bounds)
+                val path = LoopFramingPlan(duration,framingSamples,content=content)
+                val aspect = w.toFloat()/h
+                val portrait = thumbnails.mapValues { (time,frame) -> portraitSignature(frame,path,time,aspect) }
                 fun boundaryFrames(times: List<Long>, outgoing: Boolean) = times.mapNotNull { t ->
                     signatures[t]?.let { sig ->
                         val neighbor = if (outgoing) times.filter { it > t }.minOrNull() else times.filter { it < t }.maxOrNull()
-                        LoopBoundaryFrame(t, sig, neighbor?.let { signatures[it] }, histograms[t])
+                        LoopBoundaryFrame(t, sig, neighbor?.let { signatures[it] }, histograms[t], portrait[t], neighbor?.let { portrait[it] })
                     }
                 }
                 val boundary = chooseLoopBoundary(boundaryFrames(startTimes,true), boundaryFrames(endTimes,false), duration, optimize)
@@ -185,8 +193,8 @@ internal object LoopSceneAnalyzer {
                     visibleRatio = visibility, cutRatio = adaptiveCuts(changes).toFloat() / (frames - 1),
                     aiEvidence = if (actualMode == "hybrid" || actualMode == "advanced") evidence.score() else null,
                 )
-                val result = LoopFramingPlan(duration, smoothLoopFocus(samples, duration),
-                    usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = stableContentBounds(bounds), analysisMode = actualMode)
+                val result = LoopFramingPlan(duration, framingSamples,
+                    usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = content, analysisMode = actualMode)
                 Inspection(result, boundary, metrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -1,7 +1,7 @@
 name: Melodify cover-first Canvas QA
 on:
   push:
-    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28, qa-smart-loop-engine-v5.4.29, qa-cinematic-loop-v5.4.30, qa-cinematic-loop-v5.4.31, qa-loop-fullscreen-v5.4.32, qa-cinematic-loop-v5.5.0]
+    branches: [qa-canvas-cover-first, qa-smart-loop-v5.4.28, qa-smart-loop-engine-v5.4.29, qa-cinematic-loop-v5.4.30, qa-cinematic-loop-v5.4.31, qa-loop-fullscreen-v5.4.32, qa-cinematic-loop-v5.5.0, qa-cinematic-loop-v6]
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --tests '*.CinematicVisionTest' --tests '*.LoopCompositionTest' --tests '*.HybridLoopCompositionTest' --tests '*.LoopPreparationTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.StreamingQualityPolicyTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --tests '*.LoopMusicStructureTest' --tests '*.CinematicVisionTest' --tests '*.LoopCompositionTest' --tests '*.HybridLoopCompositionTest' --tests '*.LoopPreparationTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.StreamingQualityPolicyTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --no-daemon --stacktrace
   visible-motion:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

@@ -1,6 +1,7 @@
 package com.aniket.melodify.app.playback.automix.analysis
 
 import kotlinx.serialization.Serializable
+import com.aniket.melodify.app.data.canvas.LoopMusicFrame
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -436,6 +437,41 @@ object TrackAnalyzer {
         val rival = candidates.firstOrNull { it.code.dropLast(1) != number } ?: return null
         val confidence = if (best.score < 0.45) 0.0 else ((best.score - rival.score) / 0.1).coerceIn(0.0, 1.0)
         return best.code to confidence.toFloat()
+    }
+
+    /** Reuse the existing FFT rather than introducing source separation or a second decoder. */
+    internal fun loopMusicFrames(pcm: FloatArray, sampleRate: Int, startMs: Double,
+        checkCancelled: () -> Unit): List<LoopMusicFrame> {
+        if (sampleRate <= 0 || pcm.size < CHROMA_FFT) return emptyList()
+        val window = hann(CHROMA_FFT)
+        val re = DoubleArray(CHROMA_FFT)
+        val im = DoubleArray(CHROMA_FFT)
+        val pitch = IntArray(CHROMA_FFT / 2) { bin ->
+            val hz = bin.toDouble() * sampleRate / CHROMA_FFT
+            if (hz < 65 || hz > 2100) -1 else ((12 * log2(hz / 440)).roundToInt()+9).mod(12)
+        }
+        val hop = sampleRate / 2
+        if (hop <= 0) return emptyList()
+        val result = ArrayList<LoopMusicFrame>()
+        for (offset in 0..pcm.size-CHROMA_FFT step hop) {
+            if (result.size >= 720) break
+            checkCancelled()
+            var power = 0.0
+            for (i in 0 until CHROMA_FFT) {
+                val v = pcm[offset+i].toDouble()
+                power += v*v
+                re[i] = v * window[i]; im[i] = 0.0
+            }
+            fft(re,im)
+            val chroma = FloatArray(12)
+            for (bin in 1 until pitch.size) if (pitch[bin]>=0)
+                chroma[pitch[bin]] += hypot(re[bin],im[bin]).toFloat()
+            val sum=chroma.sum()
+            if (sum>0f) for (i in chroma.indices) chroma[i]/=sum
+            result += LoopMusicFrame((startMs+offset*1000.0/sampleRate).toLong(),chroma,
+                sqrt(power/CHROMA_FFT).toFloat())
+        }
+        return result
     }
 
     private fun pearson(a: DoubleArray, b: DoubleArray): Double {

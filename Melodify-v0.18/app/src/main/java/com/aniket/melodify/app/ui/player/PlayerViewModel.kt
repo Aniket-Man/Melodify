@@ -606,7 +606,9 @@ class PlayerViewModel @Inject constructor(
         suspend fun musicVideo(): CanvasArtwork? {
             val cached = clips.cached(loopOptions.cacheKey(key))
             if (cached != null) return CanvasArtwork(url = cached.toString(), source = CanvasSource.OFFICIAL_MV)
-            val old = (clips.cached(loopOptions.legacyCacheKey(key))
+            val old = (clips.cached(loopOptions.classicalCacheKey(key))
+                ?: clips.cached(loopOptions.legacyCacheKey(key) + "|ai-rank-v1|${loopOptions.engine}")
+                ?: clips.cached(loopOptions.legacyCacheKey(key))
                 ?: clips.cached(loopOptions.legacyCacheKey(key).replaceFirst("mv-v5|","mv-v4|"))
                 ?: clips.cached("mv-v2|${loopOptions.quality}|${loopOptions.durationSeconds}|$key"))
                 ?.let { CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV) }

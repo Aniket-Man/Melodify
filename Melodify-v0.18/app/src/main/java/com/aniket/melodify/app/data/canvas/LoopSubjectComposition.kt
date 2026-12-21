@@ -94,7 +94,7 @@ internal class LoopSubjectTracker {
             val r = s.region
             val size = sqrt(r.width*r.height)
             val proximity = 1f-.10f*abs(r.center.x-.5f)
-            val face = if (s.face?.valid() == true) 1.08f else 1f
+            val face = if (s.face?.valid() == true) 1.18f else 1f
             return size * (.65f + .35f*s.confidence.coerceIn(0f,1f)) * proximity * face
         }
         fun associate(high: Boolean) {
@@ -153,7 +153,7 @@ internal class LoopSubjectTracker {
             else -> {
                 pendingFrames = if (pendingId == best.id) pendingFrames+1 else 1
                 pendingId=best.id
-                if (pendingFrames >= 2) best else lead
+                if (pendingFrames >= 3) best else lead
             }
         }
         observedLead = chosen?.let { observations[it.id] }

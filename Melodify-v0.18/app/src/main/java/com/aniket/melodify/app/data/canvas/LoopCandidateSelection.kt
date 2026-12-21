@@ -13,7 +13,7 @@ internal data class LoopAnchor(val startMs: Long, val relevance: Float)
  * represent the same candidate, not extra downloads. Fixed points are estimates. */
 internal fun chooseLoopAnchors(
     heat: Heatmap?, lyrics: List<BestPartLyric>, totalMs: Long, introOffsetMs: Long,
-    durationMs: Long, mode: LoopSearchMode,
+    durationMs: Long, mode: LoopSearchMode, music: List<LoopMusicHint> = emptyList(),
 ): List<LoopAnchor> {
     val first = chooseLoopAnchor(heat, lyrics, totalMs, introOffsetMs, durationMs) ?: return emptyList()
     val maxStart = totalMs - durationMs
@@ -32,7 +32,13 @@ internal fun chooseLoopAnchors(
         BestPartStart.Source.LYRICS -> .85f
         BestPartStart.Source.FALLBACK -> .35f
     }
+    // Keep metadata evidence alongside measured repetition, rather than allowing
+    // fixed guesses to exhaust the bounded search before the chorus is considered.
+    if (relevance < .8f) music.sortedByDescending { it.confidence }.firstOrNull()?.let {
+        add(it.timeMs + introOffsetMs, it.confidence)
+    }
     add(first, relevance)
+    music.sortedByDescending { it.confidence }.take(2).forEach { add(it.timeMs + introOffsetMs, it.confidence) }
     val keys = timed.map { it.text.lowercase().filter(Char::isLetterOrDigit) }
     val counts = keys.filter { it.length >= 4 }.groupingBy { it }.eachCount()
     val highest = counts.values.maxOrNull() ?: 0
@@ -55,6 +61,7 @@ internal fun chooseLoopAnchors(
         choruses.forEach { add(it, .85f) }
         heatStarts.forEach { add(it, .75f) }
     } else choruses.forEach { add(it, .85f) }
+    music.sortedByDescending { it.confidence }.forEach { add(it.timeMs + introOffsetMs, it.confidence) }
     listOf(.60, .20, .80, .40).forEach { add((totalMs * it).toLong(), .35f) }
     (0..10).forEach { add(totalMs * it / 10, .25f) }
     return result
@@ -116,14 +123,15 @@ internal data class LoopVisualMetrics(
     val aiEvidence: Float? = null,
 ) {
     fun rank(relevance: Float): Float = (
-        seam * .30f + composition * .20f + visualQuality * .15f +
-            motion * .15f + relevance * .05f + crop * .15f -
-            cutRatio * .18f - (1f - visibleRatio) * .35f +
-            (aiEvidence?.takeIf { it.isFinite() }?.let { .30f*(it.coerceIn(0f,1f)-.5f) } ?: 0f)
+        seam * .20f + composition * .20f + visualQuality * .05f +
+            motion * .05f + relevance * .25f + crop * .10f + .15f *
+            (aiEvidence?.takeIf { it.isFinite() }?.coerceIn(0f,1f) ?: .5f) -
+            cutRatio * .18f - (1f - visibleRatio) * .35f
         ).coerceIn(0f, 1f)
 }
 internal data class LoopBoundaryFrame(val timeMs: Long, val signature: FloatArray,
-    val neighbor: FloatArray? = null, val histogram: FloatArray? = null)
+    val neighbor: FloatArray? = null, val histogram: FloatArray? = null,
+    val portrait: FloatArray? = null, val portraitNeighbor: FloatArray? = null)
 internal data class LoopBoundary(val offsetMs: Long, val durationMs: Long, val similarity: Float)
 
 /** Compare normalized structure AND absolute brightness, so a dark frame isn't a
@@ -166,7 +174,11 @@ internal fun chooseLoopBoundary(
         if (a.histogram == null || b.histogram == null) return .65f*basic+.35f*structure
         val color = 1f-histogramDistance(a.histogram,b.histogram)
         val velocity = seamVelocity(a.signature,a.neighbor,b.neighbor,b.signature)
-        return .30f*basic+.35f*structure+.15f*color+.20f*velocity
+        val source = .30f*basic+.35f*structure+.15f*color+.20f*velocity
+        val ap=a.portrait; val bp=b.portrait
+        if (ap==null || bp==null) return source
+        val rendered=.65f*loopFrameSimilarity(ap,bp)+.35f*seamVelocity(ap,a.portraitNeighbor,b.portraitNeighbor,bp)
+        return .45f*source+.55f*rendered
     }
     val baseline = similarity(first,last)
     if (!optimize) return nominal.copy(similarity = baseline)

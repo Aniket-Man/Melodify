@@ -21,6 +21,8 @@ import com.aniket.melodify.app.data.hybrid.bestpart.BestPartLyric
 import com.aniket.melodify.app.data.hybrid.bestpart.BestParts
 import com.aniket.melodify.app.data.hybrid.bestpart.Heatmap
 import com.aniket.melodify.app.data.music.YouTubeVideoStream
+import com.aniket.melodify.app.data.music.SyncedVideoStreamBundle
+import com.aniket.melodify.app.data.video.AudioEnvelopeReader
 import com.aniket.melodify.app.data.video.SyncedVideoRepository
 import com.aniket.melodify.app.playback.PlayableTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -83,20 +85,25 @@ class OfficialMvLoopFetcher @Inject constructor(
                 val decisionKey = options.analysisKey(trackKey, bundle.videoId)
                 val cached = cachedDecision(decisionKey, options.durationMs)
                 val selected = if (cached != null) cached else {
-                    val heat = BestParts.heatmapFor(appContext, bundle.videoId)
-                    currentCoroutineContext().ensureActive()
                     // Probe with a low resolution rendition only; never download five HD clips.
                     val preview = loopVideoCandidates(bundle, maxQuality = minOf(360, options.quality)).firstOrNull()
                         ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
-                    val previewCtx = preview?.let { readStream(it) }
-                    if (previewCtx != null) {
-                        selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track)
-                    } else {
-                        // A compatible low-res stream may not exist. Keep one bounded candidate.
-                        val info = readStream(streams.first()) ?: return@withContext null
-                        val anchor = chooseLoopAnchor(heat, lyrics, info.index.totalDurationMs,
-                            bundle.introOffsetMs, options.durationMs) ?: return@withContext null
-                        LoopCandidateDecision(anchor, options.durationMs, 0f)
+                    coroutineScope {
+                        val heatJob = async { BestParts.heatmapFor(appContext, bundle.videoId) }
+                        val musicJob = async { musicHints(track, bundle, options.durationMs) }
+                        val previewCtx = preview?.let { readStream(it) }
+                        val heat = heatJob.await()
+                        val music = musicJob.await()
+                        if (previewCtx != null) {
+                            selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music)
+                        } else {
+                            // Still validate the single downloaded source clip before publication.
+                            val info = readStream(streams.first()) ?: return@coroutineScope null
+                            val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
+                                bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
+                                ?: return@coroutineScope null
+                            LoopCandidateDecision(anchor.startMs, options.durationMs, 0f)
+                        }
                     }
                 } ?: return@withContext null
                 // One winning timestamp, tried at the requested resolution then lower compatible resolutions.
@@ -105,7 +112,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val loop = try {
                         val ctx = readStream(stream) ?: continue
                         val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
-                            else options.legacyCacheKey(trackKey)
+                            else options.classicalCacheKey(trackKey)
                         buildWinner(outputKey, ctx, selected, options)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -149,10 +156,10 @@ class OfficialMvLoopFetcher @Inject constructor(
 
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
-        options: LoopFetchOptions, track: PlayableTrack,
+        options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>,
     ): LoopCandidateDecision? {
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
-            options.durationMs, options.searchMode)
+            options.durationMs, options.searchMode, music)
         val beat = initial.firstOrNull()?.takeIf { options.searchMode != LoopSearchMode.FAST && options.beatAware }
             ?.let { localBeatHint(track, it.startMs - introOffsetMs) }
         val anchors = initial.map { anchor ->
@@ -169,18 +176,19 @@ class OfficialMvLoopFetcher @Inject constructor(
         } * 1024 * 1024
         var remaining = budget
         var winner: LoopCandidateDecision? = null
-        var evaluated = 0
-        data class Finalist(val clip: DownloadedClip, val anchor: LoopAnchor, val coarse: LoopCandidateDecision)
+        data class Finalist(val clip: DownloadedClip, val anchor: LoopAnchor, val coarse: LoopCandidateDecision,
+            val early: LoopCandidateDecision)
         val finalists = mutableListOf<Finalist>()
-        fun evaluate(anchor: LoopAnchor, analysis: LoopSceneAnalyzer.Inspection): LoopCandidateDecision? {
+        fun evaluate(anchor: LoopAnchor, analysis: LoopSceneAnalyzer.Inspection, useEvidence: Boolean = true): LoopCandidateDecision? {
             if (!analysis.framing.usable) return null
             val seam = analysis.boundary
             if (seam.durationMs !in (options.durationMs - 800L)..options.durationMs) return null
             val start = anchor.startMs + seam.offsetMs
             val timing = beat?.score(start-introOffsetMs)
             val relevance = if (timing == null) anchor.relevance else .7f*anchor.relevance+.3f*timing
-            return LoopCandidateDecision(start, seam.durationMs, analysis.metrics.rank(relevance),
-                aiRanked = analysis.framing.analysisMode in setOf("hybrid", "advanced"))
+            val metrics = if (useEvidence) analysis.metrics else analysis.metrics.copy(aiEvidence = null)
+            return LoopCandidateDecision(start, seam.durationMs, metrics.rank(relevance),
+                aiRanked = useEvidence && analysis.framing.analysisMode in setOf("hybrid", "advanced"))
         }
         try {
             val screeningMs = when (options.searchMode) {
@@ -198,23 +206,27 @@ class OfficialMvLoopFetcher @Inject constructor(
                     var retained = false
                     try {
                         val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
-                            options.seamless, deep = false, context = appContext, useAi = false) ?: continue
-                        evaluated++
-                        val decision = evaluate(anchor, analysis) ?: continue
+                            options.seamless, deep = false, context = appContext, useAi = ai,
+                            aiSampleLimit = 10) ?: continue
+                        val decision = evaluate(anchor, analysis, useEvidence = false) ?: continue
+                        val early = evaluate(anchor, analysis) ?: continue
                         if (decision.score > (winner?.score ?: -1f)) winner = decision
                         if (ai || options.searchMode != LoopSearchMode.FAST) {
-                            finalists += Finalist(clip,anchor,decision)
-                            finalists.sortByDescending { it.coarse.score }
+                            finalists += Finalist(clip,anchor,decision,early)
                             retained = true
-                            if (finalists.size > shortlist) finalists.removeAt(finalists.lastIndex).clip.file.delete()
                         }
                     } finally {
                         if (!retained) withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() }
                     }
                 }
             }
-            // Compare like-for-like AI-scored finalists. On a timeout or model
-            // failure retain the coarse winner instead of biasing toward the first clip.
+            // Let AI vote before shortlist exclusion, but never mix failed model
+            // scores with successful inference scores. Files remain bounded by preview bytes.
+            val completeEarlyAi = ai && finalists.isNotEmpty() && finalists.all { it.early.aiRanked }
+            finalists.sortByDescending { if (completeEarlyAi) it.early.score else it.coarse.score }
+            while(finalists.size > shortlist) finalists.removeAt(finalists.lastIndex).clip.file.delete()
+            if (completeEarlyAi) winner = finalists.firstOrNull()?.early ?: winner
+            // Compare like-for-like deep finalists; if incomplete retain the comparable early winner.
             val refined = mutableListOf<LoopCandidateDecision>()
             var inspected = 0
             val sampleLimit = when (options.searchMode) {
@@ -236,11 +248,46 @@ class OfficialMvLoopFetcher @Inject constructor(
                     refined += decision
                 }
             }
-            return selectRankedLoop(winner, refined, inspected, finalists.size, ai) ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
-                ?.let { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }
+            return selectRankedLoop(winner, refined, inspected, finalists.size, ai)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { finalists.forEach { it.clip.file.delete() } }
         }
+    }
+
+    /** Analyze a bounded, already resolved MV audio rendition in its own
+     * timeline. Do not reopen playback streams or mint unsupported IOS audio. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun musicHints(track: PlayableTrack, bundle: SyncedVideoStreamBundle,
+        durationMs: Long): List<LoopMusicHint> {
+        suspend fun analyze(uri: Uri, maxMs: Long): List<LoopMusicHint> =
+            PcmWindowDecoder(AnalysisInput(DefaultDataSource.Factory(appContext), DataSpec(uri))).use { decoder ->
+                val length = decoder.durationMs.takeIf { it > 0 }?.coerceAtMost(maxMs) ?: maxMs
+                if (length < durationMs * 2) return@use emptyList()
+                val window = decoder.decode(0L,length) ?: return@use emptyList()
+                val job = currentCoroutineContext()
+                val frames = TrackAnalyzer.loopMusicFrames(window.pcm,window.sampleRate,window.startMs) { job.ensureActive() }
+                repeatedMusicHints(frames,durationMs) { job.ensureActive() }
+            }
+        return try {
+            withTimeoutOrNull(12_000L) {
+                val local = track.playbackUrl?.let(Uri::parse)?.takeIf { it.scheme in listOf("file","content") }
+                if (local != null) return@withTimeoutOrNull analyze(local,360_000L)
+                val url = bundle.pairedAudioStreamUrl ?: return@withTimeoutOrNull emptyList()
+                if (bundle.clientName == null || bundle.clientName.startsWith("IOS",ignoreCase=true))
+                    return@withTimeoutOrNull emptyList()
+                val seconds = ((bundle.defaultStream.durationMs ?: 240_000L)/1000L).coerceIn(1L,360L).toInt()
+                AudioEnvelopeReader(http,appContext.cacheDir).open(url,bundle.pairedAudioHeaders,
+                    bundle.pairedAudioBitrate?.takeIf { it>0 } ?: 160_000).use { source ->
+                    val audio = source.downloadForAnalysis(seconds, 8L*1024*1024)
+                    // The ranker accepts song time; translate the MV observations back
+                    // exactly once before candidate generation adds the intro offset.
+                    analyze(Uri.fromFile(audio),seconds*1000L).map {
+                        it.copy(timeMs=it.timeMs-bundle.introOffsetMs)
+                    }.filter { it.timeMs>=0L }
+                }
+            } ?: emptyList()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
     }
 
     /** Reuse the application's existing FFT/tempo analyzer only for a local audio

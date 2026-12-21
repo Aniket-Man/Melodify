@@ -84,6 +84,19 @@ class HybridLoopCompositionTest {
         assertThat(plan.samples.map { it.focus }.distinct()).hasSize(1)
     }
 
+    @Test fun distantClosingFaceDoesNotCauseArtificialReturnPan() {
+        val a=LoopRegion(.08f,.2f,.20f,.4f)
+        val b=LoopRegion(.70f,.2f,.82f,.4f)
+        val samples=(0..9).map { i ->
+            val r=a.blend(b,i/9f)
+            LoopFocusSample(i*1000L,r.center,r,r)
+        }
+        val plan=LoopFramingPlan(10_000,smoothLoopFocus(samples,10_000))
+        assertThat(plan.samples.last().shotCut).isTrue()
+        assertThat(plan.primaryAt(9_999)).isEqualTo(b)
+        assertThat(plan.focusAt(9_999).x).isGreaterThan(.45f)
+    }
+
     @Test fun nearbyFacesStillFitWhenAnotherShotContainsWideGroup() {
         val close=LoopRegion(.31f,.20f,.54f,.45f)
         val wide=LoopRegion(.05f,.10f,.92f,.55f)

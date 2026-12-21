@@ -39,11 +39,15 @@ internal class AudioEnvelopeReader(
         private val file = File.createTempFile("sync_align", ".audio", cacheDir)
         private var complete = false
 
-        suspend fun read(seconds: Int, maxDownloadBytes: Long): FloatArray {
-            // VBR streams sometimes need extra bytes to cover the requested duration.
+        suspend fun read(seconds: Int, maxDownloadBytes: Long): FloatArray =
+            decodeRms(downloadForAnalysis(seconds,maxDownloadBytes), seconds)
+
+        /** Only valid while this Source is open; share the existing bounded
+         * range transport and cleanup with the music-structure analyzer. */
+        internal suspend fun downloadForAnalysis(seconds: Int, maxDownloadBytes: Long): File {
             val maxBytes = minOf(maxDownloadBytes, bitrate.toLong() * seconds * 11L / 80L)
             if (!complete) complete = download(url, headers, maxBytes, file)
-            return decodeRms(file, seconds)
+            return file
         }
 
         override fun close() {
