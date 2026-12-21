@@ -1,6 +1,8 @@
 package com.aniket.melodify.app.data.canvas
 
 import android.graphics.Bitmap
+import android.graphics.PointF
+import android.media.FaceDetector
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import kotlinx.coroutines.CancellationException
@@ -16,7 +18,7 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
-    private const val CACHE_VERSION = 3
+    private const val CACHE_VERSION = 4
 
     data class Inspection(val framing: LoopFramingPlan, val boundary: LoopBoundary, val metrics: LoopVisualMetrics)
 
@@ -46,9 +48,11 @@ internal object LoopSceneAnalyzer {
                 val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                 val w = if (rotation % 180 == 0) width else height
                 val h = if (rotation % 180 == 0) height else width
-                val scale = SIZE.toFloat() / maxOf(w, h)
+                val scale = (if (deep) 384f else 160f) / maxOf(w, h)
                 val dw = ((w * scale).roundToInt().coerceAtLeast(8) / 2) * 2
                 val dh = (h * scale).roundToInt().coerceAtLeast(8)
+                val tracker = LoopSubjectTracker()
+                val bounds = mutableListOf<LoopRegion>()
                 fun frame(time: Long): Bitmap? =
                     if (Build.VERSION.SDK_INT >= 27) {
                         retriever.getScaledFrameAtTime((startMs + time) * 1000, MediaMetadataRetriever.OPTION_CLOSEST, dw, dh)
@@ -74,16 +78,23 @@ internal object LoopSceneAnalyzer {
                     currentCoroutineContext().ensureActive()
                     val time = (duration - 1) * i / (count - 1)
                     val bitmap = frame(time) ?: continue
-                    val current = try { thumbnail(bitmap) } finally { bitmap.recycle() }
+                    val (current, faces) = try {
+                        thumbnail(bitmap) to detectSubjects(bitmap)
+                    } finally { bitmap.recycle() }
                     val result = measureVision(current, previous, previousFocus)
                     frames++
                     qualitySum += result.quality
                     compositionSum += result.composition
                     cropSum += result.crop
+                    val cut = previousMeasure?.let { histogramDistance(it.histogram, result.histogram) > .5f } ?: false
+                    val subject = tracker.update(faces, cut)
                     if (result.visible) {
                         valid++
-                        previousFocus = result.focus
-                        samples += LoopFocusSample(time, result.focus)
+                        val b = contentBounds(current)
+                        bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
+                            b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
+                        previousFocus = subject?.center ?: result.focus
+                        samples += LoopFocusSample(time, previousFocus, subject)
                     }
                     previousMeasure?.let { old ->
                         val change = .55f * histogramDistance(old.histogram, result.histogram) +
@@ -129,7 +140,7 @@ internal object LoopSceneAnalyzer {
                     visibleRatio = visibility, cutRatio = adaptiveCuts(changes).toFloat() / (frames - 1),
                 )
                 val result = LoopFramingPlan(duration, smoothLoopFocus(samples, duration),
-                    usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f))
+                    usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = stableContentBounds(bounds))
                 Inspection(result, boundary, metrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -141,27 +152,61 @@ internal object LoopSceneAnalyzer {
     fun save(file: File, plan: LoopFramingPlan) {
         val cache = File(file.path + ".frame-v$CACHE_VERSION")
         runCatching {
-            cache.writeText(buildString {
-                appendLine("${file.length()}|${file.lastModified()}|${plan.durationMs}|${plan.usable}|${plan.score}")
-                plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}") }
-            })
+            val temp = File.createTempFile("framing-", ".tmp", cache.parentFile)
+            try {
+                fun region(r: LoopRegion?) = r?.let { "|${it.left}|${it.top}|${it.right}|${it.bottom}" }.orEmpty()
+                temp.writeText(buildString {
+                    appendLine("${file.length()}|${file.lastModified()}|${plan.durationMs}|${plan.usable}|${plan.score}${region(plan.content)}")
+                    plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}${region(it.subject)}") }
+                })
+                temp.renameTo(cache)
+            } finally { temp.delete() }
         }
     }
 
     private fun read(cache: File, file: File): LoopFramingPlan? = runCatching {
-        if (!cache.isFile || cache.length() > 4096) return null
+        if (!cache.isFile || cache.length() > 16384) return null
         val lines = cache.readLines()
         val header = lines.first().split('|')
         if (header[0].toLong() != file.length()) return null
+        fun region(parts: List<String>, offset: Int): LoopRegion? =
+            if (parts.size < offset+4) null else LoopRegion(parts[offset].toFloat(),parts[offset+1].toFloat(),
+                parts[offset+2].toFloat(),parts[offset+3].toFloat()).takeIf { it.valid() }
         LoopFramingPlan(header[2].toLong(), lines.drop(1).filter(String::isNotBlank).map {
             val p = it.split('|')
-            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()))
-        }, header[3].toBooleanStrict(), header[4].toFloat())
+            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()),region(p,3))
+        }, header[3].toBooleanStrict(), header[4].toFloat(),region(header,5) ?: LoopRegion())
     }.getOrNull()
 
+    /** Android's small classical face detector; no neural inference, identity
+     * embeddings or network. Detection is opportunistic; saliency remains usable. */
+    private fun detectSubjects(bitmap: Bitmap): List<LoopSubject> = runCatching {
+        val rgb = bitmap.copy(Bitmap.Config.RGB_565, false) ?: return emptyList()
+        try {
+            val faces = arrayOfNulls<FaceDetector.Face>(10)
+            val count = FaceDetector(rgb.width,rgb.height,faces.size).findFaces(rgb,faces)
+            faces.take(count).filterNotNull().mapNotNull { face ->
+                val point = PointF()
+                face.getMidPoint(point)
+                val d = face.eyesDistance()
+                if (d < 3f) return@mapNotNull null
+                val region = LoopRegion(((point.x-1.35f*d)/rgb.width).coerceIn(0f,1f),
+                    ((point.y-1.6f*d)/rgb.height).coerceIn(0f,1f),
+                    ((point.x+1.35f*d)/rgb.width).coerceIn(0f,1f),
+                    ((point.y+2.1f*d)/rgb.height).coerceIn(0f,1f))
+                LoopSubject(region,face.confidence()).takeIf { region.valid() }
+            }
+        } finally { rgb.recycle() }
+    }.getOrDefault(emptyList())
+
     private fun thumbnail(bitmap: Bitmap): VisionFrame {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return VisionFrame(bitmap.width, bitmap.height, pixels)
+        val scale = SIZE.toFloat()/maxOf(bitmap.width,bitmap.height)
+        val small = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).roundToInt().coerceAtLeast(8),
+            (bitmap.height*scale).roundToInt().coerceAtLeast(8),true)
+        return try {
+            val pixels = IntArray(small.width * small.height)
+            small.getPixels(pixels,0,small.width,0,0,small.width,small.height)
+            VisionFrame(small.width,small.height,pixels)
+        } finally { if (small !== bitmap) small.recycle() }
     }
 }

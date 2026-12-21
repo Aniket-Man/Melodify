@@ -15,8 +15,8 @@ data class LoopFetchOptions(
     val beatAware: Boolean = true,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v4|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey"
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v2|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey|$videoId"
+    fun cacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey"
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v3|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(
@@ -49,7 +49,7 @@ data class LoopVideoSettings(
     }
 
     companion object {
-        val QUALITIES = listOf(360, 480, 720, 1080)
+        val QUALITIES = listOf(360, 480, 720, 1080, 1440, 2160)
         val DURATIONS = listOf(6, 10, 15, 20)
         fun decode(value: String?): LoopVideoSettings {
             val parts = value?.split('|') ?: return LoopVideoSettings()

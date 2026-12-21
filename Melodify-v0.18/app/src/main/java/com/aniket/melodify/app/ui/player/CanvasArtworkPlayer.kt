@@ -107,6 +107,7 @@ fun CanvasArtworkPlayer(
     var activeUrl by remember { mutableStateOf(canvas.url) }
     var frameRendered by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableFloatStateOf(0f) }
+    var sourceSize by remember { mutableStateOf(IntSize.Zero) }
     var containerBounds by remember { mutableStateOf(IntSize.Zero) }
     var videoSurfaceView by remember { mutableStateOf<TextureView?>(null) }
     var frameCounter by remember { mutableIntStateOf(0) }
@@ -126,15 +127,26 @@ fun CanvasArtworkPlayer(
     val exoPlayer = remember { buildCanvasExoPlayer(appContext) }
     fun applyFraming(view: TextureView): Boolean {
         val settings = latestLoopSettings
-        if (settings == null) return view.updateScaleMatrix(videoAspect, latestMode, latestPinTop)
-        val plan = latestLoopPlan
-        val focus = plan?.focusAt(exoPlayer.currentPosition) ?: LoopFocus()
-        val transform = calculateLoopTransform(view.width.toFloat(), view.height.toFloat(), videoAspect, settings, focus)
+        if (settings == null) { view.clipBounds = null; return view.updateScaleMatrix(videoAspect, latestMode, latestPinTop) }
+        val plan = latestLoopPlan.takeIf { activeUrl == latestCanvas.url }
+        val position = exoPlayer.currentPosition
+        val focus = plan?.focusAt(position) ?: LoopFocus()
+        val content = plan?.content ?: com.aniket.melodify.app.data.canvas.LoopRegion()
+        val transform = calculateLoopTransform(view.width.toFloat(), view.height.toFloat(), videoAspect, settings, focus,
+            content, plan?.protectedAt(position),sourceSize.width.toFloat(),sourceSize.height.toFloat(),
+            plan?.protectedWindows.orEmpty())
             ?: return false
         view.setTransform(Matrix().apply {
             setScale(transform.scaleX, transform.scaleY)
             postTranslate(transform.translateX, transform.translateY)
         })
+        // Clip embedded bars even when the safe group composition uses fitted content.
+        val left = (view.width*transform.scaleX*content.left+transform.translateX).toInt().coerceIn(0,view.width)
+        val top = (view.height*transform.scaleY*content.top+transform.translateY).toInt().coerceIn(0,view.height)
+        val right = kotlin.math.ceil(view.width*transform.scaleX*content.right+transform.translateX).toInt().coerceIn(left,view.width)
+        val bottom = kotlin.math.ceil(view.height*transform.scaleY*content.bottom+transform.translateY).toInt().coerceIn(top,view.height)
+        view.clipBounds = if (left==0 && top==0 && right==view.width && bottom==view.height) null
+            else android.graphics.Rect(left,top,right,bottom)
         return true
     }
 
@@ -160,6 +172,8 @@ fun CanvasArtworkPlayer(
     DisposableEffect(exoPlayer) {
         val playbackListener = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) {
+                sourceSize = if (size.unappliedRotationDegrees % 180 != 0) IntSize(size.height,size.width)
+                    else IntSize(size.width,size.height)
                 val effectiveWidth = size.width * size.pixelWidthHeightRatio
                 val ratio = if (effectiveWidth.isFinite() && effectiveWidth > 0f && size.height > 0) {
                     if (size.unappliedRotationDegrees % 180 != 0) size.height / effectiveWidth else effectiveWidth / size.height
@@ -270,7 +284,6 @@ fun CanvasArtworkPlayer(
             val wrappedListener = surfaceView.surfaceTextureListener
             surfaceView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 private var awaitingNewSurface = false
-                private var lastFrameUpdate = 0L
 
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                     wrappedListener?.onSurfaceTextureAvailable(surface, width, height)
@@ -302,11 +315,7 @@ fun CanvasArtworkPlayer(
                             config?.seamless == true && latestCanvas.source == CanvasSource.OFFICIAL_MV &&
                                 activeUrl == latestCanvas.url && activeUrl.startsWith("file:"))
                         if (latestLoopPlan != null && config?.framing == LoopFramingMode.SMART && config.trackSubject) {
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            if (now - lastFrameUpdate >= 80L) {
-                                videoSurfaceView?.let { applyFraming(it) }
-                                lastFrameUpdate = now
-                            }
+                            videoSurfaceView?.let { applyFraming(it) }
                         }
                         return
                     }
@@ -549,19 +558,19 @@ internal fun SongLoopBackground(
     var coverage by remember(canvas.url) { mutableFloatStateOf(0f) }
     var plan by remember(canvas.url) { mutableStateOf<LoopFramingPlan?>(null) }
     var analyzed by remember(canvas.url) { mutableStateOf(file == null) }
-    val analyze = settings.framing == LoopFramingMode.SMART && settings.trackSubject && file != null
+    val analyze = file != null
     LaunchedEffect(canvas.url, analyze) {
         if (analyze && !analyzed) {
             plan = LoopSceneAnalyzer.analyze(file)
             analyzed = true
         }
     }
-    val rejected = analyze && analyzed && plan?.usable == false && settings.fallback != LoopVideoFallback.FIT
+    val rejected = analyze && analyzed && settings.framing == LoopFramingMode.SMART && plan?.usable == false && settings.fallback != LoopVideoFallback.FIT
     LaunchedEffect(rejected) {
         if (rejected) failure(canvas)
     }
     if (rejected || (analyze && !analyzed)) return
-    val config = if (analyze && plan?.usable == false && settings.fallback == LoopVideoFallback.FIT) {
+    val config = if (analyze && settings.framing == LoopFramingMode.SMART && plan?.usable == false && settings.fallback == LoopVideoFallback.FIT) {
         settings.copy(framing = LoopFramingMode.ORIGINAL)
     } else settings
     androidx.compose.foundation.layout.Box(modifier) {

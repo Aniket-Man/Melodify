@@ -11,7 +11,7 @@ class LoopFramingGeometryTest {
             false, 20, LoopVideoSource.MUSIC_VIDEO_FIRST, LoopVideoFallback.FIT)
         assertThat(LoopVideoSettings.decode(chosen.encode())).isEqualTo(chosen)
         assertThat(LoopVideoSettings.decode("broken").quality).isEqualTo(720)
-        assertThat(chosen.copy(quality = 2160, zoom = Float.NaN, durationSeconds = 99).normalized().quality).isEqualTo(720)
+        assertThat(chosen.copy(quality = 2160, zoom = Float.NaN, durationSeconds = 99).normalized().quality).isEqualTo(2160)
         assertThat(chosen.copy(zoom = 2f, horizontal = 1f).fetchOptions).isEqualTo(chosen.fetchOptions)
         assertThat(LoopFetchOptions(720).cacheKey("song")).isNotEqualTo(LoopFetchOptions(1080).cacheKey("song"))
         assertThat(LoopFetchOptions(1080, 10).cacheKey("song")).isNotEqualTo(LoopFetchOptions(1080, 20).cacheKey("song"))

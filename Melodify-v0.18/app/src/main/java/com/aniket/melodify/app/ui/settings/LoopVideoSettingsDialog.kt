@@ -55,7 +55,7 @@ internal fun LoopVideoSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LoopChoices("Video quality", LoopVideoSettings.QUALITIES, draft.quality,
-                    { if (it == 720) "720p • Default" else "${it}p" }) { draft = draft.copy(quality = it) }
+                    { if (it == 720) "720p • Default" else if (it == 2160) "2160p • 4K" else "${it}p" }) { draft = draft.copy(quality = it) }
                 Text("Uses the highest available compatible quality up to your selection. Fixed-source loops may have only one rendition.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Loop selection", LoopSearchMode.entries, draft.searchMode, {
@@ -81,7 +81,7 @@ internal fun LoopVideoSettingsDialog(
                 if (draft.framing == LoopFramingMode.SMART) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Track visually important regions", modifier = Modifier.weight(1f))
+                        Text("Track main subjects and protect faces", modifier = Modifier.weight(1f))
                         Switch(checked = draft.trackSubject, onCheckedChange = { draft = draft.copy(trackSubject = it) })
                     }
                 }

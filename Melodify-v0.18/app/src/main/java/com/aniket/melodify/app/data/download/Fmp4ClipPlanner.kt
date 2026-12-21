@@ -94,6 +94,7 @@ internal fun planFmp4Clip(
     index: Fmp4StreamIndex,
     anchorMs: Long,
     clipDurationMs: Long = 10_000L,
+    maxSourceBytes: Long = MAX_SONG_LOOP_SOURCE_BYTES,
 ): Fmp4ClipPlan? {
     val sidx = index.sidx
     val timescale = sidx.timescale
@@ -119,7 +120,7 @@ internal fun planFmp4Clip(
             }
             lastIndex = i
             selectedBytes += ref.sizeBytes
-            if (selectedBytes > MAX_SONG_LOOP_SOURCE_BYTES) return null
+            if (selectedBytes > maxSourceBytes.coerceIn(1L, 64L*1024*1024)) return null
         }
         refStartTicks = refEndTicks
     }

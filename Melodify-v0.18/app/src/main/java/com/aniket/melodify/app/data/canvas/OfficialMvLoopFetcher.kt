@@ -33,6 +33,8 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -131,9 +133,13 @@ class OfficialMvLoopFetcher @Inject constructor(
         if (stream.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) return null
         val initRange = parseByteRange(stream.initRange) ?: return null
         val indexRange = parseByteRange(stream.indexRange) ?: return null
-        val init = fetchBytes(stream, initRange) ?: return null
+        val (init,indexBytes) = coroutineScope {
+            val a = async { fetchBytes(stream,initRange) }
+            val b = async { fetchBytes(stream,indexRange) }
+            a.await() to b.await()
+        }
+        if (init == null || indexBytes == null) return null
         currentCoroutineContext().ensureActive()
-        val indexBytes = fetchBytes(stream, indexRange) ?: return null
         val index = parseFmp4StreamIndex(init, indexBytes, indexRange.start) ?: return null
         return StreamContext(stream, init, index)
     }
@@ -243,17 +249,34 @@ class OfficialMvLoopFetcher @Inject constructor(
 
     private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision): Uri? {
         if (decision.startMs < 0L || decision.startMs > ctx.index.totalDurationMs - decision.durationMs) return null
-        val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs) ?: return null
+        val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs, sourceBudget(ctx.stream)) ?: return null
         val clip = downloadWindow(ctx, plan) ?: return null
         try {
             val framing = LoopSceneAnalyzer.analyze(clip.file, clip.startMs, decision.durationMs)
-            if (framing?.usable == false) return null
-            if (framing != null && framing.durationMs + 200L < decision.durationMs) return null
+            if (framing?.usable != true) return null
+            if (framing.durationMs + 200L < decision.durationMs) return null
             val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs)
                 ?: return null
-            framing?.let { calculated -> uri.path?.let { LoopSceneAnalyzer.save(File(it), calculated) } }
+            val exported = uri.path?.let(::File) ?: return null
+            val shortSide = minOf(ctx.stream.width ?: 0, ctx.stream.height ?: 0)
+            if (shortSide > 1080 && !keepsResolution(exported,shortSide)) {
+                exported.delete()
+                return null
+            }
+            LoopSceneAnalyzer.save(exported, framing)
             return uri
         } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
+    }
+
+    private fun keepsResolution(file: File, shortSide: Int): Boolean {
+        val reader = android.media.MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(file.absolutePath)
+            val w = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            minOf(w,h) >= shortSide
+        } catch (_: Exception) { false }
+        finally { runCatching { reader.release() } }
     }
 
     private suspend fun downloadWindow(ctx: StreamContext, plan: Fmp4ClipPlan): DownloadedClip? {
@@ -307,9 +330,12 @@ class OfficialMvLoopFetcher @Inject constructor(
         }
     }
 
+    private fun sourceBudget(stream: YouTubeVideoStream): Long =
+        if (minOf(stream.width ?: 0,stream.height ?: 0) > 1080) 64L*1024*1024 else MAX_SONG_LOOP_SOURCE_BYTES
+
     private suspend fun fetchBytes(stream: YouTubeVideoStream, range: ByteRange): ByteArray? {
         val length = range.length
-        if (length <= 0L || length > MAX_SONG_LOOP_SOURCE_BYTES || length > Int.MAX_VALUE.toLong()) return null
+        if (length <= 0L || length > sourceBudget(stream) || length > Int.MAX_VALUE.toLong()) return null
         val out = ByteArray(length.toInt())
         var next = range.start
         var offset = 0

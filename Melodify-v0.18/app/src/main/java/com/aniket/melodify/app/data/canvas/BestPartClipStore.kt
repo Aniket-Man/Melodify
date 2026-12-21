@@ -76,7 +76,7 @@ internal class BestPartClipStore(context: Context) {
                 File(folder, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.partial.mp4")
             } ?: return@withLock null
             try {
-                val ready = withTimeout(45_000) {
+                val ready = withTimeout(90_000) {
                     withContext(Dispatchers.Main.immediate) {
                         transcode(source, startMs, boundedDuration, temp, targetShortSide)
                     }
@@ -174,8 +174,8 @@ internal class BestPartClipStore(context: Context) {
     private companion object {
         val io = Mutex()
         const val MAX_START_MS = 8 * 60 * 60 * 1000L
-        const val MAX_CLIP_BYTES = 24 * 1024 * 1024L
-        const val MAX_CACHE_BYTES = 80 * 1024 * 1024L
+        const val MAX_CLIP_BYTES = 64 * 1024 * 1024L
+        const val MAX_CACHE_BYTES = 160 * 1024 * 1024L
 
         fun digest(key: String): String =
             MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }

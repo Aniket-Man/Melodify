@@ -1116,7 +1116,7 @@ object SettingsSearchIndex {
                     id = "appearance.loop_video_settings",
                     title = "Background loop video settings",
                     subtitle = "Quality, framing, subject tracking, zoom and position",
-                    keywords = listOf("loop video", "video quality", "720p", "1080p", "zoom", "crop", "position", "reframe"),
+                    keywords = listOf("loop video", "video quality", "720p", "1080p", "1440p", "2160p", "4K", "zoom", "crop", "position", "reframe"),
                     icon = Icons.Rounded.SmartDisplay,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },

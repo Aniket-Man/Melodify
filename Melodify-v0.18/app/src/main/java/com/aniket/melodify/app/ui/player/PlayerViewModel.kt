@@ -652,7 +652,8 @@ class PlayerViewModel @Inject constructor(
                         suspend fun musicVideo(): CanvasArtwork? {
                             val cached = clips.cached(loopOptions.cacheKey(key))
                             if (cached != null) return CanvasArtwork(url = cached.toString(), source = CanvasSource.OFFICIAL_MV)
-                            val old = clips.cached("mv-v2|${loopOptions.quality}|${loopOptions.durationSeconds}|$key")
+                            val old = (clips.cached(loopOptions.cacheKey(key).replaceFirst("mv-v5|","mv-v4|"))
+                                ?: clips.cached("mv-v2|${loopOptions.quality}|${loopOptions.durationSeconds}|$key"))
                                 ?.let { CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV) }
                             return if (onlineVisualsAllowed) resolveMvLoop(key, track, loopOptions) ?: old else old
                         }
@@ -672,6 +673,18 @@ class PlayerViewModel @Inject constructor(
                                 loop = existing?.takeIf { it.source == CanvasSource.LOCAL_CLIP } ?: loop,
                                 loopResolved = true,
                             )
+                            // Only warm provider metadata on Wi-Fi, after the current loop is ready.
+                            // The next song's full lyric/beat ranking still runs normally.
+                            if (loop != null && !onCellular && loopOptions.source != LoopVideoSource.SAVED_ONLY) {
+                                delay(2000)
+                                val queue = player.state.value
+                                val next = queue.queue.getOrNull(queue.currentIndex+1)
+                                if (visualGeneration == generation && stillShowing(key) && next != null &&
+                                    next.mediaType == com.aniket.melodify.app.playback.MediaType.SONG &&
+                                    !next.isLocalTrack() && !networkMonitor.isOnCellular()) {
+                                    canvasRepository.canvasFor(next, cellularAllowed=false, kind=CanvasKind.SONG_LOOP)
+                                }
+                            }
                         }
                     }
                 }

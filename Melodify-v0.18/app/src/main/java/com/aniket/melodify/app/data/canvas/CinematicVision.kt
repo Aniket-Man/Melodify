@@ -124,11 +124,12 @@ internal fun measureVision(frame: VisionFrame, old: VisionFrame?, previous: Loop
     // Evaluate candidate portrait windows instead of always centering the average.
     val half = minOf(.5f, (9f/16f)/(w.toFloat()/h)/2f)
     var focus = centroid; var best = -1f; var retained = 0f
+    val columnWeights = FloatArray(w)
+    for (y in 0 until h) for (x in 0 until w) columnWeights[x] += saliency[y*w+x]
     for (step in 0..16) {
         val center = half+(1-2*half)*step/16f
         var inside = 0f
-        for (y in 0 until h) for (x in 0 until w)
-            if (abs((x+.5f)/w-center)<=half) inside += saliency[y*w+x]
+        for (x in 0 until w) if (abs((x+.5f)/w-center)<=half) inside += columnWeights[x]
         val fraction = if (weight > 0) inside/weight else .5f
         val score = fraction - .10f*abs(center-previous.x) - .06f*abs(center-centroid.x)
         if (score > best) { best=score; retained=fraction; focus=LoopFocus(center,centroid.y) }

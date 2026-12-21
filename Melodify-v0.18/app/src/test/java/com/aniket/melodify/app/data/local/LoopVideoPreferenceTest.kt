@@ -30,7 +30,7 @@ class LoopVideoPreferenceTest {
                 produceFile = { File(tmp.root, "loop_video.preferences_pb") })
             val prefs = SettingsPreferences(dataStore, mockk<Context>(relaxed = true))
             assertThat(prefs.settings.first().loopVideoSettings.quality).isEqualTo(720)
-            val saved = LoopVideoSettings(framing = LoopFramingMode.MANUAL, quality = 1080, zoom = 1.4f, horizontal = .4f)
+            val saved = LoopVideoSettings(framing = LoopFramingMode.MANUAL, quality = 2160, zoom = 1.4f, horizontal = .4f)
             prefs.setLoopVideoSettings(saved)
             val updated = withTimeout(5000) { prefs.settings.first { it.loopVideoSettings == saved } }
             assertThat(updated.loopVideoSettings).isEqualTo(saved)

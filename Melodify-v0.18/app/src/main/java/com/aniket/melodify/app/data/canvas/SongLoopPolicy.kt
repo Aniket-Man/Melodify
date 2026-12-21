@@ -30,7 +30,9 @@ internal fun loopVideoCandidates(
             val index = parseByteRange(stream.indexRange)
             stream.url.isNotBlank() &&
                 stream.mimeType?.equals("video/mp4", ignoreCase = true) == true &&
-                stream.codec?.lowercase()?.startsWith("avc") == true &&
+                (stream.codec?.lowercase()?.startsWith("avc") == true ||
+                    (quality > 1080 && minOf(width,height) > 1080 &&
+                        com.aniket.melodify.app.data.music.videoCodecMime(stream.codec) != null)) &&
                 minOf(width, height) in 1..quality && maxOf(width, height) <= maxLongSide &&
                 init != null && init.length <= YOUTUBE_RANGE_BYTES &&
                 index != null && index.length <= YOUTUBE_RANGE_BYTES &&

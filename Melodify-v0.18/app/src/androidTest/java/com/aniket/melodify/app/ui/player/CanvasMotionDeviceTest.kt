@@ -108,6 +108,21 @@ class CanvasMotionDeviceTest {
         assertTrue(a.boundary.offsetMs + a.boundary.durationMs <= 6_000L)
     }
 
+    @Test fun embeddedLetterboxHasAStableActivePicture() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File.createTempFile("letterbox-", ".mp4", instrumentation.targetContext.cacheDir)
+        instrumentation.context.assets.open("loop-letterbox.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            val plan = requireNotNull(LoopSceneAnalyzer.analyze(clip))
+            assertTrue(plan.usable)
+            assertTrue(plan.content.top > .08f)
+            assertTrue(plan.content.bottom < .92f)
+            assertTrue(LoopSceneAnalyzer.analyze(clip) == plan)
+        } finally { clip.delete(); File(clip.path+".frame-v4").delete() }
+    }
+
     private fun render(source: CanvasSource, mode: CanvasContentMode) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clip = File.createTempFile("canvas-test", ".mp4", instrumentation.targetContext.cacheDir)
