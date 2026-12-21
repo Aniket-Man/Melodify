@@ -61,8 +61,8 @@ internal fun LoopVideoSettingsDialog(
                 LoopChoices("Loop selection", LoopSearchMode.entries, draft.searchMode, {
                     when (it) {
                         LoopSearchMode.FAST -> "Fast • up to 2 previews"
-                        LoopSearchMode.BALANCED -> "Balanced • up to 3 previews (default)"
-                        LoopSearchMode.CINEMATIC -> "Cinematic • up to 5 previews"
+                        LoopSearchMode.BALANCED -> "Balanced • up to 5 previews (default)"
+                        LoopSearchMode.CINEMATIC -> "Cinematic • up to 10 previews"
                     }
                 }) { draft = draft.copy(searchMode = it) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -70,13 +70,13 @@ internal fun LoopVideoSettingsDialog(
                     Text("Optimize loop boundaries", modifier = Modifier.weight(1f))
                     Switch(checked = draft.seamless, onCheckedChange = { draft = draft.copy(seamless = it) })
                 }
-                Text("Generated music-video loops only. Boundary matching may trim up to a second from the chosen duration.",
+                Text("Generated music-video loops only. Motion-aware matching may trim up to 0.8 seconds. No AI models required.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Framing", LoopFramingMode.entries, draft.framing, { it.label() }) { draft = draft.copy(framing = it) }
                 if (draft.framing == LoopFramingMode.SMART) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Track the main subject", modifier = Modifier.weight(1f))
+                        Text("Track visually important regions", modifier = Modifier.weight(1f))
                         Switch(checked = draft.trackSubject, onCheckedChange = { draft = draft.copy(trackSubject = it) })
                     }
                 }

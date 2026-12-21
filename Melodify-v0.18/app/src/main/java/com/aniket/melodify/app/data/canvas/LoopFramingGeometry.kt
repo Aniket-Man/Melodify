@@ -66,10 +66,23 @@ internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): 
     val sorted = samples.sortedBy { it.timeMs }
     val start = sorted.first().focus
     var previous = start
+    var vx = 0f
+    var vy = 0f
+    var lastTime = sorted.first().timeMs
     val result = sorted.map { sample ->
-        val dx = (sample.focus.x - previous.x).coerceIn(-.14f, .14f)
-        val dy = (sample.focus.y - previous.y).coerceIn(-.14f, .14f)
-        previous = LoopFocus(previous.x + dx * .72f, previous.y + dy * .72f)
+        val dt = ((sample.timeMs-lastTime)/1000f).coerceIn(.05f,3f)
+        val prediction = LoopFocus((previous.x+vx*dt).coerceIn(0f,1f), (previous.y+vy*dt).coerceIn(0f,1f))
+        val ex = sample.focus.x-prediction.x
+        val ey = sample.focus.y-prediction.y
+        vx = (vx+.12f*ex/dt).coerceIn(-.12f,.12f)
+        vy = (vy+.12f*ey/dt).coerceIn(-.12f,.12f)
+        val next = LoopFocus(
+            (prediction.x+.48f*ex).coerceIn(maxOf(0f,previous.x-.12f*dt),minOf(1f,previous.x+.12f*dt)),
+            (prediction.y+.48f*ey).coerceIn(maxOf(0f,previous.y-.12f*dt),minOf(1f,previous.y+.12f*dt)))
+        // Ease toward the first crop over the final quarter, rather than jump at wrap.
+        val blend = ((sample.timeMs-durationMs*.75f)/(durationMs*.25f).coerceAtLeast(1f)).coerceIn(0f,1f)
+        previous = LoopFocus(next.x+(start.x-next.x)*blend, next.y+(start.y-next.y)*blend)
+        lastTime = sample.timeMs
         sample.copy(focus = previous)
     }.toMutableList()
     if (result.first().timeMs > 0) result.add(0, LoopFocusSample(0, start))

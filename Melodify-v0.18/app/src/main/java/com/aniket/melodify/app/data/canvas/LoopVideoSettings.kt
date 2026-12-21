@@ -3,19 +3,19 @@ package com.aniket.melodify.app.data.canvas
 enum class LoopFramingMode { SMART, FILL, ORIGINAL, MANUAL }
 enum class LoopVideoSource { AUTO, CANVAS_FIRST, MUSIC_VIDEO_FIRST, SAVED_ONLY }
 enum class LoopVideoFallback { ARTWORK, COVER, FIT }
-enum class LoopSearchMode(val candidateLimit: Int) { FAST(2), BALANCED(3), CINEMATIC(5) }
+enum class LoopSearchMode(val candidateLimit: Int) { FAST(2), BALANCED(5), CINEMATIC(10) }
 
 /** Render-only changes must not restart network lookup. */
 data class LoopFetchOptions(
     val quality: Int = 720,
-    val durationSeconds: Int = 10,
+    val durationSeconds: Int = 20,
     val source: LoopVideoSource = LoopVideoSource.AUTO,
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
     val seamless: Boolean = true,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v3|$quality|$durationSeconds|$searchMode|$seamless|$trackKey"
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v1|$durationSeconds|$searchMode|$seamless|$trackKey|$videoId"
+    fun cacheKey(trackKey: String) = "mv-v4|$quality|$durationSeconds|$searchMode|$seamless|$trackKey"
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v2|$durationSeconds|$searchMode|$seamless|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(
@@ -26,7 +26,7 @@ data class LoopVideoSettings(
     val vertical: Float = 0f,
     val darkness: Float = .45f,
     val trackSubject: Boolean = true,
-    val durationSeconds: Int = 10,
+    val durationSeconds: Int = 20,
     val source: LoopVideoSource = LoopVideoSource.AUTO,
     val fallback: LoopVideoFallback = LoopVideoFallback.ARTWORK,
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
@@ -39,7 +39,7 @@ data class LoopVideoSettings(
         horizontal = horizontal.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f,
         vertical = vertical.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f,
         darkness = darkness.takeIf(Float::isFinite)?.coerceIn(0f, .8f) ?: .45f,
-        durationSeconds = durationSeconds.takeIf { it in DURATIONS } ?: 10,
+        durationSeconds = durationSeconds.takeIf { it in DURATIONS } ?: 20,
     )
     fun encode(): String = with(normalized()) {
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,

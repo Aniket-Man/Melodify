@@ -1,0 +1,53 @@
+package com.aniket.melodify.app.data.canvas
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class CinematicVisionTest {
+    private fun rgb(v: Int) = (255 shl 24) or (v shl 16) or (v shl 8) or v
+    private fun frame(w: Int = 64, h: Int = 40, pixel: (Int,Int)->Int) =
+        VisionFrame(w,h,IntArray(w*h) { pixel(it%w,it/w) })
+
+    @Test fun structuralSimilarityPenalizesReversedPatternAndBrightness() {
+        val a = FloatArray(256) { if (it%2==0) 30f else 200f }
+        val opposite = FloatArray(256) { 230f-a[it] }
+        val darker = FloatArray(256) { a[it]*.4f }
+        assertThat(structuralSimilarity(a,a)).isWithin(.001f).of(1f)
+        assertThat(structuralSimilarity(a,opposite)).isLessThan(.1f)
+        assertThat(structuralSimilarity(a,darker)).isLessThan(.8f)
+    }
+    @Test fun letterboxAndEmptyFrameAreNotMistakenForContent() {
+        val bars = frame { x,y -> rgb(if (y<5 || y>=35) 0 else if ((x+y)%2==0) 90 else 190) }
+        val bound = contentBounds(bars)
+        assertThat(bound.top).isEqualTo(5)
+        assertThat(bound.bottom).isEqualTo(35)
+        assertThat(measureVision(bars,null,LoopFocus()).visible).isTrue()
+        assertThat(measureVision(frame { _,_ -> rgb(0) },null,LoopFocus()).visible).isFalse()
+    }
+    @Test fun saliencyPrefersRightHandSubjectWithoutFaceDetector() {
+        val image = frame { x,y -> rgb(if (x in 43..58 && y in 10..29) if ((x+y)%2==0) 235 else 60 else 90) }
+        val v = measureVision(image,null,LoopFocus())
+        assertThat(v.focus.x).isGreaterThan(.6f)
+        assertThat(v.crop).isGreaterThan(.6f)
+    }
+    @Test fun adaptiveCutAndVelocityDiscriminateJumpsAndReversedMotion() {
+        assertThat(adaptiveCuts(listOf(.06f,.07f,.84f,.08f,.06f))).isEqualTo(1)
+        val f = FloatArray(64) { 80f }
+        val next = FloatArray(64) { 120f }
+        val prior = FloatArray(64) { 40f }
+        assertThat(seamVelocity(f,next,prior,f)).isWithin(.001f).of(1f)
+        assertThat(seamVelocity(f,next,next,f)).isLessThan(.2f)
+    }
+    @Test fun colorHistogramDetectsDifferentPalettes() {
+        val a = measureVision(frame { x,y -> if ((x+y)%2==0) 0xffff0000.toInt() else 0xffaa0000.toInt() },null,LoopFocus())
+        val b = measureVision(frame { x,y -> if ((x+y)%2==0) 0xff00ff00.toInt() else 0xff00aa00.toInt() },null,LoopFocus())
+        assertThat(histogramDistance(a.histogram,b.histogram)).isGreaterThan(.5f)
+    }
+    @Test fun versionDefaultsToHdAndKeepsPreviousSettings() {
+        assertThat(LoopVideoSettings().quality).isEqualTo(720)
+        assertThat(LoopVideoSettings().durationSeconds).isEqualTo(20)
+        val previous = LoopVideoSettings.decode("SMART|1080|1.0|0.0|0.0|0.45|true|10|AUTO|ARTWORK|BALANCED|true")
+        assertThat(previous.durationSeconds).isEqualTo(10)
+        assertThat(previous.quality).isEqualTo(1080)
+    }
+}

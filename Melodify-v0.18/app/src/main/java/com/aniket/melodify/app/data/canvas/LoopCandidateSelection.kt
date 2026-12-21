@@ -17,7 +17,7 @@ internal fun chooseLoopAnchors(
 ): List<LoopAnchor> {
     val first = chooseLoopAnchor(heat, lyrics, totalMs, introOffsetMs, durationMs) ?: return emptyList()
     val maxStart = totalMs - durationMs
-    val minGap = minOf(durationMs, (maxStart / 5).coerceAtLeast(1_000L))
+    val minGap = minOf(durationMs, (maxStart / mode.candidateLimit).coerceAtLeast(1_000L))
     val result = mutableListOf<LoopAnchor>()
     fun add(time: Long, relevance: Float) {
         val t = time.coerceIn(0L, maxStart)
@@ -56,6 +56,7 @@ internal fun chooseLoopAnchors(
         heatStarts.forEach { add(it, .75f) }
     } else choruses.forEach { add(it, .85f) }
     listOf(.60, .20, .80, .40).forEach { add((totalMs * it).toLong(), .35f) }
+    (0..10).forEach { add(totalMs * it / 10, .25f) }
     return result
 }
 
@@ -65,12 +66,13 @@ internal data class LoopVisualMetrics(
     val crop: Float, val seam: Float, val visibleRatio: Float, val cutRatio: Float,
 ) {
     fun rank(relevance: Float): Float = (
-        seam * .25f + composition * .20f + visualQuality * .20f +
-            motion * .15f + relevance * .10f + crop * .10f -
+        seam * .30f + composition * .20f + visualQuality * .15f +
+            motion * .15f + relevance * .05f + crop * .15f -
             cutRatio * .18f - (1f - visibleRatio) * .35f
         ).coerceIn(0f, 1f)
 }
-internal data class LoopBoundaryFrame(val timeMs: Long, val signature: FloatArray)
+internal data class LoopBoundaryFrame(val timeMs: Long, val signature: FloatArray,
+    val neighbor: FloatArray? = null, val histogram: FloatArray? = null)
 internal data class LoopBoundary(val offsetMs: Long, val durationMs: Long, val similarity: Float)
 
 /** Compare normalized structure AND absolute brightness, so a dark frame isn't a
@@ -106,7 +108,16 @@ internal fun chooseLoopBoundary(
     if (starts.isEmpty() || ends.isEmpty()) return nominal
     val first = starts.minBy { it.timeMs }
     val last = ends.maxBy { it.timeMs }
-    val baseline = loopFrameSimilarity(first.signature, last.signature)
+    fun similarity(a: LoopBoundaryFrame, b: LoopBoundaryFrame): Float {
+        val basic = loopFrameSimilarity(a.signature,b.signature)
+        val structure = structuralSimilarity(a.signature,b.signature)
+        // Keep the old pure similarity contract for simple callers/tests.
+        if (a.histogram == null || b.histogram == null) return .65f*basic+.35f*structure
+        val color = 1f-histogramDistance(a.histogram,b.histogram)
+        val velocity = seamVelocity(a.signature,a.neighbor,b.neighbor,b.signature)
+        return .30f*basic+.35f*structure+.15f*color+.20f*velocity
+    }
+    val baseline = similarity(first,last)
     if (!optimize) return nominal.copy(similarity = baseline)
     var best = nominal.copy(similarity = baseline)
     var bestValue = baseline
@@ -114,7 +125,7 @@ internal fun chooseLoopBoundary(
         val length = (b.timeMs + 1 - a.timeMs).coerceAtMost(durationMs)
         val trim = durationMs - length
         if (a.timeMs < 0 || length < 3_000 || trim !in 0L..800L) continue
-        val similarity = loopFrameSimilarity(a.signature, b.signature)
+        val similarity = similarity(a, b)
         val value = similarity - trim.toFloat() / 800f * .08f
         if (value > bestValue + .035f) {
             bestValue = value

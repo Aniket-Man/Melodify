@@ -139,34 +139,72 @@ class OfficialMvLoopFetcher @Inject constructor(
     ): LoopCandidateDecision? {
         val anchors = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
             options.durationMs, options.searchMode)
-        // Limit preview bytes across the entire selection, not per candidate.
-        var remaining = 12L * 1024 * 1024
+        // The first pass scores every affordable candidate. Retain at most two
+        // files for detailed analysis; no HD download or second preview fetch.
+        val budget = when (options.searchMode) {
+            LoopSearchMode.FAST -> 8L
+            LoopSearchMode.BALANCED -> 16L
+            LoopSearchMode.CINEMATIC -> 24L
+        } * 1024 * 1024
+        var remaining = budget
         var winner: LoopCandidateDecision? = null
         var evaluated = 0
-        withTimeoutOrNull(32_000L) {
-            for (anchor in anchors) {
-                currentCoroutineContext().ensureActive()
-                val plan = planFmp4Clip(ctx.index, anchor.startMs, options.durationMs) ?: continue
-                if (plan.selectedRange.length > remaining) continue
-                remaining -= plan.selectedRange.length
-                val clip = downloadWindow(ctx, plan) ?: continue
-                try {
-                    val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs, options.seamless)
-                        ?: continue
-                    evaluated++
-                    if (!analysis.framing.usable) continue
-                    val seam = analysis.boundary
-                    if (seam.durationMs !in (options.durationMs - 800L)..options.durationMs) continue
-                    val score = analysis.metrics.rank(anchor.relevance)
-                    val decision = LoopCandidateDecision(anchor.startMs + seam.offsetMs, seam.durationMs, score)
-                    if (score > (winner?.score ?: -1f)) winner = decision
-                } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
-            }
+        data class Finalist(val clip: DownloadedClip, val anchor: LoopAnchor, val coarse: LoopCandidateDecision)
+        val finalists = mutableListOf<Finalist>()
+        fun evaluate(anchor: LoopAnchor, analysis: LoopSceneAnalyzer.Inspection): LoopCandidateDecision? {
+            if (!analysis.framing.usable) return null
+            val seam = analysis.boundary
+            if (seam.durationMs !in (options.durationMs - 800L)..options.durationMs) return null
+            return LoopCandidateDecision(anchor.startMs + seam.offsetMs, seam.durationMs, analysis.metrics.rank(anchor.relevance))
         }
-        // Never accept a segment already measured as unsuitable. If the preview
-        // endpoint failed entirely, one verified-source candidate is still tried.
-        return winner ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
-            ?.let { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }
+        try {
+            val screeningMs = when (options.searchMode) {
+                LoopSearchMode.FAST -> 15_000L
+                LoopSearchMode.BALANCED -> 30_000L
+                LoopSearchMode.CINEMATIC -> 45_000L
+            }
+            withTimeoutOrNull(screeningMs) {
+                for (anchor in anchors) {
+                    currentCoroutineContext().ensureActive()
+                    val plan = planFmp4Clip(ctx.index, anchor.startMs, options.durationMs) ?: continue
+                    if (plan.selectedRange.length > remaining) continue
+                    remaining -= plan.selectedRange.length
+                    val clip = downloadWindow(ctx, plan) ?: continue
+                    var retained = false
+                    try {
+                        val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
+                            options.seamless, deep = false) ?: continue
+                        evaluated++
+                        val decision = evaluate(anchor, analysis) ?: continue
+                        if (decision.score > (winner?.score ?: -1f)) winner = decision
+                        if (options.searchMode != LoopSearchMode.FAST) {
+                            finalists += Finalist(clip,anchor,decision)
+                            finalists.sortByDescending { it.coarse.score }
+                            retained = true
+                            if (finalists.size > 2) finalists.removeAt(finalists.lastIndex).clip.file.delete()
+                        }
+                    } finally {
+                        if (!retained) withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() }
+                    }
+                }
+            }
+            // Deep ranking uses the same two local thumbnails; prefer the best
+            // verified finalist, and fall back to coarse if decoding times out.
+            var refined: LoopCandidateDecision? = null
+            withTimeoutOrNull(15_000L) {
+                for (candidate in finalists) {
+                    currentCoroutineContext().ensureActive()
+                    val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
+                        options.durationMs, options.seamless, deep = true) ?: continue
+                    val decision = evaluate(candidate.anchor, analysis) ?: continue
+                    if (decision.score > (refined?.score ?: -1f)) refined = decision
+                }
+            }
+            return refined ?: winner ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
+                ?.let { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { finalists.forEach { it.clip.file.delete() } }
+        }
     }
 
     private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision): Uri? {
@@ -207,7 +245,7 @@ class OfficialMvLoopFetcher @Inject constructor(
     private fun decisionFile(key: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
-        return File(File(appContext.cacheDir, "loop-decisions-v1"), "$hash.txt")
+        return File(File(appContext.cacheDir, "loop-decisions-v2"), "$hash.txt")
     }
 
     private fun cachedDecision(key: String, requestedMs: Long): LoopCandidateDecision? = runCatching {
