@@ -349,11 +349,20 @@ internal suspend fun InnerTubeMusicApi.resolveVideoBundleFromClient(
                     indexRange = format.obj("indexRange")?.byteRange(),
                 )
             }
-        val preferred = preferredVideoStreamPerHeight(
-            undecoded.filter { VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0) },
-        )
+        val decodable = undecoded.filter { VideoDecoderSupport.canDecode(it.codec,it.width ?: 0,it.height ?: 0) }
+        val preferred = preferredVideoStreamPerHeight(decodable)
+        // The regular selector may prefer WebM VP9 at 4K. Preserve an MP4
+        // alternative for the bounded fMP4 loop builder without changing playback ranking.
+        val loopAlternatives = decodable.filter {
+            minOf(it.width ?: 0,it.height ?: 0) in 1081..2160 &&
+                it.mimeType.equals("video/mp4",ignoreCase=true) &&
+                !it.initRange.isNullOrBlank() && !it.indexRange.isNullOrBlank() &&
+                preferred.none { p -> p.url == it.url }
+        }.groupBy { minOf(it.width ?: 0,it.height ?: 0) }.values.map { same ->
+            same.maxBy { it.bitrate ?: 0 }
+        }
         // Audio goes first because the cipher batch holds 8; past that, the lowest video quality drops.
-        val (directSources, cipherSources) = (listOfNotNull(pairedAudioSource) + preferred.map { it.url })
+        val (directSources, cipherSources) = (listOfNotNull(pairedAudioSource) + preferred.map { it.url } + loopAlternatives.map { it.url })
             .partition { it.startsWith("https://") }
         val decoded: Map<String, String> = if (cipherContext != null) {
             innerTubeXExtractor.decipherAudioUrls(videoId, cipherSources, cipherContext, directSources)
@@ -363,7 +372,7 @@ internal suspend fun InnerTubeMusicApi.resolveVideoBundleFromClient(
         } else {
             directSources.associateWith { it }
         }
-        val available = preferred.mapNotNull { stream ->
+        fun resolveStreams(streams: List<YouTubeVideoStream>) = streams.mapNotNull { stream ->
             val url = appendPoToken(decoded[stream.url] ?: return@mapNotNull null, token)
             stream.copy(
                 url = url,
@@ -371,6 +380,8 @@ internal suspend fun InnerTubeMusicApi.resolveVideoBundleFromClient(
                     ?: (System.currentTimeMillis() + UNKNOWN_STREAM_EXPIRY_TTL_MS),
             )
         }
+        val available = resolveStreams(preferred)
+        val loopStreams = resolveStreams(loopAlternatives)
         val playable = selectProbedCandidate(
             candidates = rankedForAutoPlayback(available),
             urlOf = { it.url },
@@ -393,6 +404,7 @@ internal suspend fun InnerTubeMusicApi.resolveVideoBundleFromClient(
             clientName = client.name,
             defaultStream = playable,
             availableStreams = available,
+            loopStreams = loopStreams,
             pairedAudioStreamUrl = pairedAudioSource?.let(decoded::get)?.let { appendPoToken(it, token) },
             pairedAudioHeaders = headers,
             pairedAudioBitrate = pairedAudioFormat?.int("bitrate"),

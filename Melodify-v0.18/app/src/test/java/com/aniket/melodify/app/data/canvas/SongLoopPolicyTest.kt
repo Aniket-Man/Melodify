@@ -103,6 +103,15 @@ class SongLoopPolicyTest {
             .containsExactly(sd)
     }
 
+    @Test fun highMp4AlternativeIsAvailableOnlyForHighLoopPreference() {
+        val hd = stream(url="hd")
+        val webm = stream(url="webm4k",width=3840,height=2160,codec="vp09.00.51.08",mimeType="video/webm")
+        val mp4 = stream(url="mp4-4k",width=3840,height=2160,codec="av01.0.12M.08")
+        val sources = bundle(listOf(hd,webm)).copy(loopStreams=listOf(mp4))
+        assertThat(loopVideoCandidates(sources,2160) { _,_,_ -> true }).containsExactly(mp4,hd).inOrder()
+        assertThat(loopVideoCandidates(sources,720) { _,_,_ -> true }).containsExactly(hd)
+    }
+
     @Test
     fun loopCandidatesIncludeTheDefaultStreamAndRespectDecoderSupport() {
         val rejectedByDecoder = stream(url = "u-720", height = 720)

@@ -21,7 +21,7 @@ internal fun loopVideoCandidates(
 ): List<YouTubeVideoStream> {
     val quality = maxQuality.takeIf { it in LoopVideoSettings.QUALITIES } ?: 720
     val maxLongSide = (quality * 16f / 9f).toInt() + 16
-    val usable = (bundle.availableStreams + bundle.defaultStream)
+    val usable = (bundle.availableStreams + bundle.defaultStream + bundle.loopStreams)
         .distinctBy { it.url }
         .filter { stream ->
             val height = stream.height ?: 0

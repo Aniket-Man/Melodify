@@ -106,8 +106,8 @@ internal fun smoothLoopFocus(samples: List<LoopFocusSample>, durationMs: Long): 
     val result = sorted.map { sample ->
         val dt = ((sample.timeMs-lastTime)/1000f).coerceIn(.05f,3f)
         val prediction = LoopFocus((previous.x+vx*dt).coerceIn(0f,1f), (previous.y+vy*dt).coerceIn(0f,1f))
-        val ex = sample.focus.x-prediction.x
-        val ey = sample.focus.y-prediction.y
+        val ex = (sample.focus.x-prediction.x).let { if (kotlin.math.abs(it)<.012f) 0f else it }
+        val ey = (sample.focus.y-prediction.y).let { if (kotlin.math.abs(it)<.012f) 0f else it }
         vx = (vx+.12f*ex/dt).coerceIn(-.12f,.12f)
         vy = (vy+.12f*ey/dt).coerceIn(-.12f,.12f)
         val next = LoopFocus(

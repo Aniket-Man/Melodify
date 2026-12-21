@@ -19,7 +19,7 @@ internal fun stableContentBounds(frames: List<LoopRegion>): LoopRegion {
     fun inset(values: List<Float>): Float {
         val ordered = values.sorted()
         val value = ordered[(ordered.size * .10f).toInt()]
-        return if (value >= .025f) (value - .008f).coerceAtLeast(0f) else 0f
+        return if (value >= .025f) value else 0f
     }
     return LoopRegion(inset(frames.map { it.left }), inset(frames.map { it.top }),
         1f-inset(frames.map { 1f-it.right }), 1f-inset(frames.map { 1f-it.bottom }))

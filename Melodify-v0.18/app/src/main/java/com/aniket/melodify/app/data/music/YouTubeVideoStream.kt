@@ -53,4 +53,6 @@ data class SyncedVideoStreamBundle(
     val isDirectOmv: Boolean = false,
     /** Local DASH manifest as a data URI, which lets Auto quality follow measured bandwidth. */
     val adaptiveManifestUri: String? = null,
+    /** Extra bounded MP4 candidates for loop rendering, not regular playback selection. */
+    val loopStreams: List<YouTubeVideoStream> = emptyList(),
 )
