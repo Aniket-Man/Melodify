@@ -70,7 +70,12 @@ internal fun LoopVideoSettingsDialog(
                     Text("Optimize loop boundaries", modifier = Modifier.weight(1f))
                     Switch(checked = draft.seamless, onCheckedChange = { draft = draft.copy(seamless = it) })
                 }
-                Text("Generated music-video loops only. Motion-aware matching may trim up to 0.8 seconds. No AI models required.",
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Use local audio beat timing", modifier = Modifier.weight(1f))
+                    Switch(checked = draft.beatAware, onCheckedChange = { draft = draft.copy(beatAware = it) })
+                }
+                Text("Generated music-video loops only. Beat timing requires accessible local audio. Motion-aware matching may trim up to 0.8 seconds. No AI models required.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Framing", LoopFramingMode.entries, draft.framing, { it.label() }) { draft = draft.copy(framing = it) }
                 if (draft.framing == LoopFramingMode.SMART) {

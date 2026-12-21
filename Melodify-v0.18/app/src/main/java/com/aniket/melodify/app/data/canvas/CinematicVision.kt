@@ -158,3 +158,30 @@ internal fun seamVelocity(a: FloatArray, an: FloatArray?, bp: FloatArray?, b: Fl
     val diff = a.indices.sumOf { abs((an[it]-a[it])-(b[it]-bp[it])).toDouble() }/a.size
     return exp(-diff/32.0).toFloat()
 }
+
+/** Timing hint only for the exact analyzed audio window. Never extrapolate an
+ * uncertain tempo across a video or change the real music playback position. */
+internal data class LoopBeatHint(val startMs: Long, val endMs: Long, val beatMs: Double, val phaseMs: Double) {
+    fun nearest(timeMs: Long): Long? {
+        if (timeMs !in startMs..endMs || !beatMs.isFinite() || beatMs !in 250.0..1000.0) return null
+        val target = (phaseMs + kotlin.math.round((timeMs-phaseMs)/beatMs)*beatMs).toLong()
+        return target.takeIf { it in startMs..endMs && abs(it-timeMs)<=200 }
+    }
+    fun score(timeMs: Long): Float? = nearest(timeMs)?.let {
+        (1f-abs(it-timeMs)/200f).coerceIn(0f,1f)
+    }
+}
+
+/** Only blend small-to-moderate mismatches. Hard cuts and already-matched frames
+ * get no overlay. The alpha mask concentrates the brief fade on changing regions. */
+internal fun seamBlendPixels(old: IntArray, next: IntArray): IntArray? {
+    if (old.isEmpty() || old.size != next.size) return null
+    fun distance(a: Int,b: Int): Int =
+        (abs((a shr 16 and 255)-(b shr 16 and 255))+abs((a shr 8 and 255)-(b shr 8 and 255))+abs((a and 255)-(b and 255)))/3
+    val avg = old.indices.sumOf { distance(old[it],next[it]).toLong() }.toDouble()/old.size
+    if (avg < 5.0 || avg > 45.0) return null
+    return IntArray(old.size) { i ->
+        val a = ((distance(old[i],next[i])-4)*3).coerceIn(0,175)
+        (old[i] and 0x00ffffff) or (a shl 24)
+    }
+}

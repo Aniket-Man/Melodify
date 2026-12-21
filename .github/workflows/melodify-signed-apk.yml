@@ -128,10 +128,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'd8aab423bb6b6447422d66e158fabe203b56b2df' &&
-       github.event.head_commit.message == 'Release Melodify 5.4.28 smart loop framing and video quality' &&
-       needs.signed-apk.outputs.version_name == '5.4.28' &&
-       needs.signed-apk.outputs.version_code == '69')
+       github.event.before == '6e121199ac4907c7f7cc22802e070628f5373bc6' &&
+       github.event.head_commit.message == 'Release Melodify 5.4.30 native cinematic loop engine' &&
+       needs.signed-apk.outputs.version_name == '5.4.30' &&
+       needs.signed-apk.outputs.version_code == '71')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -178,7 +178,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 69 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 71 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")

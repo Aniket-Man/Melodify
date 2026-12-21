@@ -56,6 +56,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.aniket.melodify.app.data.canvas.CANVAS_UA
 import com.aniket.melodify.app.data.canvas.CanvasArtwork
+import com.aniket.melodify.app.data.canvas.CanvasSource
 import com.aniket.melodify.app.data.canvas.CanvasCache
 import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.data.canvas.LoopFramingPlan
@@ -265,6 +266,7 @@ fun CanvasArtworkPlayer(
             surfaceView.alpha = 0f
             exoPlayer.setVideoTextureView(surfaceView)
 
+            val overlay = LoopSeamOverlay(viewCtx)
             val wrappedListener = surfaceView.surfaceTextureListener
             surfaceView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 private var awaitingNewSurface = false
@@ -287,6 +289,7 @@ fun CanvasArtworkPlayer(
 
                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
                     awaitingNewSurface = true
+                    overlay.clear()
                     frameRendered = false
                     return wrappedListener?.onSurfaceTextureDestroyed(surface) ?: true
                 }
@@ -295,6 +298,9 @@ fun CanvasArtworkPlayer(
                     wrappedListener?.onSurfaceTextureUpdated(surface)
                     if (frameRendered) {
                         val config = latestLoopSettings
+                        overlay.frame(surfaceView, exoPlayer.currentPosition, exoPlayer.duration, activeUrl,
+                            config?.seamless == true && latestCanvas.source == CanvasSource.OFFICIAL_MV &&
+                                activeUrl == latestCanvas.url && activeUrl.startsWith("file:"))
                         if (latestLoopPlan != null && config?.framing == LoopFramingMode.SMART && config.trackSubject) {
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (now - lastFrameUpdate >= 80L) {
@@ -330,6 +336,7 @@ fun CanvasArtworkPlayer(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 addView(surfaceView)
+                addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
         },
         update = { container ->
@@ -339,6 +346,10 @@ fun CanvasArtworkPlayer(
                 0f
             } else {
                 revealAlpha * presentationAlpha()
+            }
+            (container.getChildAt(1) as? LoopSeamOverlay)?.let { overlay ->
+                overlay.alpha = surfaceView.alpha
+                overlay.synchronizeSource(activeUrl, frameRendered && latestLoopSettings?.seamless == true)
             }
             applyFraming(surfaceView)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

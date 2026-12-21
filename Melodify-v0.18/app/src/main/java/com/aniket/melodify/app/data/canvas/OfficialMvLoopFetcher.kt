@@ -3,6 +3,11 @@ package com.aniket.melodify.app.data.canvas
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import com.aniket.melodify.app.playback.automix.analysis.AnalysisInput
+import com.aniket.melodify.app.playback.automix.analysis.PcmWindowDecoder
+import com.aniket.melodify.app.playback.automix.analysis.TrackAnalyzer
 import com.aniket.melodify.app.data.download.ByteRange
 import com.aniket.melodify.app.data.download.Fmp4StreamIndex
 import com.aniket.melodify.app.data.download.Fmp4ClipPlan
@@ -83,7 +88,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                         ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
                     val previewCtx = preview?.let { readStream(it) }
                     if (previewCtx != null) {
-                        selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options)
+                        selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track)
                     } else {
                         // A compatible low-res stream may not exist. Keep one bounded candidate.
                         val info = readStream(streams.first()) ?: return@withContext null
@@ -135,10 +140,16 @@ class OfficialMvLoopFetcher @Inject constructor(
 
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
-        options: LoopFetchOptions,
+        options: LoopFetchOptions, track: PlayableTrack,
     ): LoopCandidateDecision? {
-        val anchors = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
+        val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
             options.durationMs, options.searchMode)
+        val beat = initial.firstOrNull()?.takeIf { options.searchMode != LoopSearchMode.FAST && options.beatAware }
+            ?.let { localBeatHint(track, it.startMs - introOffsetMs) }
+        val anchors = initial.map { anchor ->
+            val snapped = beat?.nearest(anchor.startMs - introOffsetMs)?.plus(introOffsetMs)
+            anchor.copy(startMs = (snapped ?: anchor.startMs).coerceIn(0L, ctx.index.totalDurationMs-options.durationMs))
+        }.distinctBy { it.startMs }
         // The first pass scores every affordable candidate. Retain at most two
         // files for detailed analysis; no HD download or second preview fetch.
         val budget = when (options.searchMode) {
@@ -155,7 +166,10 @@ class OfficialMvLoopFetcher @Inject constructor(
             if (!analysis.framing.usable) return null
             val seam = analysis.boundary
             if (seam.durationMs !in (options.durationMs - 800L)..options.durationMs) return null
-            return LoopCandidateDecision(anchor.startMs + seam.offsetMs, seam.durationMs, analysis.metrics.rank(anchor.relevance))
+            val start = anchor.startMs + seam.offsetMs
+            val timing = beat?.score(start-introOffsetMs)
+            val relevance = if (timing == null) anchor.relevance else .7f*anchor.relevance+.3f*timing
+            return LoopCandidateDecision(start, seam.durationMs, analysis.metrics.rank(relevance))
         }
         try {
             val screeningMs = when (options.searchMode) {
@@ -205,6 +219,26 @@ class OfficialMvLoopFetcher @Inject constructor(
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { finalists.forEach { it.clip.file.delete() } }
         }
+    }
+
+    /** Reuse the application's existing FFT/tempo analyzer only for a local audio
+     * file/content URI. No extra streaming audio request or playback decoder changes. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun localBeatHint(track: PlayableTrack, aroundMs: Long): LoopBeatHint? {
+        val uri = track.playbackUrl?.let(Uri::parse) ?: return null
+        if (uri.scheme !in listOf("file","content")) return null
+        return try {
+            withTimeoutOrNull(4_000L) {
+                PcmWindowDecoder(AnalysisInput(DefaultDataSource.Factory(appContext), DataSpec(uri))).use { decoder ->
+                    val start = (aroundMs-2_000L).coerceAtLeast(0L)
+                    val window = decoder.decode(start,24_000L) ?: return@withTimeoutOrNull null
+                    val analysis = TrackAnalyzer.analyze(window.pcm,window.sampleRate,window.startMs)
+                    val grid = analysis.grid?.takeIf { it.confidence >= .55f } ?: return@withTimeoutOrNull null
+                    LoopBeatHint(analysis.startMs,analysis.endMs,grid.beatMs,grid.downbeatMs)
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
     }
 
     private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision): Uri? {

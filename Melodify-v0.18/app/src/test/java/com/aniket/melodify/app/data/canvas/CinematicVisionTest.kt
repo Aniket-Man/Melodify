@@ -43,6 +43,22 @@ class CinematicVisionTest {
         val b = measureVision(frame { x,y -> if ((x+y)%2==0) 0xff00ff00.toInt() else 0xff00aa00.toInt() },null,LoopFocus())
         assertThat(histogramDistance(a.histogram,b.histogram)).isGreaterThan(.5f)
     }
+    @Test fun localBeatHintNeverExtrapolatesOrMovesTooFar() {
+        val hint = LoopBeatHint(1000,10000,500.0,1000.0)
+        assertThat(hint.nearest(1120)).isEqualTo(1000L)
+        assertThat(hint.nearest(1250)).isNull()
+        assertThat(hint.nearest(12000)).isNull()
+        assertThat(hint.score(1500)).isEqualTo(1f)
+    }
+    @Test fun seamBlendRejectsHardCutsAndIdenticalFrames() {
+        val a = IntArray(64) { rgb(100) }
+        assertThat(seamBlendPixels(a,a)).isNull()
+        assertThat(seamBlendPixels(a,IntArray(64) { rgb(220) })).isNull()
+        val b = IntArray(64) { if (it<32) rgb(135) else rgb(100) }
+        val blend = requireNotNull(seamBlendPixels(a,b))
+        assertThat(blend[0] ushr 24).isGreaterThan(0)
+        assertThat(blend[63] ushr 24).isEqualTo(0)
+    }
     @Test fun versionDefaultsToHdAndKeepsPreviousSettings() {
         assertThat(LoopVideoSettings().quality).isEqualTo(720)
         assertThat(LoopVideoSettings().durationSeconds).isEqualTo(20)

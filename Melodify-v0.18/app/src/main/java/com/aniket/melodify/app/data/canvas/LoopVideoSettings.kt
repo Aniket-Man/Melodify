@@ -12,10 +12,11 @@ data class LoopFetchOptions(
     val source: LoopVideoSource = LoopVideoSource.AUTO,
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
     val seamless: Boolean = true,
+    val beatAware: Boolean = true,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v4|$quality|$durationSeconds|$searchMode|$seamless|$trackKey"
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v2|$durationSeconds|$searchMode|$seamless|$trackKey|$videoId"
+    fun cacheKey(trackKey: String) = "mv-v4|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey"
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v2|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(
@@ -31,8 +32,9 @@ data class LoopVideoSettings(
     val fallback: LoopVideoFallback = LoopVideoFallback.ARTWORK,
     val searchMode: LoopSearchMode = LoopSearchMode.BALANCED,
     val seamless: Boolean = true,
+    val beatAware: Boolean = true,
 ) {
-    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless)
+    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware)
     fun normalized() = copy(
         quality = quality.takeIf { it in QUALITIES } ?: 720,
         zoom = zoom.takeIf(Float::isFinite)?.coerceIn(1f, 2f) ?: 1f,
@@ -43,7 +45,7 @@ data class LoopVideoSettings(
     )
     fun encode(): String = with(normalized()) {
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,
-            trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless).joinToString("|")
+            trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless, beatAware).joinToString("|")
     }
 
     companion object {
@@ -59,6 +61,7 @@ data class LoopVideoSettings(
                     LoopVideoSource.valueOf(parts[8]), LoopVideoFallback.valueOf(parts[9]),
                     parts.getOrNull(10)?.let { runCatching { LoopSearchMode.valueOf(it) }.getOrNull() } ?: LoopSearchMode.BALANCED,
                     parts.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
+                    parts.getOrNull(12)?.toBooleanStrictOrNull() ?: true,
                 ).normalized()
             }.getOrDefault(LoopVideoSettings())
         }
