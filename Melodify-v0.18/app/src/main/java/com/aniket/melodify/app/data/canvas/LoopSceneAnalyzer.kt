@@ -45,7 +45,8 @@ internal object LoopSceneAnalyzer {
     /** Read small thumbnails only. Extra endpoint samples are decoded only when
      * optimizing a low-resolution preview; exported loops need framing only. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
-        context: Context? = null, useAi: Boolean = true, usePose: Boolean = false): Inspection? =
+        context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
+        aiSampleLimit: Int? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             var vision: LocalLoopVision? = null
@@ -65,6 +66,7 @@ internal object LoopSceneAnalyzer {
                 val dw = ((w * scale).roundToInt().coerceAtLeast(8) / 2) * 2
                 val dh = (h * scale).roundToInt().coerceAtLeast(8)
                 val tracker = LoopSubjectTracker()
+                val evidence = LoopAiEvidence(w.toFloat()/h, usePose)
                 if (actualMode != "classic" && context != null) {
                     try { vision = LocalLoopVision.open(context.applicationContext, usePose) }
                     catch (cancelled: CancellationException) { throw cancelled }
@@ -99,7 +101,7 @@ internal object LoopSceneAnalyzer {
                 var previousFocus = LoopFocus()
                 val count = if (vision != null) {
                     val fps = if (usePose) 4 else 3
-                    ((minOf(duration, 20_000L)*fps/1000).toInt()+1).coerceIn(10, 81)
+                    ((minOf(duration, 20_000L)*fps/1000).toInt()+1).coerceIn(10, aiSampleLimit?.coerceIn(10,81) ?: 81)
                 } else if (deep) 16 else MAX_SAMPLES
                 for (i in 0 until count) {
                     currentCoroutineContext().ensureActive()
@@ -137,6 +139,7 @@ internal object LoopSceneAnalyzer {
                         val b = contentBounds(current)
                         bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
                             b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
+                        if (vision != null) evidence.observe(tracker.observedLead, tracker.selectedTrackId, cut, bounds.last())
                         previousFocus = tracker.focus ?: result.focus
                         samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut)
                     }
@@ -180,6 +183,7 @@ internal object LoopSceneAnalyzer {
                     visualQuality = qualitySum / frames, motion = motionSum / (frames - 1),
                     crop = cropSum / frames, seam = boundary.similarity,
                     visibleRatio = visibility, cutRatio = adaptiveCuts(changes).toFloat() / (frames - 1),
+                    aiEvidence = if (actualMode == "hybrid" || actualMode == "advanced") evidence.score() else null,
                 )
                 val result = LoopFramingPlan(duration, smoothLoopFocus(samples, duration),
                     usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = stableContentBounds(bounds), analysisMode = actualMode)

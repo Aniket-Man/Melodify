@@ -60,15 +60,66 @@ internal fun chooseLoopAnchors(
     return result
 }
 
+/** Actual model observations, not predicted/held boxes. Missing people are neutral
+ * for scenic clips; intermittent, poorly framed performers receive less evidence. */
+internal class LoopAiEvidence(private val sourceAspect: Float, private val usePose: Boolean) {
+    private var frames = 0
+    private var leads = 0
+    private var faces = 0
+    private var poses = 0
+    private var confidence = 0f
+    private var fit = 0f
+    private var prominence = 0f
+    private var transitions = 0
+    private var switches = 0
+    private var previousId: Int? = null
+
+    fun observe(lead: LoopSubject?, id: Int?, cut: Boolean, content: LoopRegion) {
+        frames++
+        if (cut) previousId = null
+        if (lead == null || !lead.region.valid() || !lead.confidence.isFinite()) return
+        leads++
+        if (id != null && previousId != null) {
+            transitions++
+            if (id != previousId) switches++
+        }
+        previousId = id
+        val face = lead.face?.takeIf { it.valid() }
+        if (face != null) faces++
+        if (lead.pose?.valid() == true) poses++
+        confidence += lead.confidence.coerceIn(0f, 1f)
+        prominence += (lead.region.height / .55f).coerceIn(0f, 1f)
+        val target = face ?: lead.pose?.takeIf { it.valid() } ?: lead.region
+        val aspect = sourceAspect.coerceAtLeast(.01f)
+        val cropW = minOf(content.width, content.height * (9f/16f) / aspect).coerceAtLeast(.001f)
+        val cropH = minOf(content.height, content.width * aspect / (9f/16f)).coerceAtLeast(.001f)
+        fit += minOf(1f, cropW / target.width, cropH / target.height)
+    }
+
+    /** null is real, successful inference with no performer evidence; it is not
+     * a failed model, and a scenic video should not be treated as a bad shot. */
+    fun score(): Float? {
+        if (frames == 0 || leads == 0) return null
+        val coverage = leads.toFloat()/frames
+        val stability = 1f - switches.toFloat()/transitions.coerceAtLeast(1)
+        val poseBonus = if (usePose) .06f * poses/leads else 0f
+        return (.32f*coverage + .17f*faces/frames + .16f*confidence/leads +
+            .17f*fit/leads + .10f*prominence/leads + .08f*stability + poseBonus)
+            .coerceIn(0f,1f)
+    }
+}
+
 /** Scores use observable frame features, not artist identity or a subjective AI aesthetic prediction. */
 internal data class LoopVisualMetrics(
     val composition: Float, val visualQuality: Float, val motion: Float,
     val crop: Float, val seam: Float, val visibleRatio: Float, val cutRatio: Float,
+    val aiEvidence: Float? = null,
 ) {
     fun rank(relevance: Float): Float = (
         seam * .30f + composition * .20f + visualQuality * .15f +
             motion * .15f + relevance * .05f + crop * .15f -
-            cutRatio * .18f - (1f - visibleRatio) * .35f
+            cutRatio * .18f - (1f - visibleRatio) * .35f +
+            (aiEvidence?.takeIf { it.isFinite() }?.let { .30f*(it.coerceIn(0f,1f)-.5f) } ?: 0f)
         ).coerceIn(0f, 1f)
 }
 internal data class LoopBoundaryFrame(val timeMs: Long, val signature: FloatArray,
@@ -135,4 +186,9 @@ internal fun chooseLoopBoundary(
     return best
 }
 
-internal data class LoopCandidateDecision(val startMs: Long, val durationMs: Long, val score: Float)
+internal data class LoopCandidateDecision(val startMs: Long, val durationMs: Long, val score: Float, val aiRanked: Boolean = false)
+
+/** Never prefer a partially analyzed shortlist just because its first candidate got AI time. */
+internal fun selectRankedLoop(coarse: LoopCandidateDecision?, deep: List<LoopCandidateDecision>,
+    inspected: Int, expected: Int, ai: Boolean): LoopCandidateDecision? =
+    if (ai && inspected != expected) coarse else deep.maxByOrNull { it.score } ?: coarse

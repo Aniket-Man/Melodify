@@ -19,9 +19,11 @@ data class LoopFetchOptions(
     val sourceQualityBoost: Boolean = false,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
-    fun cacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey" +
+    fun legacyCacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey" +
         if (sourceQualityBoost) "|boost" else ""
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v4|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId"
+    fun cacheKey(trackKey: String) = legacyCacheKey(trackKey) +
+        if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v1|$engine"
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v5|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId"
 }
 
 data class LoopVideoSettings(

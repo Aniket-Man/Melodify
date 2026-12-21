@@ -104,7 +104,9 @@ class OfficialMvLoopFetcher @Inject constructor(
                     currentCoroutineContext().ensureActive()
                     val loop = try {
                         val ctx = readStream(stream) ?: continue
-                        buildWinner(cacheKey, ctx, selected, options)
+                        val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
+                            else options.legacyCacheKey(trackKey)
+                        buildWinner(outputKey, ctx, selected, options)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -112,7 +114,8 @@ class OfficialMvLoopFetcher @Inject constructor(
                         null
                     }
                     if (loop != null) {
-                        if (selected.score > 0f) storeDecision(decisionKey, selected)
+                        if (selected.score > 0f && (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked))
+                            storeDecision(decisionKey, selected)
                         return@withContext loop
                     }
                 }
@@ -156,8 +159,9 @@ class OfficialMvLoopFetcher @Inject constructor(
             val snapped = beat?.nearest(anchor.startMs - introOffsetMs)?.plus(introOffsetMs)
             anchor.copy(startMs = (snapped ?: anchor.startMs).coerceIn(0L, ctx.index.totalDurationMs-options.durationMs))
         }.distinctBy { it.startMs }
-        // The first pass scores every affordable candidate. Retain at most two
-        // files for detailed analysis; no HD download or second preview fetch.
+        // Keep a bounded shortlist of already-downloaded low-resolution previews.
+        val ai = options.engine != LoopEngineMode.CLASSIC
+        val shortlist = if (ai && options.searchMode == LoopSearchMode.CINEMATIC) 3 else 2
         val budget = when (options.searchMode) {
             LoopSearchMode.FAST -> 8L
             LoopSearchMode.BALANCED -> 16L
@@ -175,7 +179,8 @@ class OfficialMvLoopFetcher @Inject constructor(
             val start = anchor.startMs + seam.offsetMs
             val timing = beat?.score(start-introOffsetMs)
             val relevance = if (timing == null) anchor.relevance else .7f*anchor.relevance+.3f*timing
-            return LoopCandidateDecision(start, seam.durationMs, analysis.metrics.rank(relevance))
+            return LoopCandidateDecision(start, seam.durationMs, analysis.metrics.rank(relevance),
+                aiRanked = analysis.framing.analysisMode in setOf("hybrid", "advanced"))
         }
         try {
             val screeningMs = when (options.searchMode) {
@@ -197,31 +202,41 @@ class OfficialMvLoopFetcher @Inject constructor(
                         evaluated++
                         val decision = evaluate(anchor, analysis) ?: continue
                         if (decision.score > (winner?.score ?: -1f)) winner = decision
-                        if (options.searchMode != LoopSearchMode.FAST) {
+                        if (ai || options.searchMode != LoopSearchMode.FAST) {
                             finalists += Finalist(clip,anchor,decision)
                             finalists.sortByDescending { it.coarse.score }
                             retained = true
-                            if (finalists.size > 2) finalists.removeAt(finalists.lastIndex).clip.file.delete()
+                            if (finalists.size > shortlist) finalists.removeAt(finalists.lastIndex).clip.file.delete()
                         }
                     } finally {
                         if (!retained) withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() }
                     }
                 }
             }
-            // Deep ranking uses the same two local thumbnails; prefer the best
-            // verified finalist, and fall back to coarse if decoding times out.
-            var refined: LoopCandidateDecision? = null
-            withTimeoutOrNull(15_000L) {
+            // Compare like-for-like AI-scored finalists. On a timeout or model
+            // failure retain the coarse winner instead of biasing toward the first clip.
+            val refined = mutableListOf<LoopCandidateDecision>()
+            var inspected = 0
+            val sampleLimit = when (options.searchMode) {
+                LoopSearchMode.FAST -> 10
+                LoopSearchMode.BALANCED -> 14
+                LoopSearchMode.CINEMATIC -> 18
+            }
+            val refinementBudget = if (ai) 24_000L else 15_000L
+            withTimeoutOrNull(refinementBudget) {
                 for (candidate in finalists) {
                     currentCoroutineContext().ensureActive()
                     val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
                         options.durationMs, options.seamless, deep = true, context = appContext,
-                        useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED) ?: continue
+                        useAi = ai, usePose = options.engine == LoopEngineMode.ADVANCED,
+                        aiSampleLimit = sampleLimit) ?: continue
+                    if (ai && analysis.framing.analysisMode !in setOf("hybrid", "advanced")) continue
+                    inspected++
                     val decision = evaluate(candidate.anchor, analysis) ?: continue
-                    if (decision.score > (refined?.score ?: -1f)) refined = decision
+                    refined += decision
                 }
             }
-            return refined ?: winner ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
+            return selectRankedLoop(winner, refined, inspected, finalists.size, ai) ?: anchors.firstOrNull()?.takeIf { evaluated == 0 }
                 ?.let { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { finalists.forEach { it.clip.file.delete() } }
@@ -313,7 +328,8 @@ class OfficialMvLoopFetcher @Inject constructor(
         val file = decisionFile(key)
         if (!file.isFile || file.length() !in 1L..128L) return null
         val values = file.readText().trim().split('|')
-        LoopCandidateDecision(values[0].toLong(), values[1].toLong(), values[2].toFloat()).takeIf {
+        LoopCandidateDecision(values[0].toLong(), values[1].toLong(), values[2].toFloat(),
+            values.getOrNull(3)?.toBooleanStrictOrNull() ?: false).takeIf {
             it.startMs >= 0L && it.durationMs in (requestedMs - 800)..requestedMs &&
                 it.score.isFinite() && it.score in 0f..1f
         }?.also { file.setLastModified(System.currentTimeMillis()) }
@@ -326,7 +342,7 @@ class OfficialMvLoopFetcher @Inject constructor(
             if (!folder.isDirectory && !folder.mkdirs()) return
             val temp = File.createTempFile("decision-", ".tmp", folder)
             try {
-                temp.writeText("${decision.startMs}|${decision.durationMs}|${decision.score}")
+                temp.writeText("${decision.startMs}|${decision.durationMs}|${decision.score}|${decision.aiRanked}")
                 temp.renameTo(file)
             } finally { temp.delete() }
             folder.listFiles { f -> f.extension == "txt" }?.sortedByDescending { it.lastModified() }

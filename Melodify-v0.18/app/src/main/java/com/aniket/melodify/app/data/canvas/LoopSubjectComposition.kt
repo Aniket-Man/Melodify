@@ -72,6 +72,9 @@ internal class LoopSubjectTracker {
     private var pendingFrames = 0
     private var nextId = 1
     private var clockMs = 0L
+    internal val selectedTrackId: Int? get() = leadId
+    internal var observedLead: LoopSubject? = null
+        private set
     var primary: LoopRegion? = null
         private set
     var focus: LoopFocus? = null
@@ -85,6 +88,7 @@ internal class LoopSubjectTracker {
         val remaining = tracks.toMutableList()
         val available = detected.indices.toMutableSet()
         val updated = mutableListOf<Track>()
+        val observations = mutableMapOf<Int, LoopSubject>()
         fun dt(t: Track) = ((clockMs-t.lastMs)/1000f).coerceIn(.05f, 2f)
         fun observation(s: LoopSubject): Float {
             val r = s.region
@@ -110,6 +114,7 @@ internal class LoopSubjectTracker {
                 remaining.remove(p.old); available.remove(p.detection)
                 val s = detected[p.detection]
                 val t = p.old
+                observations[t.id] = s
                 val dx = s.region.center.x-t.body.center.x
                 val dy = s.region.center.y-t.body.center.y
                 updated += t.copy(body=s.region,
@@ -124,9 +129,12 @@ internal class LoopSubjectTracker {
         for (i in available) {
             val s = detected[i]
             // Keep the legacy/classical detector threshold; lower-confidence boxes can renew tracks.
-            if (s.confidence >= .4f) updated += Track(nextId++,s.region,
-                s.face?.takeIf { it.valid() },s.pose?.takeIf { it.valid() },
-                1,0,observation(s),0f,0f,clockMs)
+            if (s.confidence >= .4f) {
+                val id = nextId++
+                observations[id] = s
+                updated += Track(id,s.region,s.face?.takeIf { it.valid() },s.pose?.takeIf { it.valid() },
+                    1,0,observation(s),0f,0f,clockMs)
+            }
         }
         // Retain brief occlusions without allowing a stale background dancer to take over.
         for (t in remaining) if (t.missed < 2 && clockMs-t.lastMs <= 1600L) {
@@ -148,6 +156,7 @@ internal class LoopSubjectTracker {
                 if (pendingFrames >= 2) best else lead
             }
         }
+        observedLead = chosen?.let { observations[it.id] }
         if (chosen == null) {
             leadId=null; primary=null; focus=null; return null
         }

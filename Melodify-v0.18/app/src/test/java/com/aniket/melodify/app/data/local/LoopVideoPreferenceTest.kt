@@ -46,8 +46,10 @@ class LoopVideoPreferenceTest {
     @Test fun olderLoopSettingsAndCacheKeysRemainCompatible() {
         val old = LoopVideoSettings.decode("SMART|720|1.0|0.0|0.0|0.45|true|20|AUTO|ARTWORK|BALANCED|true|true")
         assertThat(old).isEqualTo(LoopVideoSettings())
-        assertThat(old.fetchOptions.cacheKey("id")).isEqualTo("mv-v5|720|20|BALANCED|true|true|id")
-        assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.cacheKey("id")).isEqualTo(old.fetchOptions.cacheKey("id"))
+        assertThat(old.fetchOptions.legacyCacheKey("id")).isEqualTo("mv-v5|720|20|BALANCED|true|true|id")
+        assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.cacheKey("id")).isEqualTo(old.fetchOptions.legacyCacheKey("id"))
+        assertThat(old.fetchOptions.cacheKey("id")).isNotEqualTo(old.fetchOptions.legacyCacheKey("id"))
+        assertThat(old.copy(engine = LoopEngineMode.ADVANCED).fetchOptions.cacheKey("id")).isNotEqualTo(old.fetchOptions.cacheKey("id"))
         assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.analysisKey("id", "video"))
             .isNotEqualTo(old.fetchOptions.analysisKey("id", "video"))
         assertThat(old.copy(sourceQualityBoost = true).fetchOptions.cacheKey("id"))

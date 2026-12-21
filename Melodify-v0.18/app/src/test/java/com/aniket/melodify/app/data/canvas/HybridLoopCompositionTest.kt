@@ -5,6 +5,20 @@ import org.junit.Test
 import kotlin.math.abs
 
 class HybridLoopCompositionTest {
+    @Test fun heldOccludedTrackIsNotFreshAiEvidence() {
+        val tracker = LoopSubjectTracker()
+        val body = LoopRegion(.35f,.1f,.65f,.9f)
+        val face = LoopRegion(.45f,.12f,.55f,.3f)
+        val observation = LoopSubject(body,.9f,face)
+        tracker.update(listOf(observation),false,0)
+        assertThat(tracker.observedLead).isEqualTo(observation)
+        val id = tracker.selectedTrackId
+        tracker.update(emptyList(),false,250)
+        assertThat(tracker.primary).isNotNull()
+        assertThat(tracker.selectedTrackId).isEqualTo(id)
+        assertThat(tracker.observedLead).isNull()
+    }
+
     @Test fun faceProtectedRatherThanWideBodyWithFastBackgroundDancer() {
         val tracker=LoopSubjectTracker()
         val lead=LoopRegion(.10f,.12f,.54f,.94f)
