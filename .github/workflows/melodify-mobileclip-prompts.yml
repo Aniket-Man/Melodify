@@ -1,0 +1,30 @@
+name: Prepare MobileCLIP prompt embeddings
+on:
+  push:
+    branches: [qa-loop-performance-storage]
+    paths:
+      - 'Melodify-v0.18/release-tools/export-mobileclip-prompts.py'
+      - '.github/workflows/melodify-mobileclip-prompts.yml'
+permissions:
+  contents: read
+jobs:
+  export-prompts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check onnxruntime==1.23.2 numpy==2.2.6 tokenizers==0.21.4
+      - name: Export fixed embeddings from verified text encoder
+        working-directory: Melodify-v0.18
+        run: python release-tools/export-mobileclip-prompts.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobileclip-fixed-prompt-embeddings
+          path: Melodify-v0.18/mobileclip-prompts.json
+          if-no-files-found: error
+          retention-days: 7
