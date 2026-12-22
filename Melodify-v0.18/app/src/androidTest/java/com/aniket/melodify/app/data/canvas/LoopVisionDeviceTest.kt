@@ -1,5 +1,6 @@
 package com.aniket.melodify.app.data.canvas
 
+import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -25,7 +26,7 @@ class LoopVisionDeviceTest {
                 drawCircle(210f, 78f, 38f, paint)
             }
             // Strictly instantiate the packaged models; no catch-and-classic fallback in this test.
-            LocalLoopVision.open(context, usePose = true).use { vision ->
+            LocalLoopVision.open(context, usePose = true, allowLegacyFallback = false).use { vision ->
                 val detections = vision.detect(bitmap)
                 assertTrue(detections.all { it.region.valid() && it.confidence.isFinite() })
                 // Force actual pose inference even when the generated pattern has no people.
@@ -34,6 +35,21 @@ class LoopVisionDeviceTest {
                 assertFalse(bitmap.isRecycled)
                 // A second inference exercises model reuse and frame ownership.
                 assertTrue(vision.detect(bitmap).all { it.region.valid() })
+            }
+        } finally { bitmap.recycle() }
+    }
+    @Test fun nanoDetFindsRealPersonAndLegacyComparatorStillRuns() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
+        try {
+            NanoDetLoopPerson.open(context).use { model ->
+                val people=model.detect(bitmap)
+                assertTrue("NanoDet must find the astronaut, not just run",people.any { it.region.valid() && it.confidence >= .25f })
+                assertTrue(people==model.detect(bitmap))
+            }
+            LocalLoopVision.open(context,usePose=false,legacyPersonDetector=true,allowLegacyFallback=false).use { old ->
+                assertTrue(old.detect(bitmap).any { it.region.valid() })
             }
         } finally { bitmap.recycle() }
     }

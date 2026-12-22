@@ -21,7 +21,7 @@ import org.tensorflow.lite.Interpreter
 
 /** One bounded CPU session per local analysis. No biometric identity is inferred. */
 internal class LocalLoopVision private constructor(
-    private val persons: ObjectDetector,
+    private val persons: LoopPersonDetector,
     private val faces: FaceDetector,
     private val pose: Interpreter?,
 ) : Closeable {
@@ -31,13 +31,10 @@ internal class LocalLoopVision private constructor(
         // MPImage.close() recycles its backing Bitmap; retain the decoder frame for
         // pose, classical metrics and the caller. Copy only the small analysis frame.
         val image = BitmapImageBuilder(checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))).build()
-        val people: List<Box>
+        val people: List<LoopPersonBox>
         val heads: List<Box>
         try {
-            people = persons.detect(image).detections().mapNotNull { d ->
-                val score = d.categories().firstOrNull { it.categoryName() == "person" }?.score() ?: return@mapNotNull null
-                region(d.boundingBox(), bitmap)?.let { Box(it, score) }
-            }.sortedByDescending { it.confidence }
+            people = persons.detect(bitmap)
             heads = faces.detect(image).detections().mapNotNull { d ->
                 val score = d.categories().maxOfOrNull { it.score() } ?: return@mapNotNull null
                 region(d.boundingBox(), bitmap)?.let { Box(expand(it, .12f), score) }
@@ -127,14 +124,11 @@ internal class LocalLoopVision private constructor(
         private fun options(name: String) = BaseOptions.builder().setModelAssetPath(MODEL_DIR + name).build()
 
         /** Throws on real model-loading failure; production analyzer handles classic fallback. */
-        fun open(context: Context, usePose: Boolean): LocalLoopVision {
-            val detector = ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
-                .setBaseOptions(options("efficientdet-lite0-int8.tflite"))
-                .setRunningMode(RunningMode.IMAGE)
-                .setCategoryAllowlist(listOf("person"))
-                .setScoreThreshold(.25f)
-                .setMaxResults(12)
-                .build())
+        fun open(context: Context, usePose: Boolean, legacyPersonDetector: Boolean = false,
+            allowLegacyFallback: Boolean = true): LocalLoopVision {
+            fun legacy() = EfficientLoopPerson.open(context)
+            val detector = if (legacyPersonDetector) legacy() else if (!allowLegacyFallback) NanoDetLoopPerson.open(context)
+                else FallbackLoopPerson.open(context)
             try {
                 val faceDetector = FaceDetector.createFromOptions(context, FaceDetector.FaceDetectorOptions.builder()
                     .setBaseOptions(options("blazeface-full-sparse.tflite"))
@@ -212,5 +206,55 @@ internal class LoopVisionSession(private val context: Context) : Closeable {
         vision = null
         mode = null
         runCatching { active?.close() }
+    }
+}
+
+/** The prior model is only a recovery path, or an explicit comparator in QA. */
+private class EfficientLoopPerson(private val detector: ObjectDetector) : LoopPersonDetector {
+    override fun detect(bitmap: Bitmap): List<LoopPersonBox> {
+        val image = BitmapImageBuilder(checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888,false))).build()
+        try {
+            return detector.detect(image).detections().mapNotNull { d ->
+                val score = d.categories().firstOrNull { it.categoryName()=="person" }?.score() ?: return@mapNotNull null
+                val r = d.boundingBox()
+                val box = LoopRegion((r.left/bitmap.width).coerceIn(0f,1f),(r.top/bitmap.height).coerceIn(0f,1f),
+                    (r.right/bitmap.width).coerceIn(0f,1f),(r.bottom/bitmap.height).coerceIn(0f,1f))
+                if (box.valid()) LoopPersonBox(box,score) else null
+            }.sortedByDescending { it.confidence }
+        } finally { image.close() }
+    }
+    override fun close() = detector.close()
+    companion object {
+        fun open(context: Context) = EfficientLoopPerson(ObjectDetector.createFromOptions(context,
+            ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath("loop-models/efficientdet-lite0-int8.tflite").build())
+                .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(listOf("person"))
+                .setScoreThreshold(.25f).setMaxResults(12).build()))
+    }
+}
+private class FallbackLoopPerson(private val context: Context, private var active: LoopPersonDetector,
+    private var legacy: Boolean) : LoopPersonDetector {
+    override fun detect(bitmap: Bitmap): List<LoopPersonBox> = try {
+        active.detect(bitmap)
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+      catch (e: Exception) { recover(e,bitmap) }
+      catch (e: LinkageError) { recover(e,bitmap) }
+    private fun recover(error: Throwable, bitmap: Bitmap): List<LoopPersonBox> {
+        if (legacy) throw error
+        android.util.Log.w("LoopVision","NanoDet inference failed; using EfficientDet recovery",error)
+        runCatching { active.close() }
+        active=EfficientLoopPerson.open(context)
+        legacy=true
+        return active.detect(bitmap)
+    }
+    override fun close() = active.close()
+    companion object {
+        fun open(context: Context): FallbackLoopPerson {
+            try { return FallbackLoopPerson(context,NanoDetLoopPerson.open(context),false) }
+            catch (e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(e:Exception) { android.util.Log.w("LoopVision","NanoDet unavailable; using EfficientDet",e) }
+            catch(e:LinkageError) { android.util.Log.w("LoopVision","NanoDet runtime unavailable; using EfficientDet",e) }
+            return FallbackLoopPerson(context,EfficientLoopPerson.open(context),true)
+        }
     }
 }

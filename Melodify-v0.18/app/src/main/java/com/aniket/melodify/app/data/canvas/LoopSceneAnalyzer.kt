@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
-    private const val CACHE_VERSION = 8
+    private const val CACHE_VERSION = 9
     private val analysisGate = Mutex()
     private fun mode(context: Context?, useAi: Boolean, usePose: Boolean) =
         if (context == null || !useAi) "classic" else if (usePose) "advanced" else "hybrid"

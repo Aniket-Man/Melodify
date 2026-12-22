@@ -50,6 +50,9 @@ jobs:
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 6 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/loop-analysis-visible.mp4
           ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:size=320x180:rate=15 -t 6 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/loop-analysis-black.mp4
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x136:rate=15 -vf pad=320:180:0:22:black -t 6 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/loop-letterbox.mp4
+          # NASA public-domain astronaut fixture via scikit-image v0.22.0.
+          curl --fail --location --retry 3 --max-time 60 https://raw.githubusercontent.com/scikit-image/scikit-image/v0.22.0/skimage/data/astronaut.png -o app/src/androidTest/assets/loop-person-fixture.png
+          test "$(git hash-object app/src/androidTest/assets/loop-person-fixture.png)" = "834cda0012478c5edc8d43bade96d315dedeaab4"
           chmod +x gradlew
       - name: Allow KVM for Android emulator
         run: |

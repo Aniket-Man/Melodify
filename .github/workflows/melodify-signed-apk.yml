@@ -95,6 +95,7 @@ jobs:
           unzip -Z1 "${apks[0]}" > "$RUNNER_TEMP/melodify-apk-contents"
           grep -Fx 'lib/arm64-v8a/libmelodify_sentencepiece.so' "$RUNNER_TEMP/melodify-apk-contents"
           grep -Fx 'lib/arm64-v8a/libonnxruntime4j_jni.so' "$RUNNER_TEMP/melodify-apk-contents"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/nanodet-plus-int8.onnx | sha256sum | cut -d' ' -f1)" = "8dd32b85f2d273e9047f1d6b59e0b2fd008b1076338107bb547ac28942cdf90b"
           test "$(unzip -p "${apks[0]}" assets/loop-models/efficientdet-lite0-int8.tflite | sha256sum | cut -d' ' -f1)" = "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
           test "$(unzip -p "${apks[0]}" assets/loop-models/blazeface-full-sparse.tflite | sha256sum | cut -d' ' -f1)" = "2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1"
           test "$(unzip -p "${apks[0]}" assets/loop-models/movenet-lightning-int8.tflite | sha256sum | cut -d' ' -f1)" = "cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105"

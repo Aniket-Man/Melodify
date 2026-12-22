@@ -5,7 +5,14 @@ No app runtime model download is needed. Only anonymous geometric regions
 are retained; no names, face templates, biometric embeddings, or images are
 saved by the local vision engine.
 
-EfficientDet-Lite0 INT8 (person detector)
+NanoDet-Plus m-1.5x 416 INT8 (primary person detector)
+OpenCV Zoo / RangiLyu NanoDet; Apache License 2.0 for all model-directory files.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet
+SHA-256: 8dd32b85f2d273e9047f1d6b59e0b2fd008b1076338107bb547ac28942cdf90b
+Verified upstream Git LFS pointer, 1,031,424 bytes. Runtime: ONNX Runtime Android.
+Kotlin letterbox, distribution regression and NMS adapted from OpenCV Zoo nanodet.py.
+
+EfficientDet-Lite0 INT8 (recovery person detector)
 Google AI Edge / MediaPipe Authors
 Apache License 2.0, as stated by the publisher's model repository:
 https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/tree/2c3b3e2fc45b9fddf8ef8ad03a63ca874458add6

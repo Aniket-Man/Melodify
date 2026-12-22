@@ -91,5 +91,14 @@ class CinematicVisionTest {
         assertThat(previous.durationSeconds).isEqualTo(10)
         assertThat(previous.quality).isEqualTo(1080)
     }
+    @Test fun nanoDetDistributionIsStableAndNmsKeepsDistinctPeople() {
+        val uniform = java.nio.FloatBuffer.wrap(FloatArray(8))
+        assertThat(loopNanoDetDistance(uniform,0)).isWithin(.0001f).of(3.5f)
+        val peak = java.nio.FloatBuffer.wrap(FloatArray(8) { if(it==5) 1000f else -1000f })
+        assertThat(loopNanoDetDistance(peak,0)).isWithin(.0001f).of(5f)
+        val a = LoopPersonBox(LoopRegion(.1f,.1f,.35f,.9f),.9f)
+        val duplicate = LoopPersonBox(LoopRegion(.11f,.1f,.36f,.9f),.7f)
+        val b = LoopPersonBox(LoopRegion(.6f,.12f,.9f,.87f),.8f)
+        assertThat(suppressNanoDetPeople(listOf(duplicate,b,a))).containsExactly(a,b).inOrder()
+    }
 }
-

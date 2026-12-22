@@ -24,9 +24,9 @@ data class LoopFetchOptions(
         if (sourceQualityBoost) "|boost" else ""
     fun classicalCacheKey(trackKey: String) = legacyCacheKey(trackKey).replaceFirst("mv-v5|","mv-v6|") + hardwareSuffix()
     fun cacheKey(trackKey: String) = classicalCacheKey(trackKey) +
-        (if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v2|$engine")
+        (if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v3|$engine")
     private fun hardwareSuffix() = if (experimentalHardwareAnalysis) "|hardware-preview-v1" else ""
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v6|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v7|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
 }
 
 data class LoopVideoSettings(

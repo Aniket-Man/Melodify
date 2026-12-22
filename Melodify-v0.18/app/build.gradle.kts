@@ -200,6 +200,10 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "nanodet-plus-int8.onnx" to Pair(
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet/object_detection_nanodet_2022nov_int8.onnx",
+        "8dd32b85f2d273e9047f1d6b59e0b2fd008b1076338107bb547ac28942cdf90b"
+    ),
     "efficientdet-lite0-int8.tflite" to Pair(
         "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite",
         "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
@@ -542,11 +546,8 @@ android {
 dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
     implementation("com.google.ai.edge.litert:litert:1.4.2")
-    if (candidateNativeAudiobooks) {
-        implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
-    } else if (testNativeAudiobooks) {
-        debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
-    }
+    // Shared with native audiobooks, also needed by the local loop person detector.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation(project(":core"))
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
