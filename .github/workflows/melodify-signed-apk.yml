@@ -135,10 +135,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'b97fb5c327994174206d955faebeb6defaa8358b' &&
-       github.event.head_commit.message == 'Release Melodify 5.6.0 cinematic loop engine core' &&
-       needs.signed-apk.outputs.version_name == '5.6.0' &&
-       needs.signed-apk.outputs.version_code == '75')
+       github.event.before == 'b3eec4a15a55b8c9b09bbc201fc789d49c94dafa' &&
+       github.event.head_commit.message == 'Release Melodify 5.7.0 cinematic loop engine 7' &&
+       needs.signed-apk.outputs.version_name == '5.7.0' &&
+       needs.signed-apk.outputs.version_code == '76')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -152,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-cinematic-loop-v6")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-loop-performance-storage")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -194,7 +194,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 75 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 76 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
@@ -212,6 +212,6 @@ jobs:
           fi
           gh release create "$TAG" "${ASSETS[@]}" "${ARGS[@]}"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            | jq -e '([.assets[].name] | index("Melodify-release-arm64-v8a.apk") != null and index("melodify-update.json") != null)'
+            | jq -e '([.assets[].name] | index("Melodify-release-arm64-v8a.apk") != null and index("melodify-update.json") != null and index("signature.txt") != null and index("SHA256SUMS.txt") != null)'
           gh release edit "$TAG" "${FINAL[@]}"
 
