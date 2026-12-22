@@ -60,6 +60,9 @@ internal fun LoopVideoSettingsDialog(
                 Text("Uses the highest available compatible quality up to your selection. Fixed-source loops may have only one rendition.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopSwitch("Source quality boost (uses more data)", draft.sourceQualityBoost) { draft = draft.copy(sourceQualityBoost = it) }
+                LoopSwitch("Experimental hardware preview decoder", draft.experimentalHardwareAnalysis) { draft = draft.copy(experimentalHardwareAnalysis = it) }
+                Text("Uses a hardware decoder for compatible previews, with a reference-frame parity check and automatic fallback. Final video validation is unchanged.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoopChoices("Vision engine", LoopEngineMode.entries, draft.engine, {
                     when (it) {
                         LoopEngineMode.CLASSIC -> "Classic (non-AI)"

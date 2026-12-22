@@ -169,11 +169,20 @@ internal class LoopVisionSession(private val context: Context) : Closeable {
     private var vision: LocalLoopVision? = null
     private var mode: Boolean? = null
     private val failed = mutableSetOf<Boolean>()
+    private val memo = LoopEvidenceMemo<List<LoopSubject>>(96)
+
+    fun detect(bitmap: Bitmap, usePose: Boolean): List<LoopSubject> {
+        val model = acquire(usePose)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val key = loopFrameEvidenceKey(pixels, bitmap.width, bitmap.height, usePose)
+        return memo.getOrCompute(key) { model.detect(bitmap) }
+    }
 
     fun acquire(usePose: Boolean): LocalLoopVision {
         check(usePose !in failed) { "Vision mode unavailable in this generation" }
         vision?.takeIf { mode == usePose }?.let { return it }
-        close()
+        releaseVision()
         return try {
             LocalLoopVision.open(context.applicationContext, usePose).also {
                 vision = it
@@ -192,10 +201,13 @@ internal class LoopVisionSession(private val context: Context) : Closeable {
 
     fun invalidate(usePose: Boolean) {
         failed += usePose
-        if (mode == usePose) close()
+        memo.clear()
+        if (mode == usePose) releaseVision()
     }
 
-    override fun close() {
+    override fun close() { memo.clear(); releaseVision() }
+
+    private fun releaseVision() {
         val active = vision
         vision = null
         mode = null

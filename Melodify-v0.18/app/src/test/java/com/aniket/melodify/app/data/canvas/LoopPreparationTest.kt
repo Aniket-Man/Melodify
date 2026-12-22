@@ -116,4 +116,35 @@ class LoopPreparationTest {
         assertThat(oldest.exists()).isFalse()
         assertThat(fresh.exists()).isTrue()
     }
+    @Test fun exactEvidenceReuseRespectsModePixelsAndBound() {
+        val memo = LoopEvidenceMemo<Int>(2)
+        val a = loopFrameEvidenceKey(intArrayOf(1,2),2,1,false)
+        val b = loopFrameEvidenceKey(intArrayOf(1,2),2,1,true)
+        val c = loopFrameEvidenceKey(intArrayOf(1,3),2,1,false)
+        var calls = 0
+        assertThat(memo.getOrCompute(a) { ++calls }).isEqualTo(1)
+        assertThat(memo.getOrCompute(a) { ++calls }).isEqualTo(1)
+        assertThat(memo.getOrCompute(b) { ++calls }).isEqualTo(2)
+        assertThat(memo.getOrCompute(c) { ++calls }).isEqualTo(3)
+        assertThat(memo.getOrCompute(a) { ++calls }).isEqualTo(4)
+    }
+    @Test fun previewRangeReuseCopiesExactOverlappingBytesAndEvicts() {
+        val cache = LoopPreviewRangeCache(6)
+        cache.put(10, byteArrayOf(1,2,3,4))
+        val output = ByteArray(5)
+        assertThat(cache.copyPrefix(12,output,1)).isEqualTo(2)
+        assertThat(output.toList()).containsExactly(0.toByte(),3.toByte(),4.toByte(),0.toByte(),0.toByte()).inOrder()
+        assertThat(cache.nextStart(8)).isEqualTo(10L)
+        cache.put(20, byteArrayOf(5,6,7,8))
+        assertThat(cache.copyPrefix(12,output,0)).isEqualTo(0)
+        assertThat(cache.copyPrefix(20,output,0)).isEqualTo(4)
+    }
+    @Test fun experimentalDecoderNeverChangesDefaultOrSharesDecisionCache() {
+        val defaults = LoopVideoSettings()
+        val enabled = defaults.copy(experimentalHardwareAnalysis=true)
+        assertThat(defaults.experimentalHardwareAnalysis).isFalse()
+        assertThat(LoopVideoSettings.decode(enabled.encode())).isEqualTo(enabled)
+        assertThat(enabled.fetchOptions.cacheKey("x")).isNotEqualTo(defaults.fetchOptions.cacheKey("x"))
+        assertThat(enabled.fetchOptions.analysisKey("x","v")).isNotEqualTo(defaults.fetchOptions.analysisKey("x","v"))
+    }
 }

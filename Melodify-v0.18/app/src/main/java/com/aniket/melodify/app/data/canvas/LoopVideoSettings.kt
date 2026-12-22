@@ -17,14 +17,16 @@ data class LoopFetchOptions(
     val beatAware: Boolean = true,
     val engine: LoopEngineMode = LoopEngineMode.HYBRID,
     val sourceQualityBoost: Boolean = false,
+    val experimentalHardwareAnalysis: Boolean = false,
 ) {
     val durationMs: Long get() = durationSeconds * 1000L
     fun legacyCacheKey(trackKey: String) = "mv-v5|$quality|$durationSeconds|$searchMode|$seamless|$beatAware|$trackKey" +
         if (sourceQualityBoost) "|boost" else ""
-    fun classicalCacheKey(trackKey: String) = legacyCacheKey(trackKey).replaceFirst("mv-v5|","mv-v6|")
+    fun classicalCacheKey(trackKey: String) = legacyCacheKey(trackKey).replaceFirst("mv-v5|","mv-v6|") + hardwareSuffix()
     fun cacheKey(trackKey: String) = classicalCacheKey(trackKey) +
-        if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v2|$engine"
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v6|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId"
+        (if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v2|$engine")
+    private fun hardwareSuffix() = if (experimentalHardwareAnalysis) "|hardware-preview-v1" else ""
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v6|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
 }
 
 data class LoopVideoSettings(
@@ -49,8 +51,9 @@ data class LoopVideoSettings(
     val prefetchOverCellular: Boolean = false,
     val cacheLimitMb: Int = 512,
     val preferRemovableCache: Boolean = false,
+    val experimentalHardwareAnalysis: Boolean = false,
 ) {
-    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware, engine, sourceQualityBoost)
+    val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware, engine, sourceQualityBoost, experimentalHardwareAnalysis)
     fun normalized() = copy(
         quality = quality.takeIf { it in QUALITIES } ?: 720,
         zoom = zoom.takeIf(Float::isFinite)?.coerceIn(1f, 2f) ?: 1f,
@@ -65,7 +68,7 @@ data class LoopVideoSettings(
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,
             trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless, beatAware,
             engine.name, sourceQualityBoost, prefetchEnabled, prefetchRecommendations,
-            prefetchCount, prefetchOverCellular, cacheLimitMb, preferRemovableCache).joinToString("|")
+            prefetchCount, prefetchOverCellular, cacheLimitMb, preferRemovableCache, experimentalHardwareAnalysis).joinToString("|")
     }
 
     companion object {
@@ -92,6 +95,7 @@ data class LoopVideoSettings(
                     parts.getOrNull(18)?.toBooleanStrictOrNull() ?: false,
                     parts.getOrNull(19)?.toIntOrNull() ?: 512,
                     parts.getOrNull(20)?.toBooleanStrictOrNull() ?: false,
+                    parts.getOrNull(21)?.toBooleanStrictOrNull() ?: false,
                 ).normalized()
             }.getOrDefault(LoopVideoSettings())
         }

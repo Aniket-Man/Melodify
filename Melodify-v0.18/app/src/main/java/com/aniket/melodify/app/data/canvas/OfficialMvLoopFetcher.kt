@@ -170,6 +170,7 @@ class OfficialMvLoopFetcher @Inject constructor(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
         options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>, visionSession: LoopVisionSession,
     ): List<LoopCandidateDecision> {
+        val previewRanges = LoopPreviewRangeCache()
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
             options.durationMs, options.searchMode, music)
         val beat = initial.firstOrNull()?.takeIf { options.searchMode != LoopSearchMode.FAST && options.beatAware }
@@ -214,12 +215,12 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val plan = planFmp4Clip(ctx.index, anchor.startMs, options.durationMs) ?: continue
                     if (plan.selectedRange.length > remaining) continue
                     remaining -= plan.selectedRange.length
-                    val clip = downloadWindow(ctx, plan) ?: continue
+                    val clip = downloadWindow(ctx, plan, previewRanges) ?: continue
                     var retained = false
                     try {
                         val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
                             options.seamless, deep = false, context = appContext, useAi = ai,
-                            aiSampleLimit = 10, visionSession = visionSession) ?: continue
+                            aiSampleLimit = 10, visionSession = visionSession, hardwarePreview = options.experimentalHardwareAnalysis) ?: continue
                         val decision = evaluate(anchor, analysis, useEvidence = false) ?: continue
                         val early = evaluate(anchor, analysis) ?: continue
                         if (decision.score > (winner?.score ?: -1f)) winner = decision
@@ -253,7 +254,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
                         options.durationMs, options.seamless, deep = true, context = appContext,
                         useAi = ai, usePose = options.engine == LoopEngineMode.ADVANCED,
-                        aiSampleLimit = sampleLimit, visionSession = visionSession) ?: continue
+                        aiSampleLimit = sampleLimit, visionSession = visionSession, hardwarePreview = options.experimentalHardwareAnalysis) ?: continue
                     if (ai && analysis.framing.analysisMode !in setOf("hybrid", "advanced")) continue
                     inspected++
                     val decision = evaluate(candidate.anchor, analysis) ?: continue
@@ -371,8 +372,8 @@ class OfficialMvLoopFetcher @Inject constructor(
         finally { runCatching { reader.release() } }
     }
 
-    private suspend fun downloadWindow(ctx: StreamContext, plan: Fmp4ClipPlan): DownloadedClip? {
-        val fragments = fetchBytes(ctx.stream, plan.selectedRange) ?: return null
+    private suspend fun downloadWindow(ctx: StreamContext, plan: Fmp4ClipPlan, cache: LoopPreviewRangeCache? = null): DownloadedClip? {
+        val fragments = fetchBytes(ctx.stream, plan.selectedRange, cache) ?: return null
         currentCoroutineContext().ensureActive()
         val output = patchFmp4Clip(fragments, plan) ?: return null
         val temp = File.createTempFile("official-mv-loop-", ".mp4", appContext.cacheDir)
@@ -426,7 +427,7 @@ class OfficialMvLoopFetcher @Inject constructor(
     private fun sourceBudget(stream: YouTubeVideoStream): Long =
         if (minOf(stream.width ?: 0,stream.height ?: 0) > 1080) 64L*1024*1024 else MAX_SONG_LOOP_SOURCE_BYTES
 
-    private suspend fun fetchBytes(stream: YouTubeVideoStream, range: ByteRange): ByteArray? {
+    private suspend fun fetchBytes(stream: YouTubeVideoStream, range: ByteRange, cache: LoopPreviewRangeCache? = null): ByteArray? {
         val length = range.length
         if (length <= 0L || length > sourceBudget(stream) || length > Int.MAX_VALUE.toLong()) return null
         val out = ByteArray(length.toInt())
@@ -434,10 +435,13 @@ class OfficialMvLoopFetcher @Inject constructor(
         var offset = 0
         while (next <= range.endInclusive) {
             currentCoroutineContext().ensureActive()
-            val chunkEnd = minOf(range.endInclusive, next + YOUTUBE_RANGE_BYTES - 1L)
+            val reused = cache?.copyPrefix(next,out,offset) ?: 0
+            if (reused > 0) { next += reused; offset += reused; continue }
+            val chunkEnd = minOf(range.endInclusive, next + YOUTUBE_RANGE_BYTES - 1L, (cache?.nextStart(next) ?: Long.MAX_VALUE)-1L)
             val chunkLength = (chunkEnd - next + 1L).toInt()
             val chunk = fetchRange(stream, next, chunkEnd, chunkLength) ?: return null
             if (chunk.size != chunkLength) return null
+            cache?.put(next,chunk)
             System.arraycopy(chunk, 0, out, offset, chunkLength)
             offset += chunkLength
             next = chunkEnd + 1L

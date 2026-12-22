@@ -45,10 +45,11 @@ internal object LoopSceneAnalyzer {
     /** Read small thumbnails only. Motion probes are required at fixed endpoints too. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
         context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
-        aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null): Inspection? =
+        aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null, hardwarePreview: Boolean = false): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             var vision: LocalLoopVision? = null
+            var hardware: LoopHardwarePreview? = null
             var actualMode = mode(context, useAi, usePose)
             try {
                 retriever.setDataSource(file.absolutePath)
@@ -109,11 +110,24 @@ internal object LoopSceneAnalyzer {
                     endTimes.mapNotNull { inwardLoopNeighbor(it,duration,false) }
                 val times = (sampleTimes + startTimes + endTimes + probes).sorted()
                 val started = android.os.SystemClock.elapsedRealtime()
+                if (hardwarePreview) {
+                    hardware = LoopHardwarePreview.read(file, startMs, times, dw, dh)
+                    val candidate = hardware
+                    if (candidate != null) {
+                        val matches = runCatching { listOf(times.first(), times[times.size/2], times.last()).distinct().all { time ->
+                            val reference = frame(time)
+                            val alternate = candidate.frame(time)
+                            try { reference != null && alternate != null && loopPreviewMatches(reference, alternate) }
+                            finally { reference?.recycle(); alternate?.recycle() }
+                        } }.getOrDefault(false)
+                        if (!matches) { candidate.close(); hardware = null }
+                    }
+                }
                 // One chronological schedule shares frames across scoring and endpoint
                 // checks. Extra seam probes use only classical descriptors, not inference.
                 for (time in times) {
                     currentCoroutineContext().ensureActive()
-                    val bitmap = frame(time) ?: continue
+                    val bitmap = hardware?.frame(time) ?: frame(time) ?: continue
                     if (time !in sampleTimes) {
                         val f = try { thumbnail(bitmap) } finally { bitmap.recycle() }
                         val measured = measureVision(f,null,previousFocus)
@@ -124,7 +138,7 @@ internal object LoopSceneAnalyzer {
                     }
                     val (current, faces) = try {
                         val observations = if (vision == null) detectSubjects(bitmap) else {
-                            try { vision!!.detect(bitmap) }
+                            try { visionSession?.detect(bitmap,usePose) ?: vision!!.detect(bitmap) }
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (e: Exception) {
                                 Log.w("LoopVision", "Inference unavailable; using classical analysis", e)
@@ -197,13 +211,14 @@ internal object LoopSceneAnalyzer {
                 )
                 val result = LoopFramingPlan(duration, framingSamples,
                     usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = content, analysisMode = actualMode)
-                Log.d("LoopVision", "analysis mode=$actualMode deep=$deep samples=$frames probes=${times.size-sampleTimes.size} elapsedMs=${android.os.SystemClock.elapsedRealtime()-started} seamMeasured=${boundary.motionMeasured}")
+                Log.d("LoopVision", "analysis mode=$actualMode deep=$deep hardware=${hardware != null} samples=$frames probes=${times.size-sampleTimes.size} elapsedMs=${android.os.SystemClock.elapsedRealtime()-started} seamMeasured=${boundary.motionMeasured}")
                 Inspection(result, boundary, metrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 null
             } finally {
+                runCatching { hardware?.close() }
                 if (visionSession == null) runCatching { vision?.close() }
                 runCatching { retriever.release() }
             }
