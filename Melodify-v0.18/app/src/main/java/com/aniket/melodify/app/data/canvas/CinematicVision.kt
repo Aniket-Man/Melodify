@@ -182,11 +182,32 @@ internal fun adaptiveCuts(changes: List<Float>): Int = changes.indices.count { i
 
 /** Compare signed temporal derivatives at endpoints, inspired by velocity-aware loop search.
  * This avoids accepting equal poses that are moving in opposite directions. */
-internal fun seamVelocity(a: FloatArray, an: FloatArray?, bp: FloatArray?, b: FloatArray): Float {
-    if (an == null || bp == null || a.size != b.size || an.size != a.size || bp.size != b.size) return .65f
-    val diff = a.indices.sumOf { abs((an[it]-a[it])-(b[it]-bp[it])).toDouble() }/a.size
+internal fun seamVelocity(a: FloatArray, an: FloatArray?, bp: FloatArray?, b: FloatArray,
+    startDeltaMs: Long = 100L, endDeltaMs: Long = 100L): Float {
+    // Missing evidence cannot contribute a positive velocity score.
+    if (!hasSeamMotion(a, an, bp, b, startDeltaMs, endDeltaMs)) return 0f
+    val diff = a.indices.sumOf {
+        abs((an!![it]-a[it])*100.0/startDeltaMs-(b[it]-bp!![it])*100.0/endDeltaMs)
+    }/a.size
     return exp(-diff/32.0).toFloat()
 }
+
+internal fun hasSeamMotion(a: FloatArray, an: FloatArray?, bp: FloatArray?, b: FloatArray,
+    startDeltaMs: Long, endDeltaMs: Long): Boolean =
+    a.isNotEmpty() && an != null && bp != null && a.size == b.size &&
+        an.size == a.size && bp.size == b.size && startDeltaMs > 0 && endDeltaMs > 0
+
+/** Candidate endpoints and inward motion probes are independent: even an
+ * untrimmed final export requires real neighboring observations. */
+internal fun loopBoundaryTimes(durationMs: Long, optimize: Boolean, deep: Boolean): Pair<List<Long>, List<Long>> {
+    val offsets = if (!optimize) listOf(0L) else if (deep) (0L..800L step 100L).toList()
+        else listOf(0L, 200L, 400L)
+    val starts = offsets.filter { it < durationMs }
+    return starts to starts.map { durationMs - 1 - it }
+}
+
+internal fun inwardLoopNeighbor(timeMs: Long, durationMs: Long, outgoing: Boolean): Long? =
+    (if (outgoing) timeMs + 100L else timeMs - 100L).takeIf { it in 0L until durationMs }
 
 /** Timing hint only for the exact analyzed audio window. Never extrapolate an
  * uncertain tempo across a video or change the real music playback position. */

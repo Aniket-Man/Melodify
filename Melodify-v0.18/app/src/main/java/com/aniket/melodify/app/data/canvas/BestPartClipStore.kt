@@ -19,6 +19,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -90,6 +91,8 @@ internal class BestPartClipStore(context: Context) {
         trackKey: String, source: Uri, startMs: Long, durationMs: Long,
         maxQuality: Int? = null,
         preserveSourceCodec: Boolean = false,
+        validateStaged: suspend (File) -> Boolean = { true },
+        onPublished: (File) -> Unit = {},
     ): Uri? {
         val boundedDuration = durationMs.coerceIn(3_000, 20_000)
         val targetShortSide = maxQuality?.let { quality ->
@@ -109,10 +112,12 @@ internal class BestPartClipStore(context: Context) {
                 }
                 if (!ready) return@withLock null
                 withContext(Dispatchers.IO) {
-                    if (temp.length() !in 1L..MAX_CLIP_BYTES) return@withContext null
+                    if (temp.length() !in 1L..MAX_CLIP_BYTES || !validateStaged(temp)) return@withContext null
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val target = File(temp.parentFile, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
                     if (!temp.renameTo(target)) return@withContext null
                     target.setLastModified(System.currentTimeMillis())
+                    onPublished(target)
                     trim(target)
                     Uri.fromFile(target)
                 }

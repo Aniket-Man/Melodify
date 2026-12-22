@@ -131,8 +131,10 @@ internal data class LoopVisualMetrics(
 }
 internal data class LoopBoundaryFrame(val timeMs: Long, val signature: FloatArray,
     val neighbor: FloatArray? = null, val histogram: FloatArray? = null,
-    val portrait: FloatArray? = null, val portraitNeighbor: FloatArray? = null)
-internal data class LoopBoundary(val offsetMs: Long, val durationMs: Long, val similarity: Float)
+    val portrait: FloatArray? = null, val portraitNeighbor: FloatArray? = null,
+    val neighborDeltaMs: Long = 100L)
+internal data class LoopBoundary(val offsetMs: Long, val durationMs: Long, val similarity: Float,
+    val motionMeasured: Boolean = false)
 
 /** Compare normalized structure AND absolute brightness, so a dark frame isn't a
  * false match for a bright version of the same shape. */
@@ -173,16 +175,22 @@ internal fun chooseLoopBoundary(
         // Keep the old pure similarity contract for simple callers/tests.
         if (a.histogram == null || b.histogram == null) return .65f*basic+.35f*structure
         val color = 1f-histogramDistance(a.histogram,b.histogram)
-        val velocity = seamVelocity(a.signature,a.neighbor,b.neighbor,b.signature)
+        val velocity = seamVelocity(a.signature,a.neighbor,b.neighbor,b.signature,a.neighborDeltaMs,b.neighborDeltaMs)
         val source = .30f*basic+.35f*structure+.15f*color+.20f*velocity
         val ap=a.portrait; val bp=b.portrait
         if (ap==null || bp==null) return source
-        val rendered=.65f*loopFrameSimilarity(ap,bp)+.35f*seamVelocity(ap,a.portraitNeighbor,b.portraitNeighbor,bp)
+        val rendered=.65f*loopFrameSimilarity(ap,bp)+.35f*seamVelocity(ap,a.portraitNeighbor,b.portraitNeighbor,bp,a.neighborDeltaMs,b.neighborDeltaMs)
         return .45f*source+.55f*rendered
     }
+    fun measured(a: LoopBoundaryFrame, b: LoopBoundaryFrame): Boolean {
+        val ap = a.portrait ?: return false
+        val bp = b.portrait ?: return false
+        return hasSeamMotion(a.signature,a.neighbor,b.neighbor,b.signature,a.neighborDeltaMs,b.neighborDeltaMs) &&
+            hasSeamMotion(ap,a.portraitNeighbor,b.portraitNeighbor,bp,a.neighborDeltaMs,b.neighborDeltaMs)
+    }
     val baseline = similarity(first,last)
-    if (!optimize) return nominal.copy(similarity = baseline)
-    var best = nominal.copy(similarity = baseline)
+    if (!optimize) return nominal.copy(similarity = baseline, motionMeasured = measured(first,last))
+    var best = nominal.copy(similarity = baseline, motionMeasured = measured(first,last))
     var bestValue = baseline
     for (a in starts) for (b in ends) {
         val length = (b.timeMs + 1 - a.timeMs).coerceAtMost(durationMs)
@@ -192,7 +200,7 @@ internal fun chooseLoopBoundary(
         val value = similarity - trim.toFloat() / 800f * .08f
         if (value > bestValue + .035f) {
             bestValue = value
-            best = LoopBoundary(a.timeMs, length, similarity)
+            best = LoopBoundary(a.timeMs, length, similarity, measured(a,b))
         }
     }
     return best

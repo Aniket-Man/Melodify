@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 internal object LoopSceneAnalyzer {
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
-    private const val CACHE_VERSION = 7
+    private const val CACHE_VERSION = 8
     private val analysisGate = Mutex()
     private fun mode(context: Context?, useAi: Boolean, usePose: Boolean) =
         if (context == null || !useAi) "classic" else if (usePose) "advanced" else "hybrid"
@@ -42,8 +42,7 @@ internal object LoopSceneAnalyzer {
             plan
         }
 
-    /** Read small thumbnails only. Extra endpoint samples are decoded only when
-     * optimizing a low-resolution preview; exported loops need framing only. */
+    /** Read small thumbnails only. Motion probes are required at fixed endpoints too. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
         context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
         aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null): Inspection? =
@@ -104,10 +103,25 @@ internal object LoopSceneAnalyzer {
                     val fps = if (usePose) 4 else 3
                     ((minOf(duration, 20_000L)*fps/1000).toInt()+1).coerceIn(10, aiSampleLimit?.coerceIn(10,81) ?: 81)
                 } else if (deep) 16 else MAX_SAMPLES
-                for (i in 0 until count) {
+                val sampleTimes = (0 until count).map { (duration - 1) * it / (count - 1) }.toSet()
+                val (startTimes, endTimes) = loopBoundaryTimes(duration, optimize, deep)
+                val probes = startTimes.mapNotNull { inwardLoopNeighbor(it,duration,true) } +
+                    endTimes.mapNotNull { inwardLoopNeighbor(it,duration,false) }
+                val times = (sampleTimes + startTimes + endTimes + probes).sorted()
+                val started = android.os.SystemClock.elapsedRealtime()
+                // One chronological schedule shares frames across scoring and endpoint
+                // checks. Extra seam probes use only classical descriptors, not inference.
+                for (time in times) {
                     currentCoroutineContext().ensureActive()
-                    val time = (duration - 1) * i / (count - 1)
                     val bitmap = frame(time) ?: continue
+                    if (time !in sampleTimes) {
+                        val f = try { thumbnail(bitmap) } finally { bitmap.recycle() }
+                        val measured = measureVision(f,null,previousFocus)
+                        thumbnails[time] = f
+                        signatures[time] = measured.signature
+                        histograms[time] = measured.histogram
+                        continue
+                    }
                     val (current, faces) = try {
                         val observations = if (vision == null) detectSubjects(bitmap) else {
                             try { vision!!.detect(bitmap) }
@@ -160,21 +174,6 @@ internal object LoopSceneAnalyzer {
                     previousMeasure = result
                 }
                 if (frames < 2) return@withContext null
-                // Coarse previews sample 3 boundary pairs; finalists use 9 each.
-                val offsets = if (!optimize) listOf(0L) else if (deep) (0L..800L step 100L).toList()
-                    else listOf(0L, 200L, 400L)
-                val startTimes = offsets.filter { it < duration }
-                val endTimes = offsets.map { (duration - 1 - it).coerceAtLeast(0) }.distinct()
-                for (time in (startTimes + endTimes).distinct()) {
-                    currentCoroutineContext().ensureActive()
-                    if (time in signatures) continue
-                    val bitmap = frame(time) ?: continue
-                    val f = try { thumbnail(bitmap) } finally { bitmap.recycle() }
-                    val measured = measureVision(f, null, previousFocus)
-                    thumbnails[time] = f
-                    signatures[time] = measured.signature
-                    histograms[time] = measured.histogram
-                }
                 val framingSamples = smoothLoopFocus(samples, duration)
                 val content = stableContentBounds(bounds)
                 val path = LoopFramingPlan(duration,framingSamples,content=content)
@@ -182,8 +181,9 @@ internal object LoopSceneAnalyzer {
                 val portrait = thumbnails.mapValues { (time,frame) -> portraitSignature(frame,path,time,aspect) }
                 fun boundaryFrames(times: List<Long>, outgoing: Boolean) = times.mapNotNull { t ->
                     signatures[t]?.let { sig ->
-                        val neighbor = if (outgoing) times.filter { it > t }.minOrNull() else times.filter { it < t }.maxOrNull()
-                        LoopBoundaryFrame(t, sig, neighbor?.let { signatures[it] }, histograms[t], portrait[t], neighbor?.let { portrait[it] })
+                        val neighbor = inwardLoopNeighbor(t,duration,outgoing)
+                        LoopBoundaryFrame(t, sig, neighbor?.let { signatures[it] }, histograms[t], portrait[t],
+                            neighbor?.let { portrait[it] }, neighbor?.let { abs(it-t) } ?: 0L)
                     }
                 }
                 val boundary = chooseLoopBoundary(boundaryFrames(startTimes,true), boundaryFrames(endTimes,false), duration, optimize)
@@ -197,6 +197,7 @@ internal object LoopSceneAnalyzer {
                 )
                 val result = LoopFramingPlan(duration, framingSamples,
                     usable = valid * 2 >= frames && metrics.cutRatio < .75f, score = metrics.rank(.5f), content = content, analysisMode = actualMode)
+                Log.d("LoopVision", "analysis mode=$actualMode deep=$deep samples=$frames probes=${times.size-sampleTimes.size} elapsedMs=${android.os.SystemClock.elapsedRealtime()-started} seamMeasured=${boundary.motionMeasured}")
                 Inspection(result, boundary, metrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -206,6 +207,57 @@ internal object LoopSceneAnalyzer {
                 if (visionSession == null) runCatching { vision?.close() }
                 runCatching { retriever.release() }
             }
+        } }
+
+    /** Check the actual staged export, using the winning framing path rather than
+     * reopening any AI models. The clip is still invisible to cache lookups. */
+    suspend fun validateExport(file: File, plan: LoopFramingPlan, seamless: Boolean): Boolean =
+        analysisGate.withLock { withContext(Dispatchers.IO) {
+            val reader = MediaMetadataRetriever()
+            try {
+                reader.setDataSource(file.absolutePath)
+                val duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    ?: return@withContext false
+                if (duration < 2_800L || abs(duration-plan.durationMs) > 300L) return@withContext false
+                val width = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val height = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                if (width <= 0 || height <= 0) return@withContext false
+                val rotation = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val w = if (rotation % 180 == 0) width else height
+                val h = if (rotation % 180 == 0) height else width
+                val scale = 384f/maxOf(w,h)
+                val dw = (w*scale).roundToInt().coerceAtLeast(8)
+                val dh = (h*scale).roundToInt().coerceAtLeast(8)
+                val last = duration-1
+                val times = if (seamless) listOf(0L,100L,last-100L,last) else listOf(0L,last)
+                val frames = mutableMapOf<Long, VisionFrame>()
+                for (time in times) {
+                    currentCoroutineContext().ensureActive()
+                    val bitmap = if (Build.VERSION.SDK_INT >= 27)
+                        reader.getScaledFrameAtTime(time*1000L, MediaMetadataRetriever.OPTION_CLOSEST,dw,dh)
+                    else reader.getFrameAtTime(time*1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    if (bitmap == null) return@withContext false
+                    frames[time] = try { thumbnail(bitmap) } finally { bitmap.recycle() }
+                }
+                if (!seamless) return@withContext true
+                fun boundary(time: Long, near: Long): LoopBoundaryFrame {
+                    val f = frames.getValue(time)
+                    val n = frames.getValue(near)
+                    val measure = measureVision(f,null,LoopFocus())
+                    val neighbor = measureVision(n,null,LoopFocus())
+                    fun portrait(sample: VisionFrame, at: Long) =
+                        portraitSignature(sample,plan,at.coerceAtMost(plan.durationMs-1),w.toFloat()/h)
+                    return LoopBoundaryFrame(time,measure.signature,neighbor.signature,measure.histogram,
+                        portrait(f,time),portrait(n,near),abs(time-near))
+                }
+                val checked = chooseLoopBoundary(listOf(boundary(0L,100L)),
+                    listOf(boundary(last,last-100L)),duration,false)
+                checked.motionMeasured && checked.similarity >= .15f
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            } finally { runCatching { reader.release() } }
         } }
 
     // Export and playback reuse the actual resulting mode, not an unavailable requested model.

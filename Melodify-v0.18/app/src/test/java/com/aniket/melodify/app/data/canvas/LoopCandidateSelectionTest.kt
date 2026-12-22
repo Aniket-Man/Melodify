@@ -120,4 +120,22 @@ class LoopCandidateSelectionTest {
         assertThat(a.cacheKey("song")).isNotEqualTo(b.cacheKey("song"))
         assertThat(a.analysisKey("song","video")).isNotEqualTo(a.copy(seamless = true).analysisKey("song","video"))
     }
+
+    @Test fun fixedBoundaryRequiresMeasuredInwardMotion() {
+        val a = FloatArray(64) { 80f }
+        val n = FloatArray(64) { 160f }
+        val h = FloatArray(48) { 1f/48 }
+        val first = LoopBoundaryFrame(0L,a,histogram=h,portrait=a)
+        val last = LoopBoundaryFrame(9_999L,a,histogram=h,portrait=a)
+        val unknown = chooseLoopBoundary(listOf(first),listOf(last),10_000L,false)
+        assertThat(unknown.motionMeasured).isFalse()
+        val good = chooseLoopBoundary(listOf(first.copy(neighbor=n,portraitNeighbor=n)),
+            listOf(last.copy(neighbor=FloatArray(64){0f},portraitNeighbor=FloatArray(64){0f})),10_000L,false)
+        val reversed = chooseLoopBoundary(listOf(first.copy(neighbor=n,portraitNeighbor=n)),
+            listOf(last.copy(neighbor=n,portraitNeighbor=n)),10_000L,false)
+        assertThat(good.motionMeasured).isTrue()
+        assertThat(reversed.motionMeasured).isTrue()
+        assertThat(good.similarity).isGreaterThan(reversed.similarity)
+        assertThat(unknown.similarity).isLessThan(good.similarity)
+    }
 }

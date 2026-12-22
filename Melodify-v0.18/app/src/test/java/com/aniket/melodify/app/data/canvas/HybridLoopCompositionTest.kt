@@ -109,4 +109,33 @@ class HybridLoopCompositionTest {
         assertThat(t.scaleY).isAtLeast(1f)
         assertThat(abs(t.scaleX-16f/9f*1920f/1080f)).isLessThan(.001f)
     }
+
+    @Test fun occlusionExpiryUsesLastObservationNotPredictionCount() {
+        val a=LoopRegion(.1f,.15f,.4f,.85f)
+        fun retained(step:Long): LoopSubjectTracker {
+            val tracker=LoopSubjectTracker()
+            tracker.update(listOf(LoopSubject(a,.9f)),false,0)
+            for (t in step..1500L step step) tracker.update(emptyList(),false,t)
+            assertThat(tracker.primary).isNotNull()
+            assertThat(tracker.observedLead).isNull()
+            tracker.update(emptyList(),false,1700)
+            assertThat(tracker.primary).isNull()
+            return tracker
+        }
+        retained(100L)
+        retained(500L)
+    }
+
+    @Test fun greaterChallengerMustPersistInElapsedTime() {
+        val a=LoopRegion(.1f,.25f,.27f,.65f)
+        val b=LoopRegion(.5f,.05f,.98f,.95f)
+        val tracker=LoopSubjectTracker()
+        tracker.update(listOf(LoopSubject(a,.9f)),false,0)
+        for (t in 100L..500L step 100L) {
+            tracker.update(listOf(LoopSubject(a,.9f),LoopSubject(b,.99f)),false,t)
+            assertThat(tracker.primary).isEqualTo(a)
+        }
+        tracker.update(listOf(LoopSubject(a,.9f),LoopSubject(b,.99f)),false,600L)
+        assertThat(tracker.primary).isEqualTo(b)
+    }
 }

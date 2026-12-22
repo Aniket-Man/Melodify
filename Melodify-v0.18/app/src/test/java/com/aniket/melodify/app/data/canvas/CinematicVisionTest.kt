@@ -49,6 +49,20 @@ class CinematicVisionTest {
         assertThat(seamVelocity(f,next,prior,f)).isWithin(.001f).of(1f)
         assertThat(seamVelocity(f,next,next,f)).isLessThan(.2f)
     }
+    @Test fun missingMotionDoesNotEarnPositiveScoreAndCadenceIsNormalized() {
+        val a = FloatArray(64) { 80f }
+        val next = FloatArray(64) { 100f }
+        val previous = FloatArray(64) { 40f }
+        assertThat(seamVelocity(a,null,previous,a)).isEqualTo(0f)
+        assertThat(seamVelocity(a,next,previous,a,100L,200L)).isWithin(.001f).of(1f)
+        assertThat(seamVelocity(a,next,next,a,100L,100L)).isLessThan(.3f)
+        val (starts,ends) = loopBoundaryTimes(10_000L,false,true)
+        assertThat(starts).containsExactly(0L)
+        assertThat(ends).containsExactly(9_999L)
+        assertThat(inwardLoopNeighbor(starts.single(),10_000L,true)).isEqualTo(100L)
+        assertThat(inwardLoopNeighbor(ends.single(),10_000L,false)).isEqualTo(9_899L)
+    }
+
     @Test fun colorHistogramDetectsDifferentPalettes() {
         val a = measureVision(frame { x,y -> if ((x+y)%2==0) 0xffff0000.toInt() else 0xffaa0000.toInt() },null,LoopFocus())
         val b = measureVision(frame { x,y -> if ((x+y)%2==0) 0xff00ff00.toInt() else 0xff00aa00.toInt() },null,LoopFocus())

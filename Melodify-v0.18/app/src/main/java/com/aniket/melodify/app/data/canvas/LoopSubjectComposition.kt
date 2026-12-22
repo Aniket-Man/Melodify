@@ -54,10 +54,12 @@ internal data class LoopSubject(val region: LoopRegion, val confidence: Float,
 internal class LoopSubjectTracker {
     private data class Track(
         val id: Int, val body: LoopRegion, val face: LoopRegion?, val pose: LoopRegion?,
-        val hits: Int, val missed: Int, val evidence: Float, val vx: Float, val vy: Float,
-        val lastMs: Long,
+        val missed: Int, val evidence: Float, val vx: Float, val vy: Float,
+        val firstObservedMs: Long, val lastObservedMs: Long, val predictedMs: Long,
+        val observedBody: LoopRegion,
     ) {
-        fun strength() = evidence * (1f + .055f*hits.coerceAtMost(10)) * (1f-.12f*missed)
+        fun strength() = evidence * (1f + .055f*((lastObservedMs-firstObservedMs)/250f+1f).coerceIn(1f,10f)) *
+            (1f-.24f*((predictedMs-lastObservedMs)/1600f).coerceIn(0f,1f))
         fun protected() = face ?: body
         fun point(): LoopFocus {
             val anchor = face?.center ?: body.center
@@ -70,6 +72,8 @@ internal class LoopSubjectTracker {
     private var leadId: Int? = null
     private var pendingId: Int? = null
     private var pendingFrames = 0
+    private var pendingSinceMs = 0L
+    private fun clearChallenge() { pendingId = null; pendingFrames = 0; pendingSinceMs = 0L }
     private var nextId = 1
     private var clockMs = 0L
     internal val selectedTrackId: Int? get() = leadId
@@ -81,15 +85,16 @@ internal class LoopSubjectTracker {
         private set
 
     fun update(subjects: List<LoopSubject>, cut: Boolean, timeMs: Long? = null): LoopRegion? {
-        if (cut) { tracks = emptyList(); leadId = null; pendingId = null; pendingFrames = 0 }
-        clockMs = timeMs ?: clockMs + 250L
+        val nextTime = timeMs ?: clockMs + 250L
+        if (cut || nextTime < clockMs) { tracks = emptyList(); leadId = null; clearChallenge() }
+        clockMs = nextTime
         val detected = subjects.filter { it.region.valid() && it.confidence.isFinite() && it.confidence >= .2f }
             .sortedByDescending { it.confidence }.take(24)
-        val remaining = tracks.toMutableList()
+        val remaining = tracks.filter { it.missed == 0 || clockMs-it.lastObservedMs <= 1600L }.toMutableList()
         val available = detected.indices.toMutableSet()
         val updated = mutableListOf<Track>()
         val observations = mutableMapOf<Int, LoopSubject>()
-        fun dt(t: Track) = ((clockMs-t.lastMs)/1000f).coerceIn(.05f, 2f)
+        fun dt(t: Track) = ((clockMs-t.predictedMs)/1000f).coerceIn(0f, 2f)
         fun observation(s: LoopSubject): Float {
             val r = s.region
             val size = sqrt(r.width*r.height)
@@ -117,12 +122,16 @@ internal class LoopSubjectTracker {
                 observations[t.id] = s
                 val dx = s.region.center.x-t.body.center.x
                 val dy = s.region.center.y-t.body.center.y
+                val observedDt = ((clockMs-t.lastObservedMs)/1000f).coerceAtLeast(.05f)
+                val observedDx = s.region.center.x-t.observedBody.center.x
+                val observedDy = s.region.center.y-t.observedBody.center.y
                 updated += t.copy(body=s.region,
                     face=s.face?.takeIf { it.valid() } ?: t.face?.shift(dx,dy),
-                    pose=s.pose?.takeIf { it.valid() }, hits=t.hits+1, missed=0,
+                    pose=s.pose?.takeIf { it.valid() }, missed=0,
                     evidence=.72f*t.evidence+.28f*observation(s),
-                    vx=(.55f*t.vx+.45f*dx/dt(t)).coerceIn(-.65f,.65f),
-                    vy=(.55f*t.vy+.45f*dy/dt(t)).coerceIn(-.65f,.65f), lastMs=clockMs)
+                    vx=(.55f*t.vx+.45f*observedDx/observedDt).coerceIn(-.65f,.65f),
+                    vy=(.55f*t.vy+.45f*observedDy/observedDt).coerceIn(-.65f,.65f),
+                    lastObservedMs=clockMs, predictedMs=clockMs, observedBody=s.region)
             }
         }
         associate(true); associate(false)
@@ -133,34 +142,37 @@ internal class LoopSubjectTracker {
                 val id = nextId++
                 observations[id] = s
                 updated += Track(id,s.region,s.face?.takeIf { it.valid() },s.pose?.takeIf { it.valid() },
-                    1,0,observation(s),0f,0f,clockMs)
+                    0,observation(s),0f,0f,clockMs,clockMs,clockMs,s.region)
             }
         }
         // Retain brief occlusions without allowing a stale background dancer to take over.
-        for (t in remaining) if (t.missed < 2 && clockMs-t.lastMs <= 1600L) {
+        for (t in remaining) if (clockMs-t.lastObservedMs <= 1600L) {
             val dx = t.vx*dt(t); val dy = t.vy*dt(t)
             updated += t.copy(body=t.body.shift(dx,dy),face=t.face?.shift(dx,dy),
-                pose=t.pose?.shift(dx,dy),missed=t.missed+1,lastMs=clockMs)
+                pose=t.pose?.shift(dx,dy),missed=t.missed+1,predictedMs=clockMs)
         }
         tracks = updated.sortedByDescending { it.strength() }.take(24)
         val best = tracks.firstOrNull { it.missed == 0 }
         val lead = tracks.firstOrNull { it.id == leadId }
         val chosen = when {
-            lead == null -> best
+            lead == null -> { clearChallenge(); best }
             best == null || lead.id == best.id || best.strength() < lead.strength()*1.35f -> {
-                pendingId=null; pendingFrames=0; lead
+                clearChallenge(); lead
             }
             else -> {
-                pendingFrames = if (pendingId == best.id) pendingFrames+1 else 1
-                pendingId=best.id
-                if (pendingFrames >= 3) best else lead
+                if (pendingId == best.id) pendingFrames++ else {
+                    pendingId=best.id
+                    pendingFrames=1
+                    pendingSinceMs=clockMs
+                }
+                if (pendingFrames >= 2 && clockMs-pendingSinceMs >= 500L) best else lead
             }
         }
         observedLead = chosen?.let { observations[it.id] }
         if (chosen == null) {
             leadId=null; primary=null; focus=null; return null
         }
-        if (leadId != chosen.id) { pendingId=null; pendingFrames=0 }
+        if (leadId != chosen.id) clearChallenge()
         leadId = chosen.id
         primary = chosen.protected()
         focus = chosen.point()

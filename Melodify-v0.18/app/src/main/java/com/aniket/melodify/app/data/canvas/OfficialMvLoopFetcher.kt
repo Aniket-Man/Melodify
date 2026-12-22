@@ -341,19 +341,20 @@ class OfficialMvLoopFetcher @Inject constructor(
             if (!framing.usable) return null
             // Reject an extreme discontinuity instead of silently accepting a
             // preview whose final framing is fundamentally different.
-            if (options.seamless && validated.metrics.seam < .15f) return null
+            if (options.seamless && (!validated.boundary.motionMeasured || validated.metrics.seam < .15f)) return null
             if (framing.durationMs + 200L < decision.durationMs) return null
-            val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs,
-                preserveSourceCodec = true)
-                ?: return null
-            val exported = uri.path?.let(::File) ?: return null
             val shortSide = minOf(ctx.stream.width ?: 0, ctx.stream.height ?: 0)
-            if (shortSide > 0 && !keepsResolution(exported,shortSide)) {
-                exported.delete()
-                return null
-            }
-            LoopSceneAnalyzer.save(exported, framing, context = appContext,
-                useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
+            val uri = clips.prepareAuthorized(trackKey, Uri.fromFile(clip.file), clip.startMs, decision.durationMs,
+                preserveSourceCodec = true,
+                validateStaged = { file ->
+                    (shortSide <= 0 || keepsResolution(file,shortSide)) &&
+                        LoopSceneAnalyzer.validateExport(file,framing,options.seamless)
+                },
+                onPublished = { file ->
+                    LoopSceneAnalyzer.save(file, framing, context = appContext,
+                        useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
+                }) ?: return null
+            val exported = uri.path?.let(::File) ?: return null
             clips.confirmGenerated(trackKey, exported)
             return uri
         } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
