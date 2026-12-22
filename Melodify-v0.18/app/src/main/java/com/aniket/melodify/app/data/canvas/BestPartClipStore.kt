@@ -47,22 +47,30 @@ internal class BestPartClipStore(context: Context) {
             removableFolders().firstOrNull { (it.isDirectory || it.mkdirs()) && it.canWrite() } ?: internalFolder
         else internalFolder
 
-    suspend fun cached(trackKey: String): Uri? = io.withLock {
+    suspend fun cached(trackKey: String): Uri? = cachedFirst(listOf(trackKey))?.second
+
+    /** Read only published files; never queue behind a transcode, alignment or validation. */
+    suspend fun cachedFirst(trackKeys: List<String>, protect: Boolean = false): Pair<String, Uri>? =
         withContext(Dispatchers.IO) {
-            load(trackKey)?.let { Uri.fromFile(it) }
+            synchronized(filesGuard) {
+                trackKeys.firstNotNullOfOrNull { key ->
+                    load(key)?.let { file ->
+                        if (protect) pinned = file
+                        key to Uri.fromFile(file)
+                    }
+                }
+            }
         }
-    }
 
     /** Global generated-video cache budget, with the playing file protected from speculative eviction. */
-    suspend fun configureCacheLimit(cacheLimitMb: Int, keep: Uri? = null, removable: Boolean = false) = io.withLock {
-        withContext(Dispatchers.IO) {
+    suspend fun configureCacheLimit(cacheLimitMb: Int, keep: Uri? = null, removable: Boolean = false) =
+        withContext(Dispatchers.IO) { synchronized(filesGuard) {
             cacheLimitBytes = (cacheLimitMb.takeIf { it in LoopVideoSettings.CACHE_LIMITS_MB } ?: 512) * 1024L * 1024L
             preferRemovable = removable
             pinned = keep?.takeIf { it.scheme == "file" }?.path?.let(::File)
                 ?.takeIf { it.parentFile in availableFolders() }
             trim(null)
-        }
-    }
+        } }
 
     suspend fun align(source: Uri, reference: Uri, referenceStartMs: Long): Long? =
         io.withLock {
@@ -100,9 +108,11 @@ internal class BestPartClipStore(context: Context) {
         }
         return io.withLock {
             val temp = withContext(Dispatchers.IO) {
-                val folder = targetFolder(trackKey)
-                if (!folder.isDirectory && !folder.mkdirs()) return@withContext null
-                File(folder, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.partial.mp4")
+                synchronized(filesGuard) {
+                    val folder = targetFolder(trackKey)
+                    if (!folder.isDirectory && !folder.mkdirs()) return@synchronized null
+                    File(folder, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.partial.mp4")
+                }
             } ?: return@withLock null
             try {
                 val ready = withTimeout(90_000) {
@@ -114,12 +124,14 @@ internal class BestPartClipStore(context: Context) {
                 withContext(Dispatchers.IO) {
                     if (temp.length() !in 1L..MAX_CLIP_BYTES || !validateStaged(temp)) return@withContext null
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    val target = File(temp.parentFile, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
-                    if (!temp.renameTo(target)) return@withContext null
-                    target.setLastModified(System.currentTimeMillis())
-                    onPublished(target)
-                    trim(target)
-                    Uri.fromFile(target)
+                    synchronized(filesGuard) {
+                        val target = File(temp.parentFile, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
+                        if (!temp.renameTo(target)) return@synchronized null
+                        target.setLastModified(System.currentTimeMillis())
+                        onPublished(target)
+                        trim(target)
+                        Uri.fromFile(target)
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 null
@@ -145,13 +157,12 @@ internal class BestPartClipStore(context: Context) {
         .maxByOrNull { it.lastModified() }?.also { touchLoopAccess(it) }
 
     /** Called only after final resolution validation and framing publication. */
-    suspend fun confirmGenerated(trackKey: String, keep: File) = io.withLock {
-        withContext(Dispatchers.IO) {
+    suspend fun confirmGenerated(trackKey: String, keep: File) =
+        withContext(Dispatchers.IO) { synchronized(filesGuard) {
             if (trackKey.startsWith("mv-v") && keep in matchingClips(trackKey)) {
                 matchingClips(trackKey).filter { it != keep && it != pinned }.forEach { deleteGeneratedLoopFile(it) }
             }
-        }
-    }
+        } }
 
     private fun trim(keep: File?) = trimGeneratedLoopFiles(availableFolders(), cacheLimitBytes, setOfNotNull(keep, pinned))
 
@@ -208,6 +219,7 @@ internal class BestPartClipStore(context: Context) {
 
     private companion object {
         val io = Mutex()
+        val filesGuard = Any()
         const val MAX_START_MS = 8 * 60 * 60 * 1000L
         const val MAX_CLIP_BYTES = 64 * 1024 * 1024L
         private var cacheLimitBytes = 512 * 1024 * 1024L

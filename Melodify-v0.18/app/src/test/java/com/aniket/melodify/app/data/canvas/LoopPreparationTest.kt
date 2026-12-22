@@ -18,6 +18,31 @@ class LoopPreparationTest {
 
     private fun song(id: String) = PlayableTrack(id, "Artist", videoId = id)
 
+    @Test fun localLookupPrioritizesExactAndCompatibleOlderClipsWithoutChangingQuality() {
+        val key = "id|song"
+        val options = LoopFetchOptions(quality = 1080, engine = LoopEngineMode.HYBRID)
+        val keys = options.localCacheKeys(key)
+        assertThat(keys.take(2)).containsExactly("user|$key", options.cacheKey(key)).inOrder()
+        assertThat(keys).contains(options.classicalCacheKey(key) + "|ai-rank-v2|HYBRID")
+        assertThat(keys).contains(options.classicalCacheKey(key))
+        assertThat(keys.any { it.startsWith("mv-v") && !it.contains("|1080|") }).isFalse()
+        assertThat(options.copy(source = LoopVideoSource.SAVED_ONLY).localCacheKeys(key))
+            .containsExactly("user|$key", key).inOrder()
+    }
+
+    @Test fun publishedFramingReusesCompatibleSidecarButRejectsChangedBytes() {
+        val clip = File(folder.root, "loop.mp4").apply { writeBytes(ByteArray(64)) }
+        val plan = LoopFramingPlan(3000L, listOf(LoopFocusSample(0L, LoopFocus(.4f, .5f))),
+            usable = true, analysisMode = "classic")
+        LoopSceneAnalyzer.save(clip, plan)
+        val sidecar = File(clip.path + ".frame-v9-classic")
+        assertThat(sidecar.renameTo(File(clip.path + ".frame-v7-classic"))).isTrue()
+        assertThat(LoopSceneAnalyzer.publishedFraming(clip, "hybrid")?.analysisMode).isEqualTo("classic")
+        assertThat(LoopSceneAnalyzer.publishedFraming(clip, "hybrid")?.samples).isEqualTo(plan.samples)
+        clip.appendBytes(byteArrayOf(1))
+        assertThat(LoopSceneAnalyzer.publishedFraming(clip, "hybrid")).isNull()
+    }
+
     @Test fun actualQueueBeforeRecommendationsExcludesCurrentDuplicatesAndNonSongs() {
         val queue = listOf(song("now"), song("podcast").copy(mediaType = MediaType.PODCAST_EPISODE),
             song("local").copy(playbackUrl = "file:///x.mp3"), song("A"), song("A"), song("B"),

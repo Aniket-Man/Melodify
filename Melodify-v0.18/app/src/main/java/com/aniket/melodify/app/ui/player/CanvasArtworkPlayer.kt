@@ -565,7 +565,8 @@ internal fun SongLoopBackground(
     LaunchedEffect(canvas.url, analyze, settings.engine) {
         if (analyze && !analyzed) {
             plan = LoopSceneAnalyzer.analyze(file, context = context, useAi = settings.engine != LoopEngineMode.CLASSIC,
-                usePose = settings.engine == LoopEngineMode.ADVANCED)
+                usePose = settings.engine == LoopEngineMode.ADVANCED,
+                reusePublishedFraming = canvas.source == CanvasSource.OFFICIAL_MV)
             analyzed = true
         }
     }

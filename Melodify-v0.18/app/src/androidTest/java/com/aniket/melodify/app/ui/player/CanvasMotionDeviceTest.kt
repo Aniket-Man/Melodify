@@ -25,6 +25,12 @@ import com.aniket.melodify.app.data.canvas.LoopVideoSettings
 import com.aniket.melodify.app.data.canvas.LoopFramingMode
 import com.aniket.melodify.app.data.canvas.LoopSceneAnalyzer
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
+import com.aniket.melodify.app.data.canvas.BestPartClipStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import java.io.File
@@ -36,6 +42,34 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CanvasMotionDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun publishedClipDoesNotWaitForAnotherExportValidation() = runBlocking {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext
+        val key = java.util.UUID.randomUUID().toString()
+        val source = File(app.cacheDir, "cached-test-$key.mp4")
+        inst.context.assets.open("canvas-motion-fixture.mp4").use { input ->
+            source.outputStream().use { input.copyTo(it) }
+        }
+        val store = BestPartClipStore(app)
+        val published = requireNotNull(store.prepareAuthorized(key, Uri.fromFile(source), 0, 3000))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val staged = async {
+            store.prepareAuthorized("$key-next", Uri.fromFile(source), 0, 3000,
+                validateStaged = { entered.complete(Unit); release.await(); false })
+        }
+        try {
+            withTimeout(90_000) { entered.await() }
+            assertEquals(published, withTimeout(1500) { store.cached(key) })
+            assertNull(withTimeout(1500) { store.cached("$key-next") })
+        } finally {
+            release.complete(Unit)
+            staged.await()
+            source.delete()
+            published.path?.let { path -> File(path).delete(); File("$path.access").delete() }
+        }
+    }
 
     @Test
     fun portraitAlbumMotionRendersWhenLayoutDiffersFromIntendedRevealBounds() =

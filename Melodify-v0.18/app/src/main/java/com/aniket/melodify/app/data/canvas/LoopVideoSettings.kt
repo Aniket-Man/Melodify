@@ -25,6 +25,25 @@ data class LoopFetchOptions(
     fun classicalCacheKey(trackKey: String) = legacyCacheKey(trackKey).replaceFirst("mv-v5|","mv-v6|") + hardwareSuffix()
     fun cacheKey(trackKey: String) = classicalCacheKey(trackKey) +
         (if (engine == LoopEngineMode.CLASSIC) "" else "|ai-rank-v4|$engine")
+    /** Local hits must be considered before any provider or regeneration, including prior compatible engine revisions. */
+    internal fun localCacheKeys(trackKey: String): List<String> = buildList {
+        add("user|$trackKey")
+        val legacyUser = source == LoopVideoSource.SAVED_ONLY || (quality == 720 && durationSeconds == 10)
+        if (legacyUser) add(trackKey)
+        if (source != LoopVideoSource.SAVED_ONLY) {
+            add(cacheKey(trackKey))
+            val base = classicalCacheKey(trackKey)
+            if (engine != LoopEngineMode.CLASSIC) {
+                add("$base|ai-rank-v3|$engine")
+                add("$base|ai-rank-v2|$engine")
+            }
+            add(base)
+            add(legacyCacheKey(trackKey) + "|ai-rank-v1|$engine")
+            add(legacyCacheKey(trackKey))
+            add(legacyCacheKey(trackKey).replaceFirst("mv-v5|", "mv-v4|"))
+            add("mv-v2|$quality|$durationSeconds|$trackKey")
+        }
+    }.distinct()
     private fun hardwareSuffix() = if (experimentalHardwareAnalysis) "|hardware-preview-v1" else ""
     fun analysisKey(trackKey: String, videoId: String) = "decision-v8|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
 }

@@ -31,16 +31,30 @@ internal object LoopSceneAnalyzer {
     data class Inspection(val framing: LoopFramingPlan, val boundary: LoopBoundary, val metrics: LoopVisualMetrics)
 
     suspend fun analyze(file: File, startMs: Long = 0, requestedDuration: Long? = null,
-        context: Context? = null, useAi: Boolean = true, usePose: Boolean = false): LoopFramingPlan? =
+        context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
+        reusePublishedFraming: Boolean = false): LoopFramingPlan? =
         withContext(Dispatchers.IO) {
             val requestedMode = mode(context, useAi, usePose)
             val cacheable = startMs == 0L && requestedDuration == null
-            if (cacheable) read(cacheFile(file, requestedMode), file, requestedMode)?.let { return@withContext it }
+            if (cacheable) {
+                read(cacheFile(file, requestedMode), file, requestedMode)?.let { return@withContext it }
+                if (reusePublishedFraming) publishedFraming(file, requestedMode)?.let { return@withContext it }
+            }
             val plan = inspect(file, startMs, requestedDuration, false, context = context,
                 useAi = useAi, usePose = usePose)?.framing
             if (cacheable && plan != null) save(file, plan)
             plan
         }
+
+    /** These versions share the framing format. Only reuse on an already validated official export,
+     * never on a preview or new candidate. The file identity check still applies to every sidecar. */
+    internal fun publishedFraming(file: File, preferred: String): LoopFramingPlan? {
+        val modes = listOf(preferred, "hybrid", "advanced", "classic", "fallback").distinct()
+        for (version in listOf(CACHE_VERSION, 8, 7)) for (actual in modes) {
+            read(File(file.path + ".frame-v$version-$actual"), file, actual)?.let { return it }
+        }
+        return null
+    }
 
     /** Read small thumbnails only. Motion probes are required at fixed endpoints too. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
@@ -282,7 +296,7 @@ internal object LoopSceneAnalyzer {
     // Export and playback reuse the actual resulting mode, not an unavailable requested model.
     @Suppress("UNUSED_PARAMETER")
     fun save(file: File, plan: LoopFramingPlan, useAi: Boolean = true, usePose: Boolean = false, context: Context? = null) {
-        if (plan.analysisMode !in setOf("classic", "hybrid", "advanced")) return
+        if (plan.analysisMode !in setOf("classic", "hybrid", "advanced", "fallback")) return
         val cache = cacheFile(file, plan.analysisMode)
         runCatching {
             val temp = File.createTempFile("framing-", ".tmp", cache.parentFile)

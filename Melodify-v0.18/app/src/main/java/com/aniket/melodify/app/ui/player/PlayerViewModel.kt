@@ -503,6 +503,7 @@ class PlayerViewModel @Inject constructor(
     private var canvasJob: Job? = null
     private var loopRetryJob: Job? = null
     private var visualGeneration = 0L
+    private var activeLoopOptions: LoopFetchOptions? = null
     private val loopResolutionMutex = Mutex()
     private val loopAttempts = LoopPreparationAttempts(android.os.SystemClock::elapsedRealtime)
 
@@ -595,35 +596,26 @@ class PlayerViewModel @Inject constructor(
         }
 
 
+    private suspend fun cachedSongLoop(key: String, options: LoopFetchOptions, protect: Boolean = false): CanvasArtwork? {
+        val (matchedKey, uri) = clips.cachedFirst(options.localCacheKeys(key), protect) ?: return null
+        return if (matchedKey == "user|$key" || matchedKey == key) localLoop(uri)
+            else CanvasArtwork(url = uri.toString(), source = CanvasSource.OFFICIAL_MV)
+    }
+
     private suspend fun resolveSongLoop(
         key: String, track: PlayableTrack, loopOptions: LoopFetchOptions,
-        cellular: Boolean, onlineVisualsAllowed: Boolean,
+        cellular: Boolean, onlineVisualsAllowed: Boolean, protect: Boolean = false,
     ): CanvasArtwork? {
-        val saved = clips.cached("user|$key")
-        val legacy = if (loopOptions.source == LoopVideoSource.SAVED_ONLY ||
-            (loopOptions.quality == 720 && loopOptions.durationSeconds == 10)) clips.cached(key) else null
+        // Recheck after acquiring the generation gate: another request may have published a clip.
+        cachedSongLoop(key, loopOptions, protect)?.let { return it }
+        if (!onlineVisualsAllowed || loopOptions.source == LoopVideoSource.SAVED_ONLY) return null
         suspend fun spotify() = canvasRepository.canvasFor(track, cellularAllowed = cellular, kind = CanvasKind.SONG_LOOP)
-        suspend fun musicVideo(): CanvasArtwork? {
-            val cached = clips.cached(loopOptions.cacheKey(key))
-            if (cached != null) return CanvasArtwork(url = cached.toString(), source = CanvasSource.OFFICIAL_MV)
-            val old = (clips.cached(loopOptions.classicalCacheKey(key))
-                ?: clips.cached(loopOptions.legacyCacheKey(key) + "|ai-rank-v1|${loopOptions.engine}")
-                ?: clips.cached(loopOptions.legacyCacheKey(key))
-                ?: clips.cached(loopOptions.legacyCacheKey(key).replaceFirst("mv-v5|","mv-v4|"))
-                ?: clips.cached("mv-v2|${loopOptions.quality}|${loopOptions.durationSeconds}|$key"))
-                ?.let { CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV) }
-            return if (onlineVisualsAllowed) resolveMvLoop(key, track, loopOptions) ?: old else old
+        suspend fun musicVideo() = resolveMvLoop(key, track, loopOptions)
+        return when (loopOptions.source) {
+            LoopVideoSource.SAVED_ONLY -> null
+            LoopVideoSource.MUSIC_VIDEO_FIRST -> musicVideo() ?: spotify()
+            LoopVideoSource.AUTO, LoopVideoSource.CANVAS_FIRST -> spotify() ?: musicVideo()
         }
-        return saved?.let(::localLoop) ?: when (loopOptions.source) {
-            LoopVideoSource.SAVED_ONLY -> legacy?.let(::localLoop)
-            LoopVideoSource.MUSIC_VIDEO_FIRST -> musicVideo() ?: (if (onlineVisualsAllowed) spotify() else null)
-            LoopVideoSource.AUTO -> legacy?.let(::localLoop) ?:
-                clips.cached(loopOptions.cacheKey(key))?.let {
-                    CanvasArtwork(url = it.toString(), source = CanvasSource.OFFICIAL_MV)
-                } ?: (if (onlineVisualsAllowed) spotify() else null) ?: musicVideo()
-            LoopVideoSource.CANVAS_FIRST ->
-                (if (onlineVisualsAllowed) spotify() else null) ?: musicVideo()
-        } ?: legacy?.let(::localLoop)
     }
 
     private fun startPredictiveLoops() {
@@ -694,7 +686,8 @@ class PlayerViewModel @Inject constructor(
                                 val file = uri.path?.let { java.io.File(it) } ?: return@withLock false
                                 LoopSceneAnalyzer.analyze(file, context = appContext,
                                     useAi = options.engine != LoopEngineMode.CLASSIC,
-                                    usePose = options.engine == LoopEngineMode.ADVANCED)?.usable == true
+                                    usePose = options.engine == LoopEngineMode.ADVANCED,
+                                    reusePublishedFraming = artwork.source == CanvasSource.OFFICIAL_MV)?.usable == true
                             } else {
                                 CanvasCache.warmProgressive(appContext, artwork)
                             }
@@ -767,10 +760,15 @@ class PlayerViewModel @Inject constructor(
                 val onlineVisualsAllowed = cellular || !onCellular
                 val key = track?.let(::visualTrackKey)
                 val previous = _visuals.value
+                val keepLoop = previous.loop?.takeIf {
+                    previous.key == key && loopEnabled && activeLoopOptions == loopOptions &&
+                        Uri.parse(it.url).scheme == "file"
+                }
+                activeLoopOptions = loopOptions
                 canvasJob?.cancel()
                 loopRetryJob?.cancel()
                 loopRetryJob = null
-                _visuals.value = PlayerVisuals(key = key, loopResolved = !loopEnabled)
+                _visuals.value = PlayerVisuals(key = key, loop = keepLoop, loopResolved = !loopEnabled || keepLoop != null)
                 if (track == null || key == null || (!albumEnabled && !loopEnabled) ||
                     track.mediaType != com.aniket.melodify.app.playback.MediaType.SONG
                 ) return@collect
@@ -787,9 +785,11 @@ class PlayerViewModel @Inject constructor(
                             kind = CanvasKind.ALBUM_MOTION)
                         if (art != null && visualGeneration == generation && stillShowing(key)) _visuals.value = _visuals.value.copy(album = art)
                     }
-                    if (loopEnabled) launch {
-                        val loop = loopResolutionMutex.withLock {
-                            resolveSongLoop(key, track, loopOptions, cellular, onlineVisualsAllowed)
+                    if (loopEnabled && keepLoop == null) launch {
+                        // Foreground cache hits bypass both the speculative generation gate and network.
+                        val local = cachedSongLoop(key, loopOptions, protect = true)
+                        val loop = local ?: loopResolutionMutex.withLock {
+                            resolveSongLoop(key, track, loopOptions, cellular, onlineVisualsAllowed, protect = true)
                         }
                         if (visualGeneration == generation && stillShowing(key)) {
                             val existing = _visuals.value.loop
