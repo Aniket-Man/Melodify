@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Looper
+import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -31,7 +32,19 @@ import kotlin.coroutines.resume
 @OptIn(UnstableApi::class)
 internal class BestPartClipStore(context: Context) {
     private val app = context.applicationContext
-    private val folder = File(app.cacheDir, "best-part-loops-v1")
+    private val internalFolder = File(app.cacheDir, "best-part-loops-v1")
+    private fun removableFolders(): List<File> = app.externalCacheDirs.filterNotNull()
+        .filter { directory -> runCatching {
+            Environment.isExternalStorageRemovable(directory) &&
+                Environment.getExternalStorageState(directory) == Environment.MEDIA_MOUNTED
+        }.getOrDefault(false) }
+        .map { File(it, "best-part-loops-v1") }
+
+    private fun availableFolders(): List<File> = listOf(internalFolder) + removableFolders()
+    private fun targetFolder(trackKey: String): File =
+        if (preferRemovable && trackKey.startsWith("mv-v"))
+            removableFolders().firstOrNull { (it.isDirectory || it.mkdirs()) && it.canWrite() } ?: internalFolder
+        else internalFolder
 
     suspend fun cached(trackKey: String): Uri? = io.withLock {
         withContext(Dispatchers.IO) {
@@ -40,11 +53,12 @@ internal class BestPartClipStore(context: Context) {
     }
 
     /** Global generated-video cache budget, with the playing file protected from speculative eviction. */
-    suspend fun configureCacheLimit(cacheLimitMb: Int, keep: Uri? = null) = io.withLock {
+    suspend fun configureCacheLimit(cacheLimitMb: Int, keep: Uri? = null, removable: Boolean = false) = io.withLock {
         withContext(Dispatchers.IO) {
-            cacheLimitBytes = (cacheLimitMb.takeIf { it in LoopVideoSettings.CACHE_LIMITS_MB } ?: 1024) * 1024L * 1024L
+            cacheLimitBytes = (cacheLimitMb.takeIf { it in LoopVideoSettings.CACHE_LIMITS_MB } ?: 512) * 1024L * 1024L
+            preferRemovable = removable
             pinned = keep?.takeIf { it.scheme == "file" }?.path?.let(::File)
-                ?.takeIf { it.parentFile == folder }
+                ?.takeIf { it.parentFile in availableFolders() }
             trim(null)
         }
     }
@@ -83,6 +97,7 @@ internal class BestPartClipStore(context: Context) {
         }
         return io.withLock {
             val temp = withContext(Dispatchers.IO) {
+                val folder = targetFolder(trackKey)
                 if (!folder.isDirectory && !folder.mkdirs()) return@withContext null
                 File(folder, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.partial.mp4")
             } ?: return@withLock null
@@ -95,7 +110,7 @@ internal class BestPartClipStore(context: Context) {
                 if (!ready) return@withLock null
                 withContext(Dispatchers.IO) {
                     if (temp.length() !in 1L..MAX_CLIP_BYTES) return@withContext null
-                    val target = File(folder, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
+                    val target = File(temp.parentFile, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
                     if (!temp.renameTo(target)) return@withContext null
                     target.setLastModified(System.currentTimeMillis())
                     trim(target)
@@ -113,11 +128,27 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
-    private fun load(trackKey: String): File? = folder.listFiles { f ->
-        f.name.startsWith("${digest(trackKey)}-") && f.name.endsWith(".mp4") && !f.name.endsWith(".partial.mp4") && f.length() in 1L..MAX_CLIP_BYTES
-    }?.maxByOrNull { it.lastModified() }?.also { it.setLastModified(System.currentTimeMillis()) }
+    private fun matchingClips(trackKey: String): List<File> {
+        val prefix = "${digest(trackKey)}-"
+        return availableFolders().flatMap { folder -> folder.listFiles { f ->
+            f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".mp4") &&
+                !f.name.endsWith(".partial.mp4") && f.length() in 1L..MAX_CLIP_BYTES
+        }.orEmpty().toList() }
+    }
 
-    private fun trim(keep: File?) = trimGeneratedLoopFiles(folder, cacheLimitBytes, setOfNotNull(keep, pinned))
+    private fun load(trackKey: String): File? = matchingClips(trackKey)
+        .maxByOrNull { it.lastModified() }?.also { touchLoopAccess(it) }
+
+    /** Called only after final resolution validation and framing publication. */
+    suspend fun confirmGenerated(trackKey: String, keep: File) = io.withLock {
+        withContext(Dispatchers.IO) {
+            if (trackKey.startsWith("mv-v") && keep in matchingClips(trackKey)) {
+                matchingClips(trackKey).filter { it != keep && it != pinned }.forEach { deleteGeneratedLoopFile(it) }
+            }
+        }
+    }
+
+    private fun trim(keep: File?) = trimGeneratedLoopFiles(availableFolders(), cacheLimitBytes, setOfNotNull(keep, pinned))
 
     private fun downscaleTarget(source: Uri, maxQuality: Int): Int? {
         val cap = maxQuality.takeIf { it in LoopVideoSettings.QUALITIES } ?: 720
@@ -174,7 +205,8 @@ internal class BestPartClipStore(context: Context) {
         val io = Mutex()
         const val MAX_START_MS = 8 * 60 * 60 * 1000L
         const val MAX_CLIP_BYTES = 64 * 1024 * 1024L
-        private var cacheLimitBytes = 1024 * 1024 * 1024L
+        private var cacheLimitBytes = 512 * 1024 * 1024L
+        private var preferRemovable = false
         private var pinned: File? = null
 
         fun digest(key: String): String =
@@ -183,17 +215,38 @@ internal class BestPartClipStore(context: Context) {
 }
 
 /** Oldest generated clip first; an active player and a new export must remain readable. */
-internal fun trimGeneratedLoopFiles(folder: File, byteLimit: Long, protected: Set<File>) {
-    val files = folder.listFiles { file ->
+internal fun trimGeneratedLoopFiles(folder: File, byteLimit: Long, protected: Set<File>) =
+    trimGeneratedLoopFiles(listOf(folder), byteLimit, protected)
+
+/** Access is separate from the immutable content timestamp used by framing sidecars. */
+internal fun touchLoopAccess(file: File, now: Long = System.currentTimeMillis()) {
+    runCatching {
+        val marker = File(file.path + ".access")
+        if (!marker.exists()) marker.createNewFile()
+        marker.setLastModified(now)
+    }
+}
+
+private fun loopLastAccess(file: File): Long =
+    maxOf(file.lastModified(), File(file.path + ".access").lastModified())
+
+private fun deleteGeneratedLoopFile(file: File): Boolean {
+    if (!file.delete()) return false
+    File(file.path + ".access").delete()
+    file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
+    return true
+}
+
+internal fun trimGeneratedLoopFiles(folders: List<File>, byteLimit: Long, protected: Set<File>) {
+    val files = folders.distinct().flatMap { folder -> folder.listFiles { file ->
         file.isFile && file.name.endsWith(".mp4") && !file.name.endsWith(".partial.mp4")
-    }.orEmpty().sortedBy { it.lastModified() }
+    }.orEmpty().toList() }.sortedBy(::loopLastAccess)
     var bytes = files.sumOf { it.length() }
     for (file in files) {
         if (bytes <= byteLimit) break
         val len = file.length()
-        if (file !in protected && file.delete()) {
+        if (file !in protected && deleteGeneratedLoopFile(file)) {
             bytes -= len
-            folder.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
         }
     }
 }

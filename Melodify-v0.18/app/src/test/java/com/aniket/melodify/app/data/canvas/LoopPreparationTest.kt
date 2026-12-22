@@ -88,4 +88,32 @@ class LoopPreparationTest {
         assertThat(old.exists()).isFalse()
         assertThat(oldPlan.exists()).isFalse()
     }
+
+    @Test fun cacheAccessPreservesContentTimestampAndFramingSidecar() {
+        val old = File(folder.root, "old.mp4").apply { writeBytes(ByteArray(64)); setLastModified(1_000) }
+        val newer = File(folder.root, "new.mp4").apply { writeBytes(ByteArray(64)); setLastModified(2_000) }
+        val plan = File(folder.root, "old.mp4.frame-v7-hybrid").apply { writeText("frame data") }
+        val contentTime = old.lastModified()
+        touchLoopAccess(old, 3_000)
+        assertThat(old.lastModified()).isEqualTo(contentTime)
+        trimGeneratedLoopFiles(folder.root, 64, emptySet())
+        assertThat(old.exists()).isTrue()
+        assertThat(plan.exists()).isTrue()
+        assertThat(newer.exists()).isFalse()
+        trimGeneratedLoopFiles(folder.root, 0, emptySet())
+        assertThat(File(old.path + ".access").exists()).isFalse()
+        assertThat(plan.exists()).isFalse()
+    }
+
+    @Test fun sharedStorageLimitProtectsPlayingClipAcrossDirectories() {
+        val internal = folder.newFolder("internal")
+        val removable = folder.newFolder("removable")
+        val active = File(internal, "active.mp4").apply { writeBytes(ByteArray(64)); setLastModified(1_000) }
+        val oldest = File(removable, "unused.mp4").apply { writeBytes(ByteArray(64)); setLastModified(2_000) }
+        val fresh = File(removable, "fresh.mp4").apply { writeBytes(ByteArray(64)); setLastModified(3_000) }
+        trimGeneratedLoopFiles(listOf(internal, removable), 128, setOf(active))
+        assertThat(active.exists()).isTrue()
+        assertThat(oldest.exists()).isFalse()
+        assertThat(fresh.exists()).isTrue()
+    }
 }

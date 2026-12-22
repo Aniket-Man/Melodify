@@ -32,7 +32,7 @@ class LoopVideoPreferenceTest {
             val prefs = SettingsPreferences(dataStore, mockk<Context>(relaxed = true))
             assertThat(prefs.settings.first().loopVideoSettings.quality).isEqualTo(720)
             val saved = LoopVideoSettings(framing = LoopFramingMode.MANUAL, quality = 2160, zoom = 1.4f, horizontal = .4f,
-                engine = LoopEngineMode.ADVANCED, sourceQualityBoost = true, prefetchCount = 10, prefetchOverCellular = true, cacheLimitMb = 2048)
+                engine = LoopEngineMode.ADVANCED, sourceQualityBoost = true, prefetchCount = 10, prefetchOverCellular = true, cacheLimitMb = 2048, preferRemovableCache = true)
             prefs.setLoopVideoSettings(saved)
             val updated = withTimeout(5000) { prefs.settings.first { it.loopVideoSettings == saved } }
             assertThat(updated.loopVideoSettings).isEqualTo(saved)
@@ -46,6 +46,10 @@ class LoopVideoPreferenceTest {
     @Test fun olderLoopSettingsAndCacheKeysRemainCompatible() {
         val old = LoopVideoSettings.decode("SMART|720|1.0|0.0|0.0|0.45|true|20|AUTO|ARTWORK|BALANCED|true|true")
         assertThat(old).isEqualTo(LoopVideoSettings())
+        assertThat(old.cacheLimitMb).isEqualTo(512)
+        val explicit = old.copy(cacheLimitMb = 1024, preferRemovableCache = true)
+        assertThat(LoopVideoSettings.decode(explicit.encode())).isEqualTo(explicit)
+        assertThat(explicit.fetchOptions.cacheKey("id")).isEqualTo(old.fetchOptions.cacheKey("id"))
         assertThat(old.fetchOptions.legacyCacheKey("id")).isEqualTo("mv-v5|720|20|BALANCED|true|true|id")
         assertThat(old.copy(engine = LoopEngineMode.CLASSIC).fetchOptions.cacheKey("id"))
             .isEqualTo("mv-v6|720|20|BALANCED|true|true|id")

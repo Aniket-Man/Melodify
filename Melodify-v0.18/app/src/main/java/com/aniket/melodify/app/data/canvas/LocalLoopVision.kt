@@ -162,3 +162,43 @@ internal class LocalLoopVision private constructor(
         }
     }
 }
+
+/** Own one reusable IMAGE-mode detector session for a serialized loop generation.
+ * Switching pose mode releases the previous model set; failed modes are not repeatedly opened. */
+internal class LoopVisionSession(private val context: Context) : Closeable {
+    private var vision: LocalLoopVision? = null
+    private var mode: Boolean? = null
+    private val failed = mutableSetOf<Boolean>()
+
+    fun acquire(usePose: Boolean): LocalLoopVision {
+        check(usePose !in failed) { "Vision mode unavailable in this generation" }
+        vision?.takeIf { mode == usePose }?.let { return it }
+        close()
+        return try {
+            LocalLoopVision.open(context.applicationContext, usePose).also {
+                vision = it
+                mode = usePose
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            failed += usePose
+            throw error
+        } catch (error: LinkageError) {
+            failed += usePose
+            throw error
+        }
+    }
+
+    fun invalidate(usePose: Boolean) {
+        failed += usePose
+        if (mode == usePose) close()
+    }
+
+    override fun close() {
+        val active = vision
+        vision = null
+        mode = null
+        runCatching { active?.close() }
+    }
+}

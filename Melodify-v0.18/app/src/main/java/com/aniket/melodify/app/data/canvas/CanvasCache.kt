@@ -3,7 +3,6 @@ package com.aniket.melodify.app.data.canvas
 import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,7 @@ object CanvasCache {
         val maxBytes = 8L * 1024L * 1024L
         val http = DefaultHttpDataSource.Factory().setUserAgent(CANVAS_UA)
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(4_000).setReadTimeoutMs(4_000)
-        val source = dataSourceFactory(context, DefaultDataSource.Factory(context, http)).createDataSource()
+        val source = dataSourceFactory(context, http).createDataSource()
         try {
             val expected = source.open(DataSpec.Builder().setUri(uri).build())
             if (expected <= 0 || expected > maxBytes) return@withContext false

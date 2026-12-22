@@ -378,8 +378,8 @@ private fun buildCanvasExoPlayer(context: Context): ExoPlayer {
     val httpSource = DefaultHttpDataSource.Factory()
         .setUserAgent(CANVAS_UA)
         .setAllowCrossProtocolRedirects(true)
-    val upstream = DefaultDataSource.Factory(context, httpSource)
-    val cachedSource = CanvasCache.dataSourceFactory(context, upstream)
+    // Local generated files are already cached; wrap only HTTP to avoid copying them again.
+    val cachedSource = DefaultDataSource.Factory(context, CanvasCache.dataSourceFactory(context, httpSource))
 
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(cachedSource))

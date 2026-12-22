@@ -76,61 +76,69 @@ class OfficialMvLoopFetcher @Inject constructor(
             generationGate.withLock { withContext(Dispatchers.IO) {
                 val cacheKey = options.cacheKey(trackKey)
                 clips.cached(cacheKey)?.let { return@withContext it }
-                val bundle = syncedVideoRepository.resolveVideo(
-                    trackTitle = track.title,
-                    trackArtist = track.artist,
-                    videoId = track.videoId,
-                    expectedDurationMs = track.durationMs?.takeIf { it > 0L },
-                ).getOrNull() ?: return@withContext null
-                currentCoroutineContext().ensureActive()
-                val streams = loopVideoCandidates(bundle, maxQuality = if (options.sourceQualityBoost) 2160 else options.quality)
-                if (streams.isEmpty()) return@withContext null
-                val decisionKey = options.analysisKey(trackKey, bundle.videoId)
-                val cached = cachedDecision(decisionKey, options.durationMs)
-                val selections = if (cached != null) listOf(cached) else {
-                    // Probe with a low resolution rendition only; never download five HD clips.
-                    val preview = loopVideoCandidates(bundle, maxQuality = minOf(360, options.quality)).firstOrNull()
-                        ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
-                    coroutineScope {
-                        val heatJob = async { BestParts.heatmapFor(appContext, bundle.videoId) }
-                        val musicJob = async { musicHints(track, bundle, options.durationMs) }
-                        val previewCtx = preview?.let { readStream(it) }
-                        val heat = heatJob.await()
-                        val music = musicJob.await()
-                        if (previewCtx != null) {
-                            selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music)
-                        } else {
-                            // Still validate the single downloaded source clip before publication.
-                            val info = readStream(streams.first()) ?: return@coroutineScope emptyList<LoopCandidateDecision>()
-                            val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
-                                bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
-                                ?: return@coroutineScope emptyList<LoopCandidateDecision>()
-                            listOf(LoopCandidateDecision(anchor.startMs, options.durationMs, 0f))
+                val visionSession = LoopVisionSession(appContext)
+                try {
+                    val bundle = syncedVideoRepository.resolveVideo(
+                        trackTitle = track.title,
+                        trackArtist = track.artist,
+                        videoId = track.videoId,
+                        expectedDurationMs = track.durationMs?.takeIf { it > 0L },
+                    ).getOrNull() ?: return@withContext null
+                    currentCoroutineContext().ensureActive()
+                    val streams = loopVideoCandidates(bundle, maxQuality = if (options.sourceQualityBoost) 2160 else options.quality)
+                    if (streams.isEmpty()) return@withContext null
+                    val streamContexts = mutableMapOf<YouTubeVideoStream, StreamContext>()
+                    suspend fun contextFor(stream: YouTubeVideoStream): StreamContext? {
+                        if (stream.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) return null
+                        return streamContexts[stream] ?: readStream(stream)?.also { streamContexts[stream] = it }
+                    }
+                    val decisionKey = options.analysisKey(trackKey, bundle.videoId)
+                    val cached = cachedDecision(decisionKey, options.durationMs)
+                    val selections = if (cached != null) listOf(cached) else {
+                        // Probe with a low resolution rendition only; never download five HD clips.
+                        val preview = loopVideoCandidates(bundle, maxQuality = minOf(360, options.quality)).firstOrNull()
+                            ?: loopVideoCandidates(bundle, maxQuality = minOf(480, options.quality)).firstOrNull()
+                        coroutineScope {
+                            val heatJob = async { BestParts.heatmapFor(appContext, bundle.videoId) }
+                            val musicJob = async { musicHints(track, bundle, options.durationMs) }
+                            val previewCtx = preview?.let { contextFor(it) }
+                            val heat = heatJob.await()
+                            val music = musicJob.await()
+                            if (previewCtx != null) {
+                                selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession)
+                            } else {
+                                // Still validate the single downloaded source clip before publication.
+                                val info = contextFor(streams.first()) ?: return@coroutineScope emptyList<LoopCandidateDecision>()
+                                val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
+                                    bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
+                                    ?: return@coroutineScope emptyList<LoopCandidateDecision>()
+                                listOf(LoopCandidateDecision(anchor.startMs, options.durationMs, 0f))
+                            }
                         }
                     }
-                }
-                // Prefer requested source resolution, and try one independently
-                // ranked alternative if the first cannot pass final validation.
-                for (selected in selections.take(2)) for (stream in streams) {
-                    currentCoroutineContext().ensureActive()
-                    val loop = try {
-                        val ctx = readStream(stream) ?: continue
-                        val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
-                            else options.classicalCacheKey(trackKey)
-                        buildWinner(outputKey, ctx, selected, options)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(TAG, "Could not build loop from ${stream.itag}/${stream.height}p: ${error.message}")
-                        null
+                    // Prefer requested source resolution, and try one independently
+                    // ranked alternative if the first cannot pass final validation.
+                    for (selected in selections.take(2)) for (stream in streams) {
+                        currentCoroutineContext().ensureActive()
+                        val loop = try {
+                            val ctx = contextFor(stream) ?: continue
+                            val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
+                                else options.classicalCacheKey(trackKey)
+                            buildWinner(outputKey, ctx, selected, options, visionSession)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Could not build loop from ${stream.itag}/${stream.height}p: ${error.message}")
+                            null
+                        }
+                        if (loop != null) {
+                            if (selected.score > 0f && (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked))
+                                storeDecision(decisionKey, selected)
+                            return@withContext loop
+                        }
                     }
-                    if (loop != null) {
-                        if (selected.score > 0f && (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked))
-                            storeDecision(decisionKey, selected)
-                        return@withContext loop
-                    }
-                }
-                null
+                    null
+                } finally { visionSession.close() }
             } }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -160,7 +168,7 @@ class OfficialMvLoopFetcher @Inject constructor(
 
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
-        options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>,
+        options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>, visionSession: LoopVisionSession,
     ): List<LoopCandidateDecision> {
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
             options.durationMs, options.searchMode, music)
@@ -211,7 +219,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     try {
                         val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
                             options.seamless, deep = false, context = appContext, useAi = ai,
-                            aiSampleLimit = 10) ?: continue
+                            aiSampleLimit = 10, visionSession = visionSession) ?: continue
                         val decision = evaluate(anchor, analysis, useEvidence = false) ?: continue
                         val early = evaluate(anchor, analysis) ?: continue
                         if (decision.score > (winner?.score ?: -1f)) winner = decision
@@ -245,7 +253,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
                         options.durationMs, options.seamless, deep = true, context = appContext,
                         useAi = ai, usePose = options.engine == LoopEngineMode.ADVANCED,
-                        aiSampleLimit = sampleLimit) ?: continue
+                        aiSampleLimit = sampleLimit, visionSession = visionSession) ?: continue
                     if (ai && analysis.framing.analysisMode !in setOf("hybrid", "advanced")) continue
                     inspected++
                     val decision = evaluate(candidate.anchor, analysis) ?: continue
@@ -321,14 +329,14 @@ class OfficialMvLoopFetcher @Inject constructor(
         catch (_: Exception) { null }
     }
 
-    private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision, options: LoopFetchOptions): Uri? {
+    private suspend fun buildWinner(trackKey: String, ctx: StreamContext, decision: LoopCandidateDecision, options: LoopFetchOptions, visionSession: LoopVisionSession): Uri? {
         if (decision.startMs < 0L || decision.startMs > ctx.index.totalDurationMs - decision.durationMs) return null
         val plan = planFmp4Clip(ctx.index, decision.startMs, decision.durationMs, sourceBudget(ctx.stream)) ?: return null
         val clip = downloadWindow(ctx, plan) ?: return null
         try {
             val validated = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, decision.durationMs,
                 optimize=false, context=appContext, useAi=options.engine != LoopEngineMode.CLASSIC,
-                usePose=options.engine == LoopEngineMode.ADVANCED) ?: return null
+                usePose=options.engine == LoopEngineMode.ADVANCED, visionSession=visionSession) ?: return null
             val framing=validated.framing
             if (!framing.usable) return null
             // Reject an extreme discontinuity instead of silently accepting a
@@ -346,6 +354,7 @@ class OfficialMvLoopFetcher @Inject constructor(
             }
             LoopSceneAnalyzer.save(exported, framing, context = appContext,
                 useAi = options.engine != LoopEngineMode.CLASSIC, usePose = options.engine == LoopEngineMode.ADVANCED)
+            clips.confirmGenerated(trackKey, exported)
             return uri
         } finally { withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() } }
     }

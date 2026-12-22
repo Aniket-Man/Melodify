@@ -47,7 +47,8 @@ data class LoopVideoSettings(
     val prefetchRecommendations: Boolean = true,
     val prefetchCount: Int = 5,
     val prefetchOverCellular: Boolean = false,
-    val cacheLimitMb: Int = 1024,
+    val cacheLimitMb: Int = 512,
+    val preferRemovableCache: Boolean = false,
 ) {
     val fetchOptions get() = LoopFetchOptions(quality, durationSeconds, source, searchMode, seamless, beatAware, engine, sourceQualityBoost)
     fun normalized() = copy(
@@ -58,20 +59,20 @@ data class LoopVideoSettings(
         darkness = darkness.takeIf(Float::isFinite)?.coerceIn(0f, .8f) ?: .45f,
         durationSeconds = durationSeconds.takeIf { it in DURATIONS } ?: 20,
         prefetchCount = prefetchCount.takeIf { it in PREFETCH_COUNTS } ?: 5,
-        cacheLimitMb = cacheLimitMb.takeIf { it in CACHE_LIMITS_MB } ?: 1024,
+        cacheLimitMb = cacheLimitMb.takeIf { it in CACHE_LIMITS_MB } ?: 512,
     )
     fun encode(): String = with(normalized()) {
         listOf(framing.name, quality, zoom, horizontal, vertical, darkness,
             trackSubject, durationSeconds, source.name, fallback.name, searchMode.name, seamless, beatAware,
             engine.name, sourceQualityBoost, prefetchEnabled, prefetchRecommendations,
-            prefetchCount, prefetchOverCellular, cacheLimitMb).joinToString("|")
+            prefetchCount, prefetchOverCellular, cacheLimitMb, preferRemovableCache).joinToString("|")
     }
 
     companion object {
         val QUALITIES = listOf(360, 480, 720, 1080, 1440, 2160)
         val DURATIONS = listOf(6, 10, 15, 20)
         val PREFETCH_COUNTS = listOf(3, 5, 10)
-        val CACHE_LIMITS_MB = listOf(512, 1024, 2048, 5120)
+        val CACHE_LIMITS_MB = listOf(256, 512, 1024, 2048, 5120)
         fun decode(value: String?): LoopVideoSettings {
             val parts = value?.split('|') ?: return LoopVideoSettings()
             return runCatching {
@@ -89,7 +90,8 @@ data class LoopVideoSettings(
                     parts.getOrNull(16)?.toBooleanStrictOrNull() ?: true,
                     parts.getOrNull(17)?.toIntOrNull() ?: 5,
                     parts.getOrNull(18)?.toBooleanStrictOrNull() ?: false,
-                    parts.getOrNull(19)?.toIntOrNull() ?: 1024,
+                    parts.getOrNull(19)?.toIntOrNull() ?: 512,
+                    parts.getOrNull(20)?.toBooleanStrictOrNull() ?: false,
                 ).normalized()
             }.getOrDefault(LoopVideoSettings())
         }

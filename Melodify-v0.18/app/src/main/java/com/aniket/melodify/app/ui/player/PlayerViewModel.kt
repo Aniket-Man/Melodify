@@ -629,10 +629,10 @@ class PlayerViewModel @Inject constructor(
     private fun startPredictiveLoops() {
         viewModelScope.launch {
             combine(
-                settingsPreferences.settings.map { it.loopVideoSettings.cacheLimitMb }.distinctUntilChanged(),
+                settingsPreferences.settings.map { it.loopVideoSettings.let { settings -> settings.cacheLimitMb to settings.preferRemovableCache } }.distinctUntilChanged(),
                 _visuals.map { it.loop?.url }.distinctUntilChanged(),
             ) { limit, path -> limit to path }.collect { (limit, path) ->
-                clips.configureCacheLimit(limit, path?.let(Uri::parse))
+                clips.configureCacheLimit(limit.first, path?.let(Uri::parse), limit.second)
             }
         }
         viewModelScope.launch {

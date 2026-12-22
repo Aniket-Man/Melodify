@@ -46,7 +46,7 @@ internal object LoopSceneAnalyzer {
      * optimizing a low-resolution preview; exported loops need framing only. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
         context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
-        aiSampleLimit: Int? = null): Inspection? =
+        aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             var vision: LocalLoopVision? = null
@@ -68,7 +68,7 @@ internal object LoopSceneAnalyzer {
                 val tracker = LoopSubjectTracker()
                 val evidence = LoopAiEvidence(w.toFloat()/h, usePose)
                 if (actualMode != "classic" && context != null) {
-                    try { vision = LocalLoopVision.open(context.applicationContext, usePose) }
+                    try { vision = visionSession?.acquire(usePose) ?: LocalLoopVision.open(context.applicationContext, usePose) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (e: Exception) {
                         Log.w("LoopVision", "Model unavailable; using classical analysis", e)
@@ -114,11 +114,13 @@ internal object LoopSceneAnalyzer {
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (e: Exception) {
                                 Log.w("LoopVision", "Inference unavailable; using classical analysis", e)
-                                runCatching { vision?.close() }; vision = null; actualMode = "fallback"
+                                if (visionSession != null) visionSession.invalidate(usePose) else runCatching { vision?.close() }
+                                vision = null; actualMode = "fallback"
                                 detectSubjects(bitmap)
                             } catch (e: LinkageError) {
                                 Log.w("LoopVision", "Runtime unavailable; using classical analysis", e)
-                                runCatching { vision?.close() }; vision = null; actualMode = "fallback"
+                                if (visionSession != null) visionSession.invalidate(usePose) else runCatching { vision?.close() }
+                                vision = null; actualMode = "fallback"
                                 detectSubjects(bitmap)
                             }
                         }
@@ -201,7 +203,7 @@ internal object LoopSceneAnalyzer {
             } catch (_: Exception) {
                 null
             } finally {
-                runCatching { vision?.close() }
+                if (visionSession == null) runCatching { vision?.close() }
                 runCatching { retriever.release() }
             }
         } }

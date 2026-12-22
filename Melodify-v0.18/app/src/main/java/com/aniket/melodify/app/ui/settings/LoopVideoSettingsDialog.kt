@@ -146,6 +146,10 @@ internal fun LoopVideoSettingsDialog(
                 }
                 LoopChoices("Generated loop cache limit", LoopVideoSettings.CACHE_LIMITS_MB, draft.cacheLimitMb,
                     { if (it < 1024) "$it MB" else "${it / 1024} GB" }) { draft = draft.copy(cacheLimitMb = it) }
+                LoopChoices("Generated loop storage", listOf(false, true), draft.preferRemovableCache,
+                    { if (it) "Removable if available" else "Internal" }) { draft = draft.copy(preferRemovableCache = it) }
+                Text("New generated loops can use a mounted removable drive. Existing loops stay readable; the same cache limit applies across available locations.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { draft = LoopVideoSettings() }) { Text("Reset defaults") }
             }
         },
