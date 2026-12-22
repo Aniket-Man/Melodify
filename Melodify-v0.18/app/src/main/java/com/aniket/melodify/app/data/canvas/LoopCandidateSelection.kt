@@ -219,7 +219,8 @@ internal fun loopSemanticContrast(positive: List<Float>, negative: List<Float>):
     if (positive.isEmpty() || negative.isEmpty() || (positive+negative).any { !it.isFinite() }) return 0f
     val margin=positive.max()-negative.max()
     val deadzone=.025f
-    return (kotlin.math.sign(margin)*(kotlin.math.abs(margin)-deadzone).coerceAtLeast(0f)/.18f)
+    if (kotlin.math.abs(margin)<=deadzone) return 0f
+    return (kotlin.math.sign(margin)*(kotlin.math.abs(margin)-deadzone)/.18f)
         .coerceIn(-1f,1f)
 }
 
@@ -228,4 +229,12 @@ internal fun loopSemanticContrast(positive: List<Float>, negative: List<Float>):
 internal fun applyLoopSemanticScores(base: List<LoopCandidateDecision>, semantic: Map<Long,Float>): List<LoopCandidateDecision> {
     if (base.size<2 || base.any { semantic[it.startMs]?.isFinite()!=true }) return base
     return base.map { it.copy(score=(it.score + .04f*semantic.getValue(it.startMs).coerceIn(-1f,1f)).coerceIn(0f,1f)) }
+}
+
+/** With each candidate bounded to +/- .04, wider score gaps cannot change
+ * the chosen winner or its runner-up; avoid pointless neural work. */
+internal fun needsLoopSemanticComparison(base: List<LoopCandidateDecision>): Boolean {
+    if(base.size<2) return false
+    val ranked=base.sortedByDescending { it.score }
+    return ranked.zipWithNext().take(2).any { (a,b) -> a.score-b.score <= .080001f }
 }

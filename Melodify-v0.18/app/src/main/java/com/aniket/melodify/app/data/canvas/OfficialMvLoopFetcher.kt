@@ -276,7 +276,7 @@ class OfficialMvLoopFetcher @Inject constructor(
             // Apply semantic evidence only once all comparable finalists have passed existing geometry/seam checks.
             // An independent budget cannot steal earlier candidate-analysis time; incomplete inference is neutral.
             val semanticStarted = android.os.SystemClock.elapsedRealtime()
-            val semanticScores = if (useSemantic && fullyCompared && refined.size >= 2 &&
+            val semanticScores = if (useSemantic && fullyCompared && needsLoopSemanticComparison(refined) &&
                 refined.all { semanticSets[it.startMs]?.size == 3 }) {
                 try {
                     withTimeoutOrNull(6_000L) {

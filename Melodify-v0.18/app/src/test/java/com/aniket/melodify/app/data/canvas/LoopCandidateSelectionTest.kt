@@ -150,5 +150,8 @@ class LoopCandidateSelectionTest {
             .maxBy { it.score }.startMs).isEqualTo(0L)
         assertThat(loopSemanticContrast(listOf(.2f,.21f,.3f),listOf(.15f,.2f))).isGreaterThan(0f)
         assertThat(loopSemanticContrast(listOf(.2f),listOf(.21f))).isEqualTo(0f)
+        assertThat(needsLoopSemanticComparison(baseline)).isTrue()
+        assertThat(needsLoopSemanticComparison(listOf(clearWinner,second))).isFalse()
+        assertThat(needsLoopSemanticComparison(listOf(clearWinner,second,second.copy(startMs=16000,score=.68f)))).isTrue()
     }
 }
