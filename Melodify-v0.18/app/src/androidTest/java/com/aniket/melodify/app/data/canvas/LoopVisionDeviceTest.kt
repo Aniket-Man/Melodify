@@ -53,4 +53,17 @@ class LoopVisionDeviceTest {
             }
         } finally { bitmap.recycle() }
     }
+    @Test fun mobileClipImageOnlyUnderstandsRealAstronaut() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
+        try {
+            val frame=MobileClipFrame.capture(bitmap)
+            MobileClipLoopScorer.open(instrumentation.targetContext).use { scorer ->
+                val scores=scorer.similarities(frame)
+                assertTrue(scores.size==8 && scores.values.all(Float::isFinite))
+                assertTrue("astronaut should match person prompt over cat",scores.getValue("test_person")>scores.getValue("test_cat"))
+                assertTrue(scorer.score(frame) in -1f..1f)
+            }
+        } finally { bitmap.recycle() }
+    }
 }

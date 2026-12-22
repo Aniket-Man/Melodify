@@ -41,3 +41,14 @@ LiteRT 1.4.2: Apache License 2.0
 https://github.com/google-ai-edge/LiteRT
 The Melodify integration is an original implementation of the documented APIs.
 A copy of Apache License 2.0 is included in LICENSE-apache-2.0.txt.
+
+MobileCLIP2-S0 FP16 image encoder (finalist semantic scoring)
+Apple Inc. / MobileCLIP2; ONNX export by AX1Y2JP, revision 9971c65bae8897db04f882b936a382226caf84b5.
+https://huggingface.co/apple/MobileCLIP2-S0
+https://huggingface.co/AX1Y2JP/MobileCLIP2-S0-ONNX/tree/9971c65bae8897db04f882b936a382226caf84b5
+Apple Machine Learning Research Model is licensed under the Apple Machine Learning Research Model License Agreement. See LICENSE-MobileCLIP.txt; repository owner has stated additional permission for Melodify product integration.
+Image model SHA-256: 514949dbcafd6ba5b22795a9f9c3801adc8bc668de7bd7a9a1b5c8238f6f68fb
+Fixed prompt vector SHA-256: 8768effe980f40b1f34af73e8f50bc4fa90ba1d1a0a6f76dfde1418f037af300
+Text encoder SHA-256 (build preparation only; not in APK): acc13bc3824eea6ec0ae56d6ec3b8ba910d05aba8e54b61da19994f0016dcf52
+Tokenizer SHA-256 (build preparation only): d297d752c67fbf7a1248a461dc4c0505a92cc131a92142fd5b61dfa8911913ab
+Only fixed prompts and the image encoder are shipped. No artist recognition, text encoder or cloud inference.

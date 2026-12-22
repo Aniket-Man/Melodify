@@ -138,4 +138,17 @@ class LoopCandidateSelectionTest {
         assertThat(good.similarity).isGreaterThan(reversed.similarity)
         assertThat(unknown.similarity).isLessThan(good.similarity)
     }
+    @Test fun semanticEvidenceBreaksNearTiesButIsNeutralWhenIncomplete() {
+        val first=LoopCandidateDecision(0,6000,.70f,true)
+        val second=LoopCandidateDecision(8000,6000,.69f,true)
+        val baseline=listOf(first,second)
+        assertThat(applyLoopSemanticScores(baseline,mapOf(8000L to 1f))).isEqualTo(baseline)
+        val ranked=applyLoopSemanticScores(baseline,mapOf(0L to -.5f,8000L to .8f))
+        assertThat(ranked.maxBy { it.score }.startMs).isEqualTo(8000L)
+        val clearWinner=first.copy(score=.90f)
+        assertThat(applyLoopSemanticScores(listOf(clearWinner,second),mapOf(0L to -1f,8000L to 1f))
+            .maxBy { it.score }.startMs).isEqualTo(0L)
+        assertThat(loopSemanticContrast(listOf(.2f,.21f,.3f),listOf(.15f,.2f))).isGreaterThan(0f)
+        assertThat(loopSemanticContrast(listOf(.2f),listOf(.21f))).isEqualTo(0f)
+    }
 }

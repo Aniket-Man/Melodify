@@ -212,3 +212,20 @@ internal data class LoopCandidateDecision(val startMs: Long, val durationMs: Lon
 internal fun selectRankedLoop(coarse: LoopCandidateDecision?, deep: List<LoopCandidateDecision>,
     inspected: Int, expected: Int, ai: Boolean): LoopCandidateDecision? =
     if (ai && inspected != expected) coarse else deep.maxByOrNull { it.score } ?: coarse
+
+/** Symmetric bounded contrast; landscapes compete on the same terms as performers.
+ * A small margin is neutral rather than a confident artistic prediction. */
+internal fun loopSemanticContrast(positive: List<Float>, negative: List<Float>): Float {
+    if (positive.isEmpty() || negative.isEmpty() || (positive+negative).any { !it.isFinite() }) return 0f
+    val margin=positive.max()-negative.max()
+    val deadzone=.025f
+    return (kotlin.math.sign(margin)*(kotlin.math.abs(margin)-deadzone).coerceAtLeast(0f)/.18f)
+        .coerceIn(-1f,1f)
+}
+
+/** Do not reward the one candidate that happened to finish before a timeout.
+ * Keep music, composition and loops dominant; semantic confidence can break near ties. */
+internal fun applyLoopSemanticScores(base: List<LoopCandidateDecision>, semantic: Map<Long,Float>): List<LoopCandidateDecision> {
+    if (base.size<2 || base.any { semantic[it.startMs]?.isFinite()!=true }) return base
+    return base.map { it.copy(score=(it.score + .04f*semantic.getValue(it.startMs).coerceIn(-1f,1f)).coerceIn(0f,1f)) }
+}

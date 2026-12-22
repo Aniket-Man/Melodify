@@ -241,6 +241,8 @@ class OfficialMvLoopFetcher @Inject constructor(
             if (completeEarlyAi) winner = finalists.firstOrNull()?.early ?: winner
             // Compare like-for-like deep finalists; if incomplete retain the comparable early winner.
             val refined = mutableListOf<LoopCandidateDecision>()
+            val semanticSets = mutableMapOf<Long,List<MobileClipFrame>>()
+            val useSemantic = ai && options.searchMode != LoopSearchMode.FAST && finalists.size >= 2
             var inspected = 0
             val sampleLimit = when (options.searchMode) {
                 LoopSearchMode.FAST -> 10
@@ -251,20 +253,51 @@ class OfficialMvLoopFetcher @Inject constructor(
             withTimeoutOrNull(refinementBudget) {
                 for (candidate in finalists) {
                     currentCoroutineContext().ensureActive()
+                    val representatives = mutableListOf<MobileClipFrame>()
+                    val capture: ((android.graphics.Bitmap) -> Unit)? = if (useSemantic) { bitmap ->
+                        try { representatives.add(MobileClipFrame.capture(bitmap)) }
+                        catch (_: Exception) { /* Missing semantic evidence is neutral. */ }
+                        Unit
+                    } else null
                     val analysis = LoopSceneAnalyzer.inspect(candidate.clip.file, candidate.clip.startMs,
                         options.durationMs, options.seamless, deep = true, context = appContext,
                         useAi = ai, usePose = options.engine == LoopEngineMode.ADVANCED,
-                        aiSampleLimit = sampleLimit, visionSession = visionSession, hardwarePreview = options.experimentalHardwareAnalysis) ?: continue
+                        aiSampleLimit = sampleLimit, visionSession = visionSession, hardwarePreview = options.experimentalHardwareAnalysis,
+                        captureSemantic = capture) ?: continue
                     if (ai && analysis.framing.analysisMode !in setOf("hybrid", "advanced")) continue
                     inspected++
                     val decision = evaluate(candidate.anchor, analysis) ?: continue
                     refined += decision
+                    if (representatives.size == 3) semanticSets[decision.startMs] = representatives
                 }
             }
             val fullyCompared = finalists.isNotEmpty() && inspected == finalists.size
             if (fullyCompared && refined.isEmpty()) return emptyList()
-            val primary = selectRankedLoop(winner, refined, inspected, finalists.size, ai)
-            val comparable = if (fullyCompared) refined else finalists.map {
+            // Apply semantic evidence only once all comparable finalists have passed existing geometry/seam checks.
+            // An independent budget cannot steal earlier candidate-analysis time; incomplete inference is neutral.
+            val semanticStarted = android.os.SystemClock.elapsedRealtime()
+            val semanticScores = if (useSemantic && fullyCompared && refined.size >= 2 &&
+                refined.all { semanticSets[it.startMs]?.size == 3 }) {
+                try {
+                    withTimeoutOrNull(6_000L) {
+                        MobileClipLoopScorer.open(appContext).use { scorer ->
+                            refined.associate { decision ->
+                                val scores = semanticSets.getValue(decision.startMs).map { frame ->
+                                    currentCoroutineContext().ensureActive()
+                                    scorer.score(frame)
+                                }
+                                decision.startMs to scores.average().toFloat()
+                            }
+                        }
+                    }.orEmpty()
+                } catch (e: CancellationException) { throw e }
+                  catch (e: Exception) { Log.w("LoopVision","MobileCLIP unavailable; retaining baseline rank",e); emptyMap() }
+                  catch (e: LinkageError) { Log.w("LoopVision","MobileCLIP runtime unavailable",e); emptyMap() }
+            } else emptyMap()
+            if (useSemantic) Log.d("LoopVision", "semantic compared=${semanticScores.size}/${refined.size} elapsedMs=${android.os.SystemClock.elapsedRealtime()-semanticStarted}")
+            val ranked = applyLoopSemanticScores(refined, semanticScores)
+            val primary = selectRankedLoop(winner, ranked, inspected, finalists.size, ai)
+            val comparable = if (fullyCompared) ranked else finalists.map {
                 if (completeEarlyAi) it.early else it.coarse
             }
             return (listOfNotNull(primary) + comparable.sortedByDescending { it.score })

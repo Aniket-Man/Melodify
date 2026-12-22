@@ -45,7 +45,8 @@ internal object LoopSceneAnalyzer {
     /** Read small thumbnails only. Motion probes are required at fixed endpoints too. */
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
         context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
-        aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null, hardwarePreview: Boolean = false): Inspection? =
+        aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null, hardwarePreview: Boolean = false,
+        captureSemantic: ((Bitmap) -> Unit)? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             var vision: LocalLoopVision? = null
@@ -105,6 +106,8 @@ internal object LoopSceneAnalyzer {
                     ((minOf(duration, 20_000L)*fps/1000).toInt()+1).coerceIn(10, aiSampleLimit?.coerceIn(10,81) ?: 81)
                 } else if (deep) 16 else MAX_SAMPLES
                 val sampleTimes = (0 until count).map { (duration - 1) * it / (count - 1) }.toSet()
+                val semanticTimes = if (captureSemantic != null) listOf(count/4,count/2,count*3/4)
+                    .map { (duration-1)*it/(count-1) }.toSet() else emptySet()
                 val (startTimes, endTimes) = loopBoundaryTimes(duration, optimize, deep)
                 val probes = startTimes.mapNotNull { inwardLoopNeighbor(it,duration,true) } +
                     endTimes.mapNotNull { inwardLoopNeighbor(it,duration,false) }
@@ -137,6 +140,7 @@ internal object LoopSceneAnalyzer {
                         continue
                     }
                     val (current, faces) = try {
+                        if (time in semanticTimes) captureSemantic?.invoke(bitmap)
                         val observations = if (vision == null) detectSubjects(bitmap) else {
                             try { visionSession?.detect(bitmap,usePose) ?: vision!!.detect(bitmap) }
                             catch (cancelled: CancellationException) { throw cancelled }
