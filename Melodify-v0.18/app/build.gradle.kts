@@ -251,11 +251,22 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             val source = pinned.substringBeforeLast('|') to pinned.substringAfterLast('|')
             val out = dir.resolve(name)
             if (out.isFile && sha(out.readBytes()) == source.second) continue
-            val connection = URI.create(source.first).toURL().openConnection()
-            connection.connectTimeout = 30_000
-            connection.readTimeout = 60_000
             val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
-            val archive = connection.getInputStream().use { it.readNBytes(maxModelBytes + 1) }
+            var downloaded: ByteArray? = null
+            for (attempt in 1..3) {
+                try {
+                    println("Fetching pinned loop model $name (attempt $attempt/3)")
+                    val connection = URI.create(source.first).toURL().openConnection()
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 90_000
+                    downloaded = connection.getInputStream().use { it.readNBytes(maxModelBytes + 1) }
+                    break
+                } catch (error: java.io.IOException) {
+                    if (attempt == 3) throw error
+                    Thread.sleep(attempt * 5_000L)
+                }
+            }
+            val archive = checkNotNull(downloaded)
             require(archive.size <= maxModelBytes) { "Loop model exceeds size budget: $name" }
             val bytes = if (name == "movenet-lightning-int8.tflite") {
                 // Google's versioned Kaggle archive contains exactly one model, 4.tflite.
