@@ -1758,7 +1758,7 @@ class InnerTubeMusicApi @Inject constructor(
                 url = "$YOUTUBE_API/search?key=AIzaSyAO_FJ2SlqAz8GlBg1fA54p0wDE7Xk80mU&prettyPrint=false",
                 body = buildJsonObject {
                     put("context", context("WEB", "2.20261011.05.00", null))
-                    put("query", "$query official video")
+                    put("query", query.trim())
                 },
                 clientName = "WEB",
                 clientVersion = "2.20261011.05.00",
@@ -1770,7 +1770,11 @@ class InnerTubeMusicApi @Inject constructor(
         }.getOrNull()
 
         val webItems = fallbackRoot?.let(::parseSongRenderers).orEmpty()
-        (items + webItems).distinctBy { it.videoId }.filter { it.videoId.isNotBlank() }.take(limit * 2)
+        (items + webItems).filter { it.videoId.isNotBlank() }
+            .groupBy { it.videoId }.values.map { versions ->
+                versions.firstOrNull { it.officialMusicVideo }
+                    ?: versions.firstOrNull { it.verifiedUploader } ?: versions.first()
+            }.take(limit * 2)
     }
 
     /**

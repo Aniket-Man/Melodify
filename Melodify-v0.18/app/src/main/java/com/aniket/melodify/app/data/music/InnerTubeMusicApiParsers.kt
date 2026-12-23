@@ -103,7 +103,11 @@ internal fun InnerTubeMusicApi.parseVideoRenderer(renderer: JsonObject): YouTube
             ?: renderer.string("lengthSeconds")?.toIntOrNull()
         val thumbnails = renderer.obj("thumbnail")?.array("thumbnails")
         val artwork = thumbnails?.lastOrNull()?.asObject()?.string("url")?.highResolutionArtwork()
-        return YouTubeMusicTrack(videoId, title, artist, null, artwork, duration)
+        val verified = renderer.array("ownerBadges").orEmpty().any {
+            val style = it.asObject()?.obj("metadataBadgeRenderer")?.string("style")
+            style == "BADGE_STYLE_TYPE_VERIFIED" || style == "BADGE_STYLE_TYPE_VERIFIED_ARTIST"
+        }
+        return YouTubeMusicTrack(videoId, title, artist, null, artwork, duration, verifiedUploader = verified)
     }
 
     /** Home carousels use compact two-row cards. Only cards whose own
@@ -568,7 +572,17 @@ internal fun InnerTubeMusicApi.parseCardShelfSong(renderer: JsonObject): YouTube
         val (album, albumBrowseId) = extractAlbumMeta(subRuns)
         val duration = subRuns.mapNotNull { it.string("text") }.firstNotNullOfOrNull(::parseDuration)
         val artwork = extractThumbnailsUrl(renderer)
-        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId)
+        val watchEndpoints = listOf(
+            renderer.obj("navigationEndpoint")?.obj("watchEndpoint"),
+            titleRuns?.firstOrNull()?.asObject()?.obj("navigationEndpoint")?.obj("watchEndpoint"),
+        )
+        val official = watchEndpoints.any { endpoint ->
+            endpoint?.string("videoId") == videoId &&
+                endpoint?.obj("watchEndpointMusicSupportedConfigs")?.obj("watchEndpointMusicConfig")
+                    ?.string("musicVideoType") == "MUSIC_VIDEO_TYPE_OMV"
+        }
+        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId,
+            officialMusicVideo = official)
     }
 
 internal fun InnerTubeMusicApi.parseTwoRowSong(renderer: JsonObject): YouTubeMusicTrack? {

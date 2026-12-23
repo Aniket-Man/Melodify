@@ -71,7 +71,7 @@ fun StaticArtworkHero(
     androidx.compose.runtime.LaunchedEffect(animateCover, source.value, useDepth) {
         val bitmap = source.value ?: return@LaunchedEffect
         if (!animateCover || !useDepth) return@LaunchedEffect
-        kotlinx.coroutines.delay(1800L)
+        kotlinx.coroutines.delay(600L)
         try {
             focus.value = CoverDepth.focus(context.applicationContext, displayUrl, bitmap)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -123,16 +123,28 @@ internal fun Modifier.coverMotion(active: Boolean, key: String?, focus: LoopFocu
     val phase = remember(key) { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(phase) {
         phase.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(16000,
+            animation = androidx.compose.animation.core.tween(8000,
                 easing = androidx.compose.animation.core.LinearEasing),
         ))
     }
+    val focusX = androidx.compose.animation.core.animateFloatAsState(focus.x, androidx.compose.animation.core.tween(650), label = "coverFocusX")
+    val focusY = androidx.compose.animation.core.animateFloatAsState(focus.y, androidx.compose.animation.core.tween(650), label = "coverFocusY")
     return graphicsLayer {
-        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(focus.x, focus.y)
-        val angle = phase.value * 2.0 * Math.PI
-        val drift = ((1.0 - kotlin.math.cos(angle)) * .5).toFloat()
-        scaleX = 1f + .018f * drift
-        scaleY = scaleX
-        translationX = size.width * .004f * drift * kotlin.math.sin(angle).toFloat()
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(focusX.value, focusY.value)
+        val motion = coverMotionTransform(phase.value)
+        scaleX = motion.scale
+        scaleY = motion.scale
+        translationX = size.width * motion.x
     }
+}
+
+internal data class CoverMotionTransform(val scale: Float, val x: Float)
+
+/** Smooth periodic trajectory: no discontinuity at the loop seam. Translation stays
+ * inside the available zoom overscan even for an off-center depth-guided pivot. */
+internal fun coverMotionTransform(phase: Float): CoverMotionTransform {
+    val angle = phase * 2.0 * Math.PI
+    val drift = ((1.0 - kotlin.math.cos(angle)) * .5).toFloat()
+    return CoverMotionTransform(1f + .075f * drift,
+        .014f * drift * kotlin.math.sin(angle).toFloat())
 }

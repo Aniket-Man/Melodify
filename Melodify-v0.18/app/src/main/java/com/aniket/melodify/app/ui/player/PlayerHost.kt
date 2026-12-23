@@ -913,6 +913,9 @@ internal fun ExpandedPlayer(
             loopVideoSettings = settings.loopVideoSettings,
             onPickSongLoop = pickLoop.takeIf { currentTrack?.mediaType == MediaType.SONG && settings.songLoopEnabled },
             canvasEnabled = settings.canvasEnabled || settings.songLoopEnabled,
+            animateCoverEnabled = if (settings.songLoopEnabled)
+                settings.loopVideoSettings.fallback == com.aniket.melodify.app.data.canvas.LoopVideoFallback.ARTWORK
+            else settings.canvasEnabled,
             canvasFullBleedEnabled = settings.canvasFullBleed,
             canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
             currentTab = currentTab,

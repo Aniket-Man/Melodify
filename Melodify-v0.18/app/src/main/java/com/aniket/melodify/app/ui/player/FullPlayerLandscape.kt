@@ -615,6 +615,9 @@ internal fun LandscapeArtworkPane(
     fullBleed: Boolean,
     modifier: Modifier = Modifier,
     bitChordVideo: Boolean = false,
+    animateCover: Boolean = false,
+    useDepth: Boolean = false,
+    loopCoverage: Float = 0f,
 ) {
     val textContext = LocalContext.current
 
@@ -798,6 +801,9 @@ internal fun LandscapeArtworkPane(
                         player = player,
                         canvas = canvas,
                         resolvedArtworkUrl = resolvedArtworkUrl,
+                        animateCover = animateCover,
+                        useDepth = useDepth,
+                        loopCoverage = loopCoverage,
                         isVideoActive = isVideoActive,
                         pausedForTransition = shownDismissY > 1f,
                         onCloseVideo = onCloseVideo,
@@ -812,7 +818,7 @@ internal fun LandscapeArtworkPane(
                     val sleeveSize = (minOf(maxWidth, maxHeight) * 0.84f).coerceAtMost(560.dp)
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f * (1f - loopCoverage)),
                         tonalElevation = 6.dp,
                         shadowElevation = if (state.isPlaying) 28.dp else 12.dp,
                         modifier = Modifier
@@ -828,6 +834,9 @@ internal fun LandscapeArtworkPane(
                             player = player,
                             canvas = canvas,
                             resolvedArtworkUrl = resolvedArtworkUrl,
+                            animateCover = animateCover,
+                            useDepth = useDepth,
+                            loopCoverage = loopCoverage,
                             isVideoActive = false,
                             pausedForTransition = shownDismissY > 1f,
                             onCloseVideo = onCloseVideo,
@@ -944,6 +953,9 @@ private fun LandscapeArtworkContent(
     resolvedArtworkUrl: String?,
     isVideoActive: Boolean,
     pausedForTransition: Boolean,
+    animateCover: Boolean,
+    useDepth: Boolean,
+    loopCoverage: Float,
     onCloseVideo: () -> Unit,
     onEnterFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -966,7 +978,9 @@ private fun LandscapeArtworkContent(
         embeddedUrl = track.artworkUrl,
         resolvedUrl = resolvedArtworkUrl,
         bottomFade = 0f,
-        alpha = if (canvasCover >= 0.95f) 0f else (1f - canvasCover).coerceIn(0f, 1f),
+        alpha = (if (canvasCover >= 0.95f) 0f else (1f - canvasCover).coerceIn(0f, 1f)) * (1f - loopCoverage),
+        animateCover = animateCover,
+        useDepth = useDepth,
         modifier = modifier,
     )
     if (canvas != null) {

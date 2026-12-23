@@ -13,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -180,6 +184,8 @@ class SyncedVideoRepository @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) {
     private val cache = ConcurrentHashMap<String, CachedVideoBundle>()
+    private val musicBrainzGate = Mutex()
+    private var lastMusicBrainzCall = 0L
     private val savedMatches by lazy { appContext.getSharedPreferences(VIDEO_MATCH_PREFS_NAME, Context.MODE_PRIVATE) }
     private val introHints = android.util.LruCache<String, Long>(MAX_SAVED_MATCHES)
     private val envelopeReader by lazy { AudioEnvelopeReader(http, appContext.cacheDir) }
@@ -329,9 +335,9 @@ class SyncedVideoRepository @Inject constructor(
         innerTube.resolveVideoStreamBundle(videoId, avoidClientName)
             ?: throw IllegalStateException("No playable video stream found for $videoId")
 
-    // Manual video playback may use search. Automatic backgrounds require a native OMV link.
+    // Automatic backgrounds use a native OMV link or independently verified search metadata.
     internal suspend fun officialLoop(title: String, artist: String, id: String?, duration: Long?): SyncedVideoStreamBundle? {
-        if (id.isNullOrBlank() || artist.isBlank() || duration == null || duration <= 0L) return null
+        if (title.isBlank() || artist.isBlank() || artist.equals("Unknown artist", true)) return null
         val target = findOfficialVideoId(title, artist, id, duration, strict = true) ?: return null
         return getVideoBundle(target, null).takeIf { it.videoId == target }
     }
@@ -475,7 +481,7 @@ class SyncedVideoRepository @Inject constructor(
                     wantedArtist = trackArtist,
                     expectedDurationMs = expectedDurationMs,
                 )
-                if (verified && (!strict || acceptsLoopVersion(details?.title.orEmpty(), details?.durationSeconds?.toLong(), expectedDurationMs))) {
+                if (verified && (!strict || acceptsLoopVersion(details?.title.orEmpty(), details?.durationSeconds?.toLong(), expectedDurationMs)) && (!strict || hasPlayableOfficialVideo(counterpartId))) {
                     Log.i(TAG, "Found verified Tier 1 official video for '$trackTitle': $counterpartId (${details?.title.orEmpty()})")
                     return@withContext counterpartId
                 }
@@ -486,7 +492,6 @@ class SyncedVideoRepository @Inject constructor(
             }
         }
 
-        if (strict) return@withContext null
         // Tier 2: Verified Innertube search fallback
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
@@ -500,7 +505,10 @@ class SyncedVideoRepository @Inject constructor(
 
             ensureActive()
             val candidates = videoResults.filter { candidate ->
-                candidate.videoId.isNotBlank() && isSameSongVideo(
+                candidate.videoId.isNotBlank() && (!strict || acceptsOfficialSearch(
+                    candidate.title, candidate.artist, candidate.durationSeconds, cleanTitle, cleanArtist,
+                    expectedDurationMs, candidate.officialMusicVideo, candidate.verifiedUploader,
+                )) && isSameSongVideo(
                     candidateTitle = candidate.title,
                     candidateChannel = candidate.artist,
                     candidateSeconds = candidate.durationSeconds,
@@ -512,7 +520,7 @@ class SyncedVideoRepository @Inject constructor(
             if (candidates.isEmpty()) continue
 
             val scored = candidates.mapNotNull { track ->
-                val score = scoreVideoCandidate(
+                val score = if (strict && track.officialMusicVideo) 150 else scoreVideoCandidate(
                     candidateTitle = track.title,
                     candidateArtist = track.artist,
                     candidateDurationSec = track.durationSeconds,
@@ -523,13 +531,87 @@ class SyncedVideoRepository @Inject constructor(
                 track to if (track.videoId == audioTrackVideoId) score + 10 else score
             }.sortedByDescending { it.second }
 
-            val best = scored.firstOrNull { it.second >= MIN_VIDEO_CANDIDATE_SCORE }?.first
-            if (best != null) {
-                Log.i(TAG, "Found Tier 2 official video for '$trackTitle': ${best.videoId} (${best.title}; ${best.artist}) score=${scored.first().second}")
+            for ((best, score) in scored.filter { it.second >= MIN_VIDEO_CANDIDATE_SCORE }.take(if (strict) 3 else 1)) {
+                if (strict && !hasPlayableOfficialVideo(best.videoId)) continue
+                Log.i(TAG, "Found Tier 2 official video for '$trackTitle': ${best.videoId} (${best.title}; ${best.artist}) score=$score")
                 return@withContext best.videoId
             }
         }
+        if (strict) {
+            val linked = withTimeoutOrNull(12_000L) { searchMusicBrainzVideo(cleanTitle, cleanArtist, expectedDurationMs) }
+            if (linked != null && hasPlayableOfficialVideo(linked)) return@withContext linked
+            Log.i(TAG, "No verified official video found; using original cover")
+        }
         null
+    }
+
+    private suspend fun musicBrainzJson(path: String, parameters: Map<String, String>): org.json.JSONObject? {
+        val url = HttpUrl.Builder().scheme("https").host("musicbrainz.org")
+            .addPathSegments("ws/2/$path").addQueryParameter("fmt", "json").apply {
+                parameters.forEach { (key, value) -> addQueryParameter(key, value) }
+            }.build()
+        return musicBrainzGate.withLock {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - lastMusicBrainzCall
+            if (elapsed < 1100L) delay(1100L - elapsed)
+            lastMusicBrainzCall = android.os.SystemClock.elapsedRealtime()
+            val request = okhttp3.Request.Builder().url(url)
+                .header("User-Agent", "Melodify/5.8.1 (https://github.com/Aniket-Man/Melodify)")
+                .build()
+            val body = withTimeoutOrNull(4_000L) { http.newCall(request).awaitSuccessfulBodyOrNull() }
+                ?: return@withLock null
+            runCatching { org.json.JSONObject(body) }.getOrNull()
+        }
+    }
+
+    /** Cross-catalog discovery, inspired by MVidarr. Catalog links are leads,
+     * never authorization: the supported provider must independently confirm OMV. */
+    private suspend fun searchMusicBrainzVideo(title: String, artist: String, duration: Long?): String? {
+        fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val query = "recording:" + quoted(title) + " AND artist:" + quoted(artist) + " AND video:true"
+        val result = musicBrainzJson("recording", mapOf("query" to query, "limit" to "5")) ?: return null
+        val recordings = result.optJSONArray("recordings") ?: return null
+        for (i in 0 until recordings.length()) {
+            val recording = recordings.optJSONObject(i) ?: continue
+            if (!recording.optBoolean("video") || TextMatch.normalize(recording.optString("title")) != TextMatch.normalize(title)) continue
+            val credits = recording.optJSONArray("artist-credit") ?: continue
+            val matches = (0 until credits.length()).any { index ->
+                val credit = credits.optJSONObject(index)
+                val name = credit?.optString("name").orEmpty()
+                artist.split(ARTIST_SEPARATOR).any { TextMatch.normalize(it) == TextMatch.normalize(name) && name.isNotBlank() }
+            }
+            if (!matches || !acceptsLoopVersion(recording.optString("title"), recording.optLong("length", 0L) / 1000L, duration)) continue
+            val mbid = recording.optString("id")
+            if (!Regex("^[a-fA-F0-9-]{36}$").matches(mbid)) continue
+            val relations = musicBrainzJson("recording/$mbid", mapOf("inc" to "url-rels"))
+                ?.optJSONArray("relations") ?: continue
+            for (index in 0 until relations.length()) {
+                val resource = relations.optJSONObject(index)?.optJSONObject("url")?.optString("resource").orEmpty()
+                val uri = runCatching { java.net.URI(resource) }.getOrNull() ?: continue
+                if (uri.scheme != "https" && uri.scheme != "http") continue
+                if (uri.host?.lowercase() !in setOf("youtube.com", "www.youtube.com", "music.youtube.com", "youtu.be")) continue
+                val id = extractYoutubeVideoId(resource) ?: continue
+                val official = try { innerTube.findCounterpartVideoId(id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (official != id) continue
+                val details = try { innerTube.fetchSongDetails(id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (details != null && acceptsOfficialSearch(details.title, details.artist, details.durationSeconds,
+                    title, artist, duration, officialMusicVideo = true, verifiedUploader = false)) {
+                    Log.i(TAG, "Found MusicBrainz-linked, provider-confirmed official music video")
+                    return id
+                }
+            }
+            break
+        }
+        return null
+    }
+
+    private suspend fun hasPlayableOfficialVideo(id: String): Boolean = try {
+        val bundle = getVideoBundle(id, null)
+        bundle.videoId == id && bundle.availableStreams.isNotEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.i(TAG, "Verified video stream unavailable; trying another candidate")
+        false
     }
 
     internal suspend fun fetchIntroOffsetMs(videoId: String): Long? {
@@ -584,11 +666,38 @@ class SyncedVideoRepository @Inject constructor(
 }
 
 private val alternateVersion = Regex(
-    """\b(remix|rmx|mash[ -]?up|fan[ -]?(made|edit)|edit(ed)?|slowed|reverb|sped[ -]?up|nightcore|cover|lyrics?|lyrical|visuali[sz]er|karaoke|reaction|audio[ -]?only|teaser|trailer)\b""",
+    """\b(remix|rmx|mash[ -]?up|fan[ -]?(made|edit)|edit(ed)?|slowed|reverb|sped[ -]?up|nightcore|cover|lyrics?|lyrical|visuali[sz]er|karaoke|reaction|audio|topic|teaser|trailer|live|concert|performance|shorts?|bts|behind[ -]the[ -]scenes)\b""",
     RegexOption.IGNORE_CASE,
 )
 
 internal fun acceptsLoopVersion(title: String, seconds: Long?, expectedMs: Long?): Boolean =
-    title.isNotBlank() && seconds != null && seconds > 0 && expectedMs != null && expectedMs > 0 &&
+    title.isNotBlank() && seconds != null && seconds > 0 &&
         !alternateVersion.containsMatchIn(title) &&
-        kotlin.math.abs(seconds * 1000L - expectedMs) <= (expectedMs / 12).coerceIn(4000L, 18000L)
+        (expectedMs == null || expectedMs <= 0L ||
+            kotlin.math.abs(seconds * 1000L - expectedMs) <= (expectedMs / 5).coerceIn(20_000L, 60_000L))
+
+/** Search cannot infer official provenance from a title alone. Use the provider's OMV
+ * classification or verified uploader badge, plus a same-recording metadata gate. */
+internal fun acceptsOfficialSearch(
+    title: String, channel: String, seconds: Int?, wantedTitle: String, wantedArtist: String,
+    expectedMs: Long?, officialMusicVideo: Boolean, verifiedUploader: Boolean,
+): Boolean {
+    if (!acceptsLoopVersion(title, seconds?.toLong(), expectedMs)) return false
+    val normalizedTitle = TextMatch.normalize(title)
+    val expectedTitle = TextMatch.normalize(wantedTitle)
+    if (expectedTitle.isBlank() || " $expectedTitle " !in " $normalizedTitle ") return false
+    if (!TextMatch.isSameTake(title, wantedTitle, wantedArtist, channel)) return false
+    if (UNRELATED_UPLOAD_WORDS.any { it in normalizedTitle.split(' ') && it !in expectedTitle.split(' ') }) return false
+    fun compact(value: String) = TextMatch.normalize(value).replace(" ", "")
+    val uploader = compact(channel)
+    val artists = wantedArtist.split(ARTIST_SEPARATOR).map(::compact).filter { it.length >= 3 }
+    val artistChannel = artists.any { uploader == it || uploader == it + "vevo" || uploader == it + "official" }
+    val artistInTitle = artists.any { it in compact(title) }
+    if (officialMusicVideo) return artistChannel || artists.any { it in uploader } || artistInTitle
+    if (!verifiedUploader) return false
+    val label = LABEL_CHANNELS.any { uploader == it || uploader == it + "official" ||
+        (it.length >= 5 && uploader.startsWith(it)) }
+    val explicitVideo = listOf("official music video", "official video", "music video", "video song", "full video")
+        .any { it in normalizedTitle }
+    return explicitVideo && (artistChannel || (label && artistInTitle))
+}

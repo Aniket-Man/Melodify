@@ -394,6 +394,7 @@ internal fun FullPlayer(
     loopVideoSettings: com.aniket.melodify.app.data.canvas.LoopVideoSettings = com.aniket.melodify.app.data.canvas.LoopVideoSettings(),
     onPickSongLoop: (() -> Unit)? = null,
     canvasEnabled: Boolean = true,
+    animateCoverEnabled: Boolean = canvasEnabled,
     canvasFullBleedEnabled: Boolean = true,
     canvasGradientBlurEnabled: Boolean = false,
     currentTab: FullPlayerTab,
@@ -496,7 +497,7 @@ internal fun FullPlayer(
     val referencePlayer = bitChordPortrait && !showSyncedVideo
     val showFullBleed = bookActions == null && canvasFullBleedEnabled && (!bitChordPortrait || isCanvasActive) && !showSyncedVideo && !fullBleedBlocked
     val loopCoversArtwork = songLoopCoverage >= .98f && currentTab == FullPlayerTab.NOW_PLAYING && !showSyncedVideo
-    val animateSongCover = canvasEnabled && state.isPlaying && windowActive && !showSyncedVideo &&
+    val animateSongCover = animateCoverEnabled && state.isPlaying && windowActive && !showSyncedVideo &&
         currentTab == FullPlayerTab.NOW_PLAYING && !loopCoversArtwork && bookActions == null &&
         track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG
     val showSleeveCanvas = isCanvasActive && !showFullBleed && !showSyncedVideo && !loopCoversArtwork
@@ -1729,6 +1730,9 @@ internal fun FullPlayer(
                                         },
                                         onEnterFullscreen = { isVideoFullscreen = true },
                                         fullBleed = canvasFullBleedEnabled,
+                                        animateCover = animateSongCover,
+                                        useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
+                                        loopCoverage = songLoopCoverage,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }

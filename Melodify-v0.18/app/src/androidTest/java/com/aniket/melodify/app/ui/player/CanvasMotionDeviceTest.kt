@@ -15,6 +15,15 @@ import com.aniket.melodify.app.data.canvas.LoopRegion
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,6 +51,47 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CanvasMotionDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun originalCoverLayerActuallyMovesWithoutAnotherImage() {
+        val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until 96) for (x in 0 until 96) {
+            bitmap.setPixel(x, y, if ((x / 8 + y / 8) % 2 == 0) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                Box(Modifier.size(160.dp).clipToBounds().testTag("original-cover")) {
+                    Image(bitmap.asImageBitmap(), contentDescription = null,
+                        modifier = Modifier.fillMaxSize().coverMotion(true, "same-cover"))
+                }
+            }
+            compose.mainClock.advanceTimeBy(32)
+            val first = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
+            compose.mainClock.advanceTimeBy(4_000)
+            val middle = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
+            var changed = 0
+            for (y in 0 until first.height step 4) for (x in 0 until first.width step 4) {
+                if (first[x, y] != middle[x, y]) changed++
+            }
+            assertTrue("The displayed cover must visibly move", changed > 30)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun originalCoverMotionHasVisibleTravelAndContinuousSeam() {
+        val start = coverMotionTransform(0f)
+        val middle = coverMotionTransform(.5f)
+        val end = coverMotionTransform(1f)
+        assertEquals(1f, start.scale, .0001f)
+        assertTrue(middle.scale >= 1.07f)
+        assertEquals(start.scale, end.scale, .0001f)
+        assertEquals(start.x, end.x, .0001f)
+        for (i in 0..100) {
+            val motion = coverMotionTransform(i / 100f)
+            assertTrue(kotlin.math.abs(motion.x) <= (motion.scale - 1f) * .25f + .00001f)
+        }
+    }
 
     @Test fun publishedClipDoesNotWaitForAnotherExportValidation() = runBlocking {
         val inst = InstrumentationRegistry.getInstrumentation()

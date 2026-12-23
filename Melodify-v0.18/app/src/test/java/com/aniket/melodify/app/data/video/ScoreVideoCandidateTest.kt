@@ -6,6 +6,22 @@ import com.aniket.melodify.app.data.music.videoCodecPreference
 import org.junit.Test
 
 class ScoreVideoCandidateTest {
+    @Test fun automaticSearchRequiresProviderEvidenceAndSameRecording() {
+        fun accepts(title: String, channel: String, seconds: Int? = 180,
+                    native: Boolean = false, verified: Boolean = false, duration: Long? = 180_000L) =
+            acceptsOfficialSearch(title, channel, seconds, "Sirra", "Guru Randhawa", duration, native, verified)
+        assertThat(accepts("Sirra", "Guru Randhawa", native = true)).isTrue()
+        assertThat(accepts("Sirra (Official Music Video) Guru Randhawa", "T-Series", verified = true)).isTrue()
+        assertThat(accepts("Sirra (Official Music Video)", "Guru Randhawa", verified = true, duration = null)).isTrue()
+        assertThat(accepts("Sirra (Official Music Video)", "Guru Randhawa")).isFalse()
+        assertThat(accepts("Sirra (Official Music Video) Guru Randhawa", "Random Uploader", verified = true)).isFalse()
+        assertThat(accepts("Sirra (Official Music Video)", "Another Artist", native = true)).isFalse()
+        assertThat(accepts("Sirra Remix", "Guru Randhawa", native = true)).isFalse()
+        assertThat(accepts("Sirra (Official Audio)", "Guru Randhawa", verified = true)).isFalse()
+        assertThat(accepts("Sirra (Official Video)", "Guru Randhawa", 40, native = true)).isFalse()
+        assertThat(accepts("Sirra (Official Music Video)", "Guru Randhawa", 208, verified = true)).isTrue()
+    }
+
     private fun score(
         title: String,
         channel: String,
