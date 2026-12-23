@@ -113,9 +113,21 @@
 # Local cinematic-loop model runtimes use JNI to reach these Java classes.
 # Preserve MediaPipe JNI entry points, but allow the unused graph profiling API
 # to be removed. tasks-vision does not package its optional profiling proto.
--keep class !com.google.mediapipe.framework.GraphProfiler,com.google.mediapipe.** { *; }
+-keep class !com.google.mediapipe.framework.GraphProfiler,!com.google.mediapipe.tasks.vision.imageembedder.**,com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
 # Tasks loads graph configurations, not the optional graph-template overload.
 -dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
 -keep class org.tensorflow.lite.** { *; }
 
+
+# MediaPipe 1.5's optional ImageEmbedderLiteRtLmExecutorImpl is unused.
+# Keep the detector and mask JNI rules intact. Melodify embeds images via ONNX.
+-dontwarn com.google.ai.edge.litertlm.Backend$CPU
+-dontwarn com.google.ai.edge.litertlm.Backend$GPU
+-dontwarn com.google.ai.edge.litertlm.Backend$NPU
+-dontwarn com.google.ai.edge.litertlm.Backend
+-dontwarn com.google.ai.edge.litertlm.EmbeddingEngine
+-dontwarn com.google.ai.edge.litertlm.EmbeddingEngineConfig
+-dontwarn com.google.ai.edge.litertlm.EmbeddingOptions
+-dontwarn com.google.ai.edge.litertlm.EmbeddingResponse
+-dontwarn com.google.ai.edge.litertlm.InputData$Image
