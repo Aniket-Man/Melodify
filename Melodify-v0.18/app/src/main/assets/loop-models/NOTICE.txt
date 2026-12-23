@@ -63,3 +63,6 @@ Export https://huggingface.co/anriha/osnet_x0_25_msmt17/tree/1e22b925c70caa5591e
 
 Depth Anything V2 Small, Apache-2.0, quantized ONNX export
 https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d
+
+EdgeTAM S256 FP16 MediaPipe Mask Tracker, Apache-2.0
+https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM/tree/c9daf43c6af40a0670c414c0173218f5c67d0ab5

@@ -200,6 +200,10 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "edge.task" to Pair(
+        "https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM/resolve/c9daf43c6af40a0670c414c0173218f5c67d0ab5/edgetam_S256_m2_fp16.task",
+        "96d3b494082c7a36940cab7bbd49f0a65b02969489bdf65b35bd0efcd0a8ed6a"
+    ),
     "depth-small.onnx" to Pair(
         "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx",
         "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
@@ -250,7 +254,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             val connection = URI.create(source.first).toURL().openConnection()
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
-            val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
+            val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
             val archive = connection.getInputStream().use { it.readNBytes(maxModelBytes + 1) }
             require(archive.size <= maxModelBytes) { "Loop model exceeds size budget: $name" }
             val bytes = if (name == "movenet-lightning-int8.tflite") {
@@ -561,7 +565,7 @@ android {
 }
 
 dependencies {
-    implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    implementation("com.google.mediapipe:tasks-vision:1.5.0")
     implementation("com.google.ai.edge.litert:litert:1.4.2")
     // Shared with native audiobooks, also needed by the local loop person detector.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")

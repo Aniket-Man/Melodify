@@ -63,6 +63,7 @@ internal object LoopSceneAnalyzer {
         captureSemantic: ((Bitmap) -> Unit)? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
+            val masks = if (useAi && usePose && deep && context != null) LoopMaskTracker(context) else null
             val appearance = if (useAi && usePose && context != null) LoopAppearance(context) else null
             var vision: LocalLoopVision? = null
             var hardware: LoopHardwarePreview? = null
@@ -184,13 +185,18 @@ internal object LoopSceneAnalyzer {
                         val cut = change?.let { loopShotCut(changes, it) } ?: false
                         val ranked = appearance?.rank(bitmap, observations, cut) ?: observations
                         val subject = tracker.update(ranked, cut, time)
+                        val mask = masks?.follow(bitmap, time, cut, tracker.selectedTrackId, tracker.observedLead, ranked.size >= 3)
                         if (result.visible) {
                             valid++
                             val b = contentBounds(current)
                             bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
                                 b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
                             if (vision != null) evidence.observe(tracker.observedLead, tracker.selectedTrackId, cut, bounds.last())
-                            previousFocus = tracker.focus ?: result.focus
+                            val anchor = tracker.focus ?: result.focus
+                            val body = tracker.observedLead?.region
+                            previousFocus = if (mask != null && body != null && mask.overlap(body) >= .45f) {
+                                LoopFocus(anchor.x*.85f + mask.center.x*.15f, anchor.y)
+                            } else anchor
                             samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut)
                         }
                         change?.let { score ->
@@ -239,6 +245,7 @@ internal object LoopSceneAnalyzer {
                 null
             } finally {
                 runCatching { hardware?.close() }
+                runCatching { masks?.close() }
                 runCatching { appearance?.close() }
                 if (visionSession == null) runCatching { vision?.close() }
                 runCatching { retriever.release() }

@@ -43,6 +43,11 @@ class LoopVisionDeviceTest {
         val context=instrumentation.targetContext
         val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
         try {
+            LoopMaskTracker(context).use { masks ->
+                val seed = LoopRegion(.05f,.04f,.78f,.98f)
+                assertTrue("EdgeTAM must return a valid subject", masks.infer(bitmap, 1L, seed)?.valid() == true)
+                assertTrue("EdgeTAM must propagate", masks.infer(bitmap, 250L, null)?.valid() == true)
+            }
             val focus = CoverDepth.analyze(context, bitmap)
             assertTrue(focus.x in .25f.. .75f && focus.y in .25f.. .75f)
             LoopAppearance(context).use { appearance ->
