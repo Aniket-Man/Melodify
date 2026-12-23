@@ -57,3 +57,6 @@ YOLO11s-Pose, Ultralytics, AGPL-3.0
 https://github.com/ultralytics/ultralytics
 https://www.gnu.org/licenses/agpl-3.0.html
 ONNX export: https://huggingface.co/mobilint/YOLO11s-pose/tree/103bb1e0b9fc5316d0f21ee678178d0229666dd0
+
+OSNet x0.25 MSMT17, https://github.com/KaiyangZhou/deep-person-reid
+Export https://huggingface.co/anriha/osnet_x0_25_msmt17/tree/1e22b925c70caa5591e9fab3f5540af8484bcad8

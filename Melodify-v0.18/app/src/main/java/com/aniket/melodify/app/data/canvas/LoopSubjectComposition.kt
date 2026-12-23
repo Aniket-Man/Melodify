@@ -43,7 +43,7 @@ internal fun stableContentBounds(frames: List<LoopRegion>): LoopRegion {
 /** Body/legacy region, optional explicit face and pose extent. The face is a hard
  * framing preference, while body size, persistence and confidence rank subjects. */
 internal data class LoopSubject(val region: LoopRegion, val confidence: Float,
-    val face: LoopRegion? = null, val pose: LoopRegion? = null)
+    val face: LoopRegion? = null, val pose: LoopRegion? = null, val recurrent: Boolean = false)
 
 /**
  * Anonymous per-shot tracks: two-pass confidence association (ByteTrack-inspired),
@@ -104,7 +104,7 @@ internal class LoopSubjectTracker {
             val proximity = 1f-(if (crowd) .48f else .10f)*abs(r.center.x-.5f)
             val composition = if (crowd && s.face?.valid() == true && s.pose?.valid() == true) 1.15f else 1f
             val face = if (s.face?.valid() == true) 1.18f else 1f
-            return size * (.65f + .35f*s.confidence.coerceIn(0f,1f)) * proximity * face * composition
+            return size * (.65f + .35f*s.confidence.coerceIn(0f,1f)) * proximity * face * composition * (if (s.recurrent) 1.65f else 1f)
         }
         fun associate(high: Boolean) {
             val pairings = remaining.flatMap { t ->

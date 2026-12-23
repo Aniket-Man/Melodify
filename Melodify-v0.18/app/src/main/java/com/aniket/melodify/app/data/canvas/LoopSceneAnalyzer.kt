@@ -63,6 +63,7 @@ internal object LoopSceneAnalyzer {
         captureSemantic: ((Bitmap) -> Unit)? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
+            val appearance = if (useAi && usePose && context != null) LoopAppearance(context) else null
             var vision: LocalLoopVision? = null
             var hardware: LoopHardwarePreview? = null
             var actualMode = mode(context, useAi, usePose)
@@ -153,7 +154,7 @@ internal object LoopSceneAnalyzer {
                         histograms[time] = measured.histogram
                         continue
                     }
-                    val (current, faces) = try {
+                    try {
                         if (time in semanticTimes) captureSemantic?.invoke(bitmap)
                         val observations = if (vision == null) detectSubjects(bitmap) else {
                             try { visionSession?.detect(bitmap,usePose) ?: vision!!.detect(bitmap) }
@@ -170,40 +171,41 @@ internal object LoopSceneAnalyzer {
                                 detectSubjects(bitmap)
                             }
                         }
-                        thumbnail(bitmap) to observations
+                        val current = thumbnail(bitmap)
+                        val result = measureVision(current, previous, previousFocus)
+                        frames++
+                        qualitySum += result.quality
+                        compositionSum += result.composition
+                        cropSum += result.crop
+                        val change = previousMeasure?.let {
+                            .55f * histogramDistance(it.histogram, result.histogram) +
+                                .45f * (1f - structuralSimilarity(it.signature, result.signature))
+                        }
+                        val cut = change?.let { loopShotCut(changes, it) } ?: false
+                        val ranked = appearance?.rank(bitmap, observations, cut) ?: observations
+                        val subject = tracker.update(ranked, cut, time)
+                        if (result.visible) {
+                            valid++
+                            val b = contentBounds(current)
+                            bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
+                                b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
+                            if (vision != null) evidence.observe(tracker.observedLead, tracker.selectedTrackId, cut, bounds.last())
+                            previousFocus = tracker.focus ?: result.focus
+                            samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut)
+                        }
+                        change?.let { score ->
+                            changes += score
+                            val m = result.motion
+                            val camera = (abs(m.dx)+abs(m.dy))/6f
+                            motionSum += (1f - abs(score-.18f)*1.4f - camera*m.confidence*.2f -
+                                m.residual*m.confidence*.15f).coerceIn(0f,1f)
+                        }
+                        thumbnails[time] = current
+                        signatures[time] = result.signature
+                        histograms[time] = result.histogram
+                        previous = current
+                        previousMeasure = result
                     } finally { bitmap.recycle() }
-                    val result = measureVision(current, previous, previousFocus)
-                    frames++
-                    qualitySum += result.quality
-                    compositionSum += result.composition
-                    cropSum += result.crop
-                    val change = previousMeasure?.let {
-                        .55f * histogramDistance(it.histogram, result.histogram) +
-                            .45f * (1f - structuralSimilarity(it.signature, result.signature))
-                    }
-                    val cut = change?.let { loopShotCut(changes, it) } ?: false
-                    val subject = tracker.update(faces, cut, time)
-                    if (result.visible) {
-                        valid++
-                        val b = contentBounds(current)
-                        bounds += LoopRegion(b.left.toFloat()/current.width,b.top.toFloat()/current.height,
-                            b.right.toFloat()/current.width,b.bottom.toFloat()/current.height)
-                        if (vision != null) evidence.observe(tracker.observedLead, tracker.selectedTrackId, cut, bounds.last())
-                        previousFocus = tracker.focus ?: result.focus
-                        samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut)
-                    }
-                    change?.let { score ->
-                        changes += score
-                        val m = result.motion
-                        val camera = (abs(m.dx)+abs(m.dy))/6f
-                        motionSum += (1f - abs(score-.18f)*1.4f - camera*m.confidence*.2f -
-                            m.residual*m.confidence*.15f).coerceIn(0f,1f)
-                    }
-                    thumbnails[time] = current
-                    signatures[time] = result.signature
-                    histograms[time] = result.histogram
-                    previous = current
-                    previousMeasure = result
                 }
                 if (frames < 2) return@withContext null
                 val framingSamples = smoothLoopFocus(samples, duration)
@@ -237,6 +239,7 @@ internal object LoopSceneAnalyzer {
                 null
             } finally {
                 runCatching { hardware?.close() }
+                runCatching { appearance?.close() }
                 if (visionSession == null) runCatching { vision?.close() }
                 runCatching { retriever.release() }
             }

@@ -200,6 +200,10 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "osnet.onnx" to Pair(
+        "https://huggingface.co/anriha/osnet_x0_25_msmt17/resolve/1e22b925c70caa5591e9fab3f5540af8484bcad8/osnet_x0_25_msmt17.onnx",
+        "e78604f4ccda49b8f41cd0f8f7303800ce75d2361895ebb0729513c1bf53d277"
+    ),
     "yolo11s-pose.onnx" to Pair(
         "https://huggingface.co/mobilint/YOLO11s-pose/resolve/103bb1e0b9fc5316d0f21ee678178d0229666dd0/yolo11s-pose.onnx",
         "11ff2fb795f0a191c7a57d71414c27d3487162e703199df5c6e41e9b0f2a1226"

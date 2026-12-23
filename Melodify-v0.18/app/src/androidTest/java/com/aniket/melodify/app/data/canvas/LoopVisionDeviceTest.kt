@@ -43,6 +43,10 @@ class LoopVisionDeviceTest {
         val context=instrumentation.targetContext
         val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
         try {
+            LoopAppearance(context).use { appearance ->
+                val descriptor = appearance.encode(bitmap, listOf(LoopSubject(LoopRegion(), 1f))).single()
+                assertTrue(descriptor.size == 512 && descriptor.all { it.isFinite() })
+            }
             YoloPoseLoopPerson.open(context).use { model ->
                 assertTrue("YOLO must detect the real fixture", model.detect(bitmap).any {
                     it.region.valid() && it.confidence >= .25f
