@@ -99,6 +99,10 @@ jobs:
           test "$(unzip -p "${apks[0]}" assets/loop-models/mobileclip-prompts.json | sha256sum | cut -d' ' -f1)" = "8768effe980f40b1f34af73e8f50bc4fa90ba1d1a0a6f76dfde1418f037af300"
           test "$(unzip -p "${apks[0]}" assets/loop-models/LICENSE-MobileCLIP.txt | sha256sum | cut -d' ' -f1)" = "30c59d255d2b4075ba11b81ce5aa0109c28d28138d66d52f7f5d8cbba814df8b"
           test "$(unzip -p "${apks[0]}" assets/loop-models/nanodet-plus-int8.onnx | sha256sum | cut -d' ' -f1)" = "8dd32b85f2d273e9047f1d6b59e0b2fd008b1076338107bb547ac28942cdf90b"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/edge.task | sha256sum | cut -d' ' -f1)" = "96d3b494082c7a36940cab7bbd49f0a65b02969489bdf65b35bd0efcd0a8ed6a"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/depth-small.onnx | sha256sum | cut -d' ' -f1)" = "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/osnet.onnx | sha256sum | cut -d' ' -f1)" = "e78604f4ccda49b8f41cd0f8f7303800ce75d2361895ebb0729513c1bf53d277"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/yolo11s-pose.onnx | sha256sum | cut -d' ' -f1)" = "11ff2fb795f0a191c7a57d71414c27d3487162e703199df5c6e41e9b0f2a1226"
           test "$(unzip -p "${apks[0]}" assets/loop-models/efficientdet-lite0-int8.tflite | sha256sum | cut -d' ' -f1)" = "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
           test "$(unzip -p "${apks[0]}" assets/loop-models/blazeface-full-sparse.tflite | sha256sum | cut -d' ' -f1)" = "2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1"
           test "$(unzip -p "${apks[0]}" assets/loop-models/movenet-lightning-int8.tflite | sha256sum | cut -d' ' -f1)" = "cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105"
@@ -135,10 +139,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'a6f118cf67d8bb3267adc8a2fed8e7caa7e82203' &&
-       github.event.head_commit.message == 'Release Melodify 5.7.1 instant cached loop playback' &&
-       needs.signed-apk.outputs.version_name == '5.7.1' &&
-       needs.signed-apk.outputs.version_code == '77')
+       github.event.before == 'ef22746b454afaafbee5888e89d95e2d89dffe35' &&
+       github.event.head_commit.message == 'Release Melodify 5.8.0 cinematic loop and original cover motion' &&
+       needs.signed-apk.outputs.version_name == '5.8.0' &&
+       needs.signed-apk.outputs.version_code == '78')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -152,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-loop-cache-instant")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-release-v5.8.0")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -194,7 +198,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 77 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 78 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
