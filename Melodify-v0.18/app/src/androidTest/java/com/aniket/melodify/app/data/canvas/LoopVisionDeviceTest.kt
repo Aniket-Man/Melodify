@@ -43,6 +43,8 @@ class LoopVisionDeviceTest {
         val context=instrumentation.targetContext
         val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
         try {
+            val focus = CoverDepth.analyze(context, bitmap)
+            assertTrue(focus.x in .25f.. .75f && focus.y in .25f.. .75f)
             LoopAppearance(context).use { appearance ->
                 val descriptor = appearance.encode(bitmap, listOf(LoopSubject(LoopRegion(), 1f))).single()
                 assertTrue(descriptor.size == 512 && descriptor.all { it.isFinite() })

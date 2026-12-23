@@ -1267,6 +1267,7 @@ internal fun FullPlayer(
                     ) {
                         StaticArtworkHero(
                             animateCover = animateSongCover,
+                            useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
@@ -1323,6 +1324,7 @@ internal fun FullPlayer(
                     ) {
                         StaticArtworkHero(
                             animateCover = animateSongCover,
+                            useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,

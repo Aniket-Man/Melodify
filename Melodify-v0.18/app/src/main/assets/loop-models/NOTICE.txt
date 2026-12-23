@@ -60,3 +60,6 @@ ONNX export: https://huggingface.co/mobilint/YOLO11s-pose/tree/103bb1e0b9fc5316d
 
 OSNet x0.25 MSMT17, https://github.com/KaiyangZhou/deep-person-reid
 Export https://huggingface.co/anriha/osnet_x0_25_msmt17/tree/1e22b925c70caa5591e9fab3f5540af8484bcad8
+
+Depth Anything V2 Small, Apache-2.0, quantized ONNX export
+https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d

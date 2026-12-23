@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.aniket.melodify.app.data.canvas.CoverDepth
+import com.aniket.melodify.app.data.canvas.LoopFocus
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.aniket.melodify.app.data.artwork.ArtworkNormalizer
@@ -41,6 +43,7 @@ fun StaticArtworkHero(
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
     animateCover: Boolean = false,
+    useDepth: Boolean = false,
 ) {
     val context = LocalContext.current
 
@@ -55,12 +58,24 @@ fun StaticArtworkHero(
 
     if (displayUrl.isNullOrBlank()) return
 
-    val model = remember(displayUrl, context) {
+    val model = remember(displayUrl, context, useDepth) {
         ImageRequest.Builder(context)
             .data(displayUrl)
             .crossfade(350)
-            .allowHardware(true)
+            .allowHardware(!useDepth)
             .build()
+    }
+
+    val source = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    val focus = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf(LoopFocus()) }
+    androidx.compose.runtime.LaunchedEffect(animateCover, source.value, useDepth) {
+        val bitmap = source.value ?: return@LaunchedEffect
+        if (!animateCover || !useDepth) return@LaunchedEffect
+        kotlinx.coroutines.delay(1800L)
+        try {
+            focus.value = CoverDepth.focus(context.applicationContext, displayUrl, bitmap)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { android.util.Log.w("CoverDepth", "Using centered motion", e) }
     }
 
     Box(
@@ -90,17 +105,20 @@ fun StaticArtworkHero(
     ) {
         AsyncImage(
             model = model,
+            onSuccess = { state ->
+                if (useDepth) source.value = (state.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            },
             contentDescription = null,
             contentScale = contentScale,
             alignment = alignment,
-            modifier = Modifier.fillMaxSize().coverMotion(animateCover, displayUrl),
+            modifier = Modifier.fillMaxSize().coverMotion(animateCover, displayUrl, focus.value),
         )
     }
 }
 
 /** Transform the existing layer. No second artwork request, video or frame readback. */
 @Composable
-internal fun Modifier.coverMotion(active: Boolean, key: String?): Modifier {
+internal fun Modifier.coverMotion(active: Boolean, key: String?, focus: LoopFocus = LoopFocus()): Modifier {
     if (!active) return this
     val phase = remember(key) { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(phase) {
@@ -110,10 +128,11 @@ internal fun Modifier.coverMotion(active: Boolean, key: String?): Modifier {
         ))
     }
     return graphicsLayer {
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(focus.x, focus.y)
         val angle = phase.value * 2.0 * Math.PI
         val drift = ((1.0 - kotlin.math.cos(angle)) * .5).toFloat()
         scaleX = 1f + .018f * drift
         scaleY = scaleX
-        translationX = size.width * .006f * drift * kotlin.math.sin(angle).toFloat()
+        translationX = size.width * .004f * drift * kotlin.math.sin(angle).toFloat()
     }
 }
