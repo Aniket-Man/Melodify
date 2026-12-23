@@ -329,6 +329,13 @@ class SyncedVideoRepository @Inject constructor(
         innerTube.resolveVideoStreamBundle(videoId, avoidClientName)
             ?: throw IllegalStateException("No playable video stream found for $videoId")
 
+    // Manual video playback may use search. Automatic backgrounds require a native OMV link.
+    internal suspend fun officialLoop(title: String, artist: String, id: String?, duration: Long?): SyncedVideoStreamBundle? {
+        if (id.isNullOrBlank() || artist.isBlank() || duration == null || duration <= 0L) return null
+        val target = findOfficialVideoId(title, artist, id, duration, strict = true) ?: return null
+        return getVideoBundle(target, null).takeIf { it.videoId == target }
+    }
+
     suspend fun resolveVideo(
         trackTitle: String,
         trackArtist: String,
@@ -449,6 +456,7 @@ class SyncedVideoRepository @Inject constructor(
         trackArtist: String,
         audioTrackVideoId: String? = null,
         expectedDurationMs: Long? = null,
+        strict: Boolean = false,
     ): String? = withContext(Dispatchers.IO) {
         // Tier 1: Native Innertube next endpoint counterpart lookup
         if (!audioTrackVideoId.isNullOrBlank()) {
@@ -467,7 +475,7 @@ class SyncedVideoRepository @Inject constructor(
                     wantedArtist = trackArtist,
                     expectedDurationMs = expectedDurationMs,
                 )
-                if (verified) {
+                if (verified && (!strict || acceptsLoopVersion(details?.title.orEmpty(), details?.durationSeconds?.toLong(), expectedDurationMs))) {
                     Log.i(TAG, "Found verified Tier 1 official video for '$trackTitle': $counterpartId (${details?.title.orEmpty()})")
                     return@withContext counterpartId
                 }
@@ -478,6 +486,7 @@ class SyncedVideoRepository @Inject constructor(
             }
         }
 
+        if (strict) return@withContext null
         // Tier 2: Verified Innertube search fallback
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
@@ -573,3 +582,13 @@ class SyncedVideoRepository @Inject constructor(
             .trim()
     }
 }
+
+private val alternateVersion = Regex(
+    """\b(remix|rmx|mash[ -]?up|fan[ -]?(made|edit)|edit(ed)?|slowed|reverb|sped[ -]?up|nightcore|cover|lyrics?|lyrical|visuali[sz]er|karaoke|reaction|audio[ -]?only|teaser|trailer)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun acceptsLoopVersion(title: String, seconds: Long?, expectedMs: Long?): Boolean =
+    title.isNotBlank() && seconds != null && seconds > 0 && expectedMs != null && expectedMs > 0 &&
+        !alternateVersion.containsMatchIn(title) &&
+        kotlin.math.abs(seconds * 1000L - expectedMs) <= (expectedMs / 12).coerceIn(4000L, 18000L)

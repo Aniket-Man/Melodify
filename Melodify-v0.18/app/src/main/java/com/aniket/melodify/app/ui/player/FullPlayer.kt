@@ -496,6 +496,9 @@ internal fun FullPlayer(
     val referencePlayer = bitChordPortrait && !showSyncedVideo
     val showFullBleed = bookActions == null && canvasFullBleedEnabled && (!bitChordPortrait || isCanvasActive) && !showSyncedVideo && !fullBleedBlocked
     val loopCoversArtwork = songLoopCoverage >= .98f && currentTab == FullPlayerTab.NOW_PLAYING && !showSyncedVideo
+    val animateSongCover = canvasEnabled && state.isPlaying && windowActive && !showSyncedVideo &&
+        currentTab == FullPlayerTab.NOW_PLAYING && !loopCoversArtwork && bookActions == null &&
+        track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG
     val showSleeveCanvas = isCanvasActive && !showFullBleed && !showSyncedVideo && !loopCoversArtwork
     // activeCanvas is the single gate every render branch below keys off, so it also
     // carries the Animated Album Canvas toggle. The ViewModel nulls canvasState
@@ -1263,6 +1266,7 @@ internal fun FullPlayer(
                             .height(heroHeight),
                     ) {
                         StaticArtworkHero(
+                            animateCover = animateSongCover,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
@@ -1318,6 +1322,7 @@ internal fun FullPlayer(
                             .height(heroHeight),
                     ) {
                         StaticArtworkHero(
+                            animateCover = animateSongCover,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
@@ -2146,7 +2151,7 @@ internal fun FullPlayer(
                                             ) {
                                                 PlayerArtwork(
                                                     track = track,
-                                                    modifier = Modifier.fillMaxSize(),
+                                                    modifier = Modifier.fillMaxSize().coverMotion(animateSongCover, track.artworkUrl),
                                                     corner = 22.dp,
                                                     canvas = if (showSleeveCanvas) activeCanvas else null,
                                                     isPlaying = state.isPlaying,

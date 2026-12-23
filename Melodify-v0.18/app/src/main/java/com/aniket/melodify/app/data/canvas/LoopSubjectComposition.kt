@@ -98,9 +98,13 @@ internal class LoopSubjectTracker {
         fun observation(s: LoopSubject): Float {
             val r = s.region
             val size = sqrt(r.width*r.height)
-            val proximity = 1f-.10f*abs(r.center.x-.5f)
+            // In ensembles, favor the original framing and visible facial detail over
+            // a single oversized foreground body crossing the shot.
+            val crowd = detected.size >= 3
+            val proximity = 1f-(if (crowd) .48f else .10f)*abs(r.center.x-.5f)
+            val composition = if (crowd && s.face?.valid() == true && s.pose?.valid() == true) 1.15f else 1f
             val face = if (s.face?.valid() == true) 1.18f else 1f
-            return size * (.65f + .35f*s.confidence.coerceIn(0f,1f)) * proximity * face
+            return size * (.65f + .35f*s.confidence.coerceIn(0f,1f)) * proximity * face * composition
         }
         fun associate(high: Boolean) {
             val pairings = remaining.flatMap { t ->

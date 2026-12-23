@@ -74,16 +74,13 @@ class OfficialMvLoopFetcher @Inject constructor(
         if (trackKey.isBlank()) return null
         return try {
             generationGate.withLock { withContext(Dispatchers.IO) {
-                val cacheKey = options.cacheKey(trackKey)
+                val cacheKey = options.cacheKey(trackKey) + "|official-v8"
                 clips.cached(cacheKey)?.let { return@withContext it }
                 val visionSession = LoopVisionSession(appContext)
                 try {
-                    val bundle = syncedVideoRepository.resolveVideo(
-                        trackTitle = track.title,
-                        trackArtist = track.artist,
-                        videoId = track.videoId,
-                        expectedDurationMs = track.durationMs?.takeIf { it > 0L },
-                    ).getOrNull() ?: return@withContext null
+                    val bundle = syncedVideoRepository.officialLoop(
+                        track.title, track.artist, track.videoId, track.durationMs,
+                    ) ?: return@withContext null
                     currentCoroutineContext().ensureActive()
                     val streams = loopVideoCandidates(bundle, maxQuality = if (options.sourceQualityBoost) 2160 else options.quality)
                     if (streams.isEmpty()) return@withContext null
@@ -123,7 +120,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                         val loop = try {
                             val ctx = contextFor(stream) ?: continue
                             val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
-                                else options.classicalCacheKey(trackKey)
+                                else options.classicalCacheKey(trackKey) + "|official-v8"
                             buildWinner(outputKey, ctx, selected, options, visionSession)
                         } catch (cancelled: CancellationException) {
                             throw cancelled

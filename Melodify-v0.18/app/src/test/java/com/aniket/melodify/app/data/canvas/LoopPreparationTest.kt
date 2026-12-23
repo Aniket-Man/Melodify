@@ -14,6 +14,22 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LoopPreparationTest {
+    @Test fun automaticClipsRequireNewProvenanceAndRejectAlternateVersions() {
+        val options = LoopFetchOptions()
+        val keys = options.verifiedPlaybackKeys("song")
+        assertThat(keys.first()).isEqualTo("user|song")
+        assertThat(keys.drop(1).all { it.endsWith("|official-v8") }).isTrue()
+        assertThat(keys).doesNotContain(options.cacheKey("song"))
+        fun accept(title: String, seconds: Long? = 180L) =
+            com.aniket.melodify.app.data.video.acceptsLoopVersion(title, seconds, 180000L)
+        assertThat(accept("Song (Official Video)")).isTrue()
+        for (suffix in listOf("Remix", "fan edit", "lyrical", "sped up", "Visualizer", "Slowed + Reverb")) {
+            assertThat(accept("Song $suffix")).isFalse()
+        }
+        assertThat(accept("Song", null)).isFalse()
+        assertThat(accept("Song", 90L)).isFalse()
+    }
+
     @get:Rule val folder = TemporaryFolder()
 
     private fun song(id: String) = PlayableTrack(id, "Artist", videoId = id)

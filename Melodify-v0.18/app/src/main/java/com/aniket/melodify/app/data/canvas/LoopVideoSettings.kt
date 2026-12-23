@@ -44,6 +44,15 @@ data class LoopFetchOptions(
             add("mv-v2|$quality|$durationSeconds|$trackKey")
         }
     }.distinct()
+    // Earlier generated clips carry no evidence of an official counterpart.
+    internal fun verifiedPlaybackKeys(trackKey: String) = buildList {
+        add("user|$trackKey")
+        if (source == LoopVideoSource.SAVED_ONLY) add(trackKey) else {
+            add(cacheKey(trackKey) + "|official-v8")
+            if (engine != LoopEngineMode.CLASSIC) add(classicalCacheKey(trackKey) + "|official-v8")
+        }
+    }
+
     private fun hardwareSuffix() = if (experimentalHardwareAnalysis) "|hardware-preview-v1" else ""
     fun analysisKey(trackKey: String, videoId: String) = "decision-v8|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
 }

@@ -40,6 +40,7 @@ fun StaticArtworkHero(
     bottomFade: Float = 0.42f,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
+    animateCover: Boolean = false,
 ) {
     val context = LocalContext.current
 
@@ -92,7 +93,27 @@ fun StaticArtworkHero(
             contentDescription = null,
             contentScale = contentScale,
             alignment = alignment,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().coverMotion(animateCover, displayUrl),
         )
+    }
+}
+
+/** Transform the existing layer. No second artwork request, video or frame readback. */
+@Composable
+internal fun Modifier.coverMotion(active: Boolean, key: String?): Modifier {
+    if (!active) return this
+    val phase = remember(key) { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(phase) {
+        phase.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(16000,
+                easing = androidx.compose.animation.core.LinearEasing),
+        ))
+    }
+    return graphicsLayer {
+        val angle = phase.value * 2.0 * Math.PI
+        val drift = ((1.0 - kotlin.math.cos(angle)) * .5).toFloat()
+        scaleX = 1f + .018f * drift
+        scaleY = scaleX
+        translationX = size.width * .006f * drift * kotlin.math.sin(angle).toFloat()
     }
 }
