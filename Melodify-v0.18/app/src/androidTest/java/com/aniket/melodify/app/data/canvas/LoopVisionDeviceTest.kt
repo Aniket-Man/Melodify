@@ -43,6 +43,11 @@ class LoopVisionDeviceTest {
         val context=instrumentation.targetContext
         val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }
         try {
+            YoloPoseLoopPerson.open(context).use { model ->
+                assertTrue("YOLO must detect the real fixture", model.detect(bitmap).any {
+                    it.region.valid() && it.confidence >= .25f
+                })
+            }
             NanoDetLoopPerson.open(context).use { model ->
                 val people=model.detect(bitmap)
                 assertTrue("NanoDet must find the astronaut, not just run",people.any { it.region.valid() && it.confidence >= .25f })

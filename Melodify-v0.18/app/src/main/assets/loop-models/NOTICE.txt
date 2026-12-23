@@ -52,3 +52,8 @@ Fixed prompt vector SHA-256: 8768effe980f40b1f34af73e8f50bc4fa90ba1d1a0a6f76dfde
 Text encoder SHA-256 (build preparation only; not in APK): acc13bc3824eea6ec0ae56d6ec3b8ba910d05aba8e54b61da19994f0016dcf52
 Tokenizer SHA-256 (build preparation only): d297d752c67fbf7a1248a461dc4c0505a92cc131a92142fd5b61dfa8911913ab
 Only fixed prompts and the image encoder are shipped. No artist recognition, text encoder or cloud inference.
+
+YOLO11s-Pose, Ultralytics, AGPL-3.0
+https://github.com/ultralytics/ultralytics
+https://www.gnu.org/licenses/agpl-3.0.html
+ONNX export: https://huggingface.co/mobilint/YOLO11s-pose/tree/103bb1e0b9fc5316d0f21ee678178d0229666dd0

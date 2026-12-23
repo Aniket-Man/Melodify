@@ -200,6 +200,10 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "yolo11s-pose.onnx" to Pair(
+        "https://huggingface.co/mobilint/YOLO11s-pose/resolve/103bb1e0b9fc5316d0f21ee678178d0229666dd0/yolo11s-pose.onnx",
+        "11ff2fb795f0a191c7a57d71414c27d3487162e703199df5c6e41e9b0f2a1226"
+    ),
     "mobileclip2-s0-vision-fp16.onnx" to Pair(
         "https://huggingface.co/AX1Y2JP/MobileCLIP2-S0-ONNX/resolve/9971c65bae8897db04f882b936a382226caf84b5/onnx/vision_model_fp16.onnx",
         "514949dbcafd6ba5b22795a9f9c3801adc8bc668de7bd7a9a1b5c8238f6f68fb"
@@ -238,7 +242,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             val connection = URI.create(source.first).toURL().openConnection()
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
-            val maxModelBytes = if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
+            val maxModelBytes = if (name == "yolo11s-pose.onnx") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
             val archive = connection.getInputStream().use { it.readNBytes(maxModelBytes + 1) }
             require(archive.size <= maxModelBytes) { "Loop model exceeds size budget: $name" }
             val bytes = if (name == "movenet-lightning-int8.tflite") {

@@ -18,7 +18,7 @@ import java.nio.FloatBuffer
 import kotlin.math.exp
 import kotlin.math.sqrt
 
-internal data class LoopPersonBox(val region: LoopRegion, val confidence: Float)
+internal data class LoopPersonBox(val region: LoopRegion, val confidence: Float, val pose: LoopRegion? = null)
 internal interface LoopPersonDetector : Closeable {
     fun detect(bitmap: Bitmap): List<LoopPersonBox>
 }

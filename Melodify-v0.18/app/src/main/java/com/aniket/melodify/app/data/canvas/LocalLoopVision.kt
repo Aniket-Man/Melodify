@@ -53,7 +53,7 @@ internal class LocalLoopVision private constructor(
                     h.confidence - .4f * kotlin.math.abs(h.region.center.x - body.center.x) / body.width
                 }
             if (head != null) remaining.remove(head)
-            val composition = if (pose != null && p in poseCandidates) estimatePose(bitmap, body) else null
+            val composition = p.pose ?: if (pose != null && p in poseCandidates) estimatePose(bitmap, body) else null
             LoopSubject(body, p.confidence, head?.region, composition)
         }
         // Small or partially occluded bodies can be missed by the person detector.
@@ -128,7 +128,14 @@ internal class LocalLoopVision private constructor(
             allowLegacyFallback: Boolean = true): LocalLoopVision {
             fun legacy() = EfficientLoopPerson.open(context)
             val detector = if (legacyPersonDetector) legacy() else if (!allowLegacyFallback) NanoDetLoopPerson.open(context)
-                else FallbackLoopPerson.open(context)
+                else if (usePose) {
+                    try { YoloPoseLoopPerson.open(context) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        android.util.Log.w("LoopVision", "Pose model unavailable", e)
+                        FallbackLoopPerson.open(context)
+                    }
+                } else FallbackLoopPerson.open(context)
             try {
                 val faceDetector = FaceDetector.createFromOptions(context, FaceDetector.FaceDetectorOptions.builder()
                     .setBaseOptions(options("blazeface-full-sparse.tflite"))
@@ -137,7 +144,7 @@ internal class LocalLoopVision private constructor(
                     .setMinSuppressionThreshold(.30f)
                     .build())
                 try {
-                    val poseDetector = if (usePose) {
+                    val poseDetector = if (usePose && detector !is YoloPoseLoopPerson) {
                         val bytes = context.assets.open(MODEL_DIR + "movenet-lightning-int8.tflite").use { it.readBytes() }
                         val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
                         buffer.put(bytes).rewind()
