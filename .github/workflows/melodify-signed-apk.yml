@@ -106,6 +106,7 @@ jobs:
           test "$(unzip -p "${apks[0]}" assets/loop-models/efficientdet-lite0-int8.tflite | sha256sum | cut -d' ' -f1)" = "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
           test "$(unzip -p "${apks[0]}" assets/loop-models/blazeface-full-sparse.tflite | sha256sum | cut -d' ' -f1)" = "2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1"
           test "$(unzip -p "${apks[0]}" assets/loop-models/movenet-lightning-int8.tflite | sha256sum | cut -d' ' -f1)" = "cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/selfie-multiclass.tflite | sha256sum | cut -d' ' -f1)" = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
           cp "${apks[0]}" dist/Melodify-release-arm64-v8a.apk
           python3 release-tools/write-update-manifest.py \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2" \
@@ -139,10 +140,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == '8fd6e0bccd0d798e16c31746fb145bdce00e58e8' &&
-       github.event.head_commit.message == 'Release Melodify 5.9.0 selective cover motion' &&
-       needs.signed-apk.outputs.version_name == '5.9.0' &&
-       needs.signed-apk.outputs.version_code == '80')
+       github.event.before == '1b338797545faf361242a5ef89c6ae10340fe5ea' &&
+       github.event.head_commit.message == 'Release Melodify 5.9.1 semantic artwork motion' &&
+       needs.signed-apk.outputs.version_name == '5.9.1' &&
+       needs.signed-apk.outputs.version_code == '81')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -156,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-motion-v5.9.0")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-cover-motion-v5.9.1")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -198,7 +199,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 80 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 81 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")

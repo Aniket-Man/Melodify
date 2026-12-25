@@ -69,6 +69,69 @@ class LoopVisionDeviceTest {
             }
         } finally { bitmap.recycle() }
     }
+    @Test fun selfieModelSeparatesRealFaceAndGarmentAndRecipeSurvivesReopen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val original = instrumentation.context.assets.open("loop-person-fixture.png").use {
+            checkNotNull(BitmapFactory.decodeStream(it))
+        }
+        val cover = CoverRegions.thumbnail(original, CoverDepth.N)
+        val root = java.io.File(context.cacheDir, "recipe-test-" + java.util.UUID.randomUUID())
+        try {
+            val labels = CoverRegions.segment(context, cover)
+            assertTrue("Real face segmentation is required", labels.count { it.toInt() == 3 } > 50)
+            assertTrue("Real clothing segmentation is required", labels.count { it.toInt() == 4 } > 100)
+            assertTrue("Background segmentation is required", labels.count { it.toInt() == 0 } > 100)
+            val recipe = kotlinx.coroutines.runBlocking { CoverDepth.recipe(context, original) }
+            assertTrue(recipe.focus.x in .25f.. .75f)
+            val key = CoverRegions.fingerprint(cover, cover.width, cover.height)
+            CoverRecipeStore(root).write(key, recipe)
+            val reopened = requireNotNull(CoverRecipeStore(root).read(key))
+            assertTrue(recipe.mask.sameAs(reopened.mask))
+            assertTrue(recipe.focus == reopened.focus)
+            assertTrue(CoverRecipeStore(root).read("a".repeat(64)) == null)
+            CoverRecipeStore(root, 1L).write(key, recipe)
+            assertTrue(CoverRecipeStore(root).read(key) == null)
+        } finally { root.deleteRecursively(); cover.recycle(); original.recycle() }
+    }
+
+    @Test fun typographyAndSkinAreLockedWhileHairClothAndWaterHaveSeparateMotion() {
+        val n = 100
+        val p = IntArray(n*n) { i -> if (i/n % 8 < 4) Color.rgb(50,120,200) else Color.rgb(65,145,220) }
+        val labels = ByteArray(n*n) { i ->
+            val x = i%n
+            val y = i/n
+            if (x in 12..47 && y in 10..38) 1 else if (x in 12..47 && y in 39..53) 3
+            else if (x in 12..47 && y in 54..90) 4 else 0
+        }
+        val depths = FloatArray(n*n) { if (labels[it].toInt() == 0) 1f else 3f }
+        val atlas = CoverRegions.direct(p, depths, labels, listOf(LoopSubject(LoopRegion(.12f,.10f,.48f,.91f),
+            .9f, LoopRegion(.19f,.40f,.40f,.53f))), listOf(LoopRegion(.56f,.55f,.94f,.66f)), n)
+        fun pixel(x: Int, y: Int) = atlas[y*n+x]
+        assertTrue(Color.green(pixel(30,24)) == CoverRegions.HAIR && Color.red(pixel(30,24)) > 100)
+        assertTrue(Color.green(pixel(30,75)) == CoverRegions.CLOTH && Color.red(pixel(30,75)) > 80)
+        assertTrue(Color.red(pixel(30,46)) == 0)
+        assertTrue(Color.red(pixel(72,60)) == 0)
+        assertTrue(Color.red(pixel(1,1)) == 0)
+        assertTrue(atlas.any { Color.green(it) == CoverRegions.WATER || Color.green(it) == CoverRegions.ATMOSPHERE })
+    }
+
+    @Test fun realOcrProtectsTitleOnGeneratedCover() {
+        val cover = Bitmap.createBitmap(504,504,Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(cover).apply {
+                drawColor(Color.WHITE)
+                drawText("MOONLIGHT", 28f, 210f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    textSize = 64f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                })
+            }
+            val boxes = CoverRegions.textRegions(cover)
+            assertTrue("Actual OCR must recognize the title region", boxes.any { it.top < .42f && it.bottom > .30f && it.width > .25f })
+        } finally { cover.recycle() }
+    }
+
     @Test fun mobileClipImageOnlyUnderstandsRealAstronaut() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val bitmap=instrumentation.context.assets.open("loop-person-fixture.png").use { checkNotNull(BitmapFactory.decodeStream(it)) }

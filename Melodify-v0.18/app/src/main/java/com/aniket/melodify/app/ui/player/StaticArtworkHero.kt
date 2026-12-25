@@ -65,19 +65,20 @@ fun StaticArtworkHero(
             .data(displayUrl)
             .crossfade(350)
             .allowHardware(!useDepth)
+            .apply { if (useDepth) size(1280) }
             .build()
     }
 
     val source = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
-    val recipe = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf<CoverRecipe?>(null) }
+    val recipe = remember(displayUrl, useDepth, source.value) { androidx.compose.runtime.mutableStateOf<CoverRecipe?>(null) }
     androidx.compose.runtime.LaunchedEffect(animateCover, source.value, useDepth) {
         val bitmap = source.value ?: return@LaunchedEffect
         if (!animateCover || !useDepth || android.os.Build.VERSION.SDK_INT < 33 || recipe.value != null) return@LaunchedEffect
-        kotlinx.coroutines.delay(600L)
         try {
-            recipe.value = CoverDepth.recipe(context.applicationContext, displayUrl, bitmap)
+            recipe.value = CoverDepth.recipe(context.applicationContext, bitmap)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { android.util.Log.w("CoverDepth", "Keeping original cover", e) }
+        catch (e: LinkageError) { android.util.Log.w("CoverDepth", "Model runtime unavailable", e) }
     }
 
     Box(
@@ -113,7 +114,7 @@ fun StaticArtworkHero(
             contentDescription = null,
             contentScale = contentScale,
             alignment = alignment,
-            modifier = Modifier.fillMaxSize().selectiveCover(animateCover, source.value, recipe.value?.mask, contentScale, alignment),
+            modifier = Modifier.fillMaxSize().selectiveCover(animateCover, source.value, recipe.value?.takeIf { it.hasMotion }?.mask, contentScale, alignment),
         )
     }
 }
@@ -178,14 +179,28 @@ private fun Modifier.motionLayer(image: android.graphics.Bitmap, mask: android.g
                     half4 m = regions.eval(uv * atlas);
                     if (m.r < 0.015) return original;
                     float a = time * 6.2831853;
+                    float family = floor(float(m.g) * 5.0 + 0.5);
+                    float wind = sin(a + uv.y * 13.0 + uv.x * 4.0);
                     float wave = sin(a * 2.0 + uv.y * 92.0 + uv.x * 8.0);
-                    float wind = sin(a + uv.y * 9.0 + uv.x * 2.0);
-                    float2 offset = mix(float2(wind * 0.012, sin(a + uv.x * 6.0) * 0.003),
-                        float2(wave * 0.006, cos(a * 2.0 + uv.y * 76.0) * 0.003), float(m.g));
+                    float2 offset = float2(wind * 0.010, sin(a + uv.x * 6.0) * 0.002);
+                    if (family == 1.0) {
+                        offset = float2(wind * 0.014, sin(a * 2.0 + uv.y * 20.0) * 0.003);
+                    } else if (family == 2.0) {
+                        offset = float2(sin(a + uv.y * 18.0) * 0.007, wind * 0.010);
+                    } else if (family == 3.0) {
+                        offset = float2(wave * 0.011, cos(a * 2.0 + uv.y * 76.0) * 0.004);
+                    } else if (family == 4.0) {
+                        offset = float2(sin(a + uv.y * 4.0) * 0.018, cos(a + uv.x * 5.0) * 0.006);
+                    } else if (family == 5.0) {
+                        offset = float2(0.0);
+                    }
                     float2 q = uv + offset * float(m.r);
-                    float strength = min(float(m.r), float(regions.eval(q * atlas).r));
+                    half4 neighbor = regions.eval(q * atlas);
+                    if (abs(float(neighbor.g) - float(m.g)) > 0.09) return original;
+                    float strength = min(float(m.r), float(neighbor.r));
                     half4 color = cover.eval((uv + offset * strength) * extent);
-                    color.rgb *= half(1.0 + strength * (0.04 + float(m.b) * 0.09) * wind);
+                    float glow = family == 5.0 ? 0.10 : (family == 3.0 || family == 4.0 ? 0.055 : 0.018);
+                    color.rgb *= half(1.0 + strength * glow * sin(a + uv.x * 6.0 + uv.y * 4.0));
                     return color;
                 }
             """).apply {
@@ -193,7 +208,9 @@ private fun Modifier.motionLayer(image: android.graphics.Bitmap, mask: android.g
                 setInputShader("cover", android.graphics.BitmapShader(image, clamp, clamp).apply {
                     setFilterMode(android.graphics.BitmapShader.FILTER_MODE_LINEAR)
                 })
-                setInputShader("regions", android.graphics.BitmapShader(mask, clamp, clamp))
+                setInputBuffer("regions", android.graphics.BitmapShader(mask, clamp, clamp).apply {
+                    setFilterMode(android.graphics.BitmapShader.FILTER_MODE_NEAREST)
+                })
                 setFloatUniform("extent", image.width.toFloat(), image.height.toFloat())
                 setFloatUniform("atlas", mask.width.toFloat(), mask.height.toFloat())
             }

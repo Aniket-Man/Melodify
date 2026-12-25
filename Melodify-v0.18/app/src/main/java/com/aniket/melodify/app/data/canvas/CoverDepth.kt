@@ -5,10 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import android.util.LruCache
+import coil.imageLoader
 import java.nio.FloatBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -16,37 +14,71 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class CoverRecipe(val focus: LoopFocus, val mask: Bitmap)
+internal data class CoverRecipe(val focus: LoopFocus, val mask: Bitmap) {
+    val hasMotion: Boolean = IntArray(mask.width*mask.height).let { pixels ->
+        mask.getPixels(pixels,0,mask.width,0,0,mask.width,mask.height)
+        pixels.any { (it shr 16 and 255) > 4 }
+    }
+}
 internal object CoverDepth {
-    private const val N = 252
+    internal const val N = 252
     private val cache = LruCache<String, CoverRecipe>(8)
     private val gate = Mutex()
+    private val diskGate = Mutex()
 
-    suspend fun recipe(context: Context, key: String, image: Bitmap) = withContext(Dispatchers.Default) {
-        gate.withLock {
-            cache.get(key) ?: run {
-                coroutineContext.ensureActive()
-                val focus = build(context, image)
-                cache.put(key, focus)
-                focus
+    suspend fun recipe(context: Context, image: Bitmap): CoverRecipe = withContext(Dispatchers.IO) {
+        val thumbnail = CoverRegions.thumbnail(image, 504)
+        try {
+            val fingerprint = CoverRegions.fingerprint(thumbnail, image.width, image.height)
+            val disk = CoverRecipeStore(context.cacheDir)
+            suspend fun cached(): CoverRecipe? = cache.get(fingerprint) ?: diskGate.withLock {
+                disk.read(fingerprint)?.also { cache.put(fingerprint, it) }
             }
-        }
+            cached()?.let { return@withContext it }
+            gate.withLock {
+                cached()?.let { return@withLock it }
+                coroutineContext.ensureActive()
+                android.util.Log.d("CoverDepth", "Analyzing original cover")
+                val recipe = build(context, thumbnail) { coroutineContext.ensureActive() }
+                coroutineContext.ensureActive()
+                diskGate.withLock { disk.write(fingerprint, recipe) }
+                cache.put(fingerprint, recipe)
+                recipe
+            }
+        } finally { thumbnail.recycle() }
     }
 
-    internal fun analyze(context: Context, image: Bitmap): LoopFocus = build(context, image).focus
+    /** Only already-cached cover bytes, no new artwork acquisition. */
+    suspend fun warmCached(context: Context, url: String?) {
+        if (url.isNullOrBlank() || !safeToPrepareLoops(context) || gate.isLocked) return
+        val request = coil.request.ImageRequest.Builder(context).data(url)
+            .size(1280).allowHardware(false)
+            .networkCachePolicy(coil.request.CachePolicy.DISABLED).build()
+        val result = context.imageLoader.execute(request) as? coil.request.SuccessResult ?: return
+        val bitmap = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        if (safeToPrepareLoops(context)) recipe(context, bitmap)
+    }
 
-    private fun build(context: Context, image: Bitmap): CoverRecipe {
+    internal fun analyze(context: Context, image: Bitmap): LoopFocus {
+        val thumbnail = CoverRegions.thumbnail(image, 504)
+        return try { build(context, thumbnail).focus } finally { thumbnail.recycle() }
+    }
+
+    private fun build(context: Context, image: Bitmap, checkpoint: () -> Unit = {}): CoverRecipe {
         val n = N*N
+        val small = CoverRegions.thumbnail(image, N)
         val pixels = IntArray(n)
-        val small = Bitmap.createBitmap(N,N,Bitmap.Config.ARGB_8888)
+        val classes: ByteArray
+        val subjects: List<LoopSubject>
         try {
-            Canvas(small).drawBitmap(image,null,Rect(0,0,N,N),Paint(Paint.FILTER_BITMAP_FLAG))
             small.getPixels(pixels,0,N,0,0,N,N)
+            classes = CoverRegions.segment(context, small)
+            checkpoint()
+            subjects = LocalLoopVision.open(context, false).use { vision -> vision.detect(small) }
         } finally { small.recycle() }
-        val thumbnail = Bitmap.createBitmap(pixels, N, N, Bitmap.Config.ARGB_8888)
-        val locked = try {
-            LocalLoopVision.open(context, false).use { vision -> vision.detect(thumbnail).map { it.region } }
-        } finally { thumbnail.recycle() }
+        checkpoint()
+        val text = CoverRegions.textRegions(image)
+        checkpoint()
         val data = FloatBuffer.allocate(n*3)
         for (i in pixels.indices) {
             val p = pixels[i]
@@ -74,28 +106,8 @@ internal object CoverDepth {
                             y += (i/N+.5)*w
                         }
                         check(weight.isFinite() && weight > 0)
-                        val peak = (0 until n).maxOf { depth.get(it) }.coerceAtLeast(.00001f)
-                        val mask = IntArray(n)
-                        fun light(i: Int) = (pixels[i] shr 8) and 255
-                        for (i in 0 until n) {
-                            val u = i % N
-                            val v = i / N
-                            val fx = u.toFloat()/N
-                            val fy = v.toFloat()/N
-                            if (u !in 6 until N-6 || v !in 6 until N-6 ||
-                                locked.any { fx in (it.left-.035f)..(it.right+.035f) && fy in (it.top-.035f)..(it.bottom+.035f) }) continue
-                            // Reserve high-contrast strokes and their immediate surroundings.
-                            var edge = 0
-                            for (dy in -3..3) for (dx in -3..3) {
-                                val j = i + dy*N + dx
-                                edge = maxOf(edge, kotlin.math.abs(light(j-1)-light(j+1)), kotlin.math.abs(light(j-N)-light(j+N)))
-                            }
-                            val detail = (1f-edge/105f).coerceIn(0f,1f)
-                            val far = (1f-depth.get(i)/peak).coerceIn(0f,1f)
-                            val blue = (pixels[i] and 255) > (pixels[i] shr 16 and 255) + 10
-                            val ripple = blue && fy > .48f
-                            mask[i] = android.graphics.Color.rgb((255*detail*far).toInt(), if (ripple) 255 else 0, light(i))
-                        }
+                        val depthValues = FloatArray(n) { depth.get(it) }
+                        val mask = CoverRegions.direct(pixels, depthValues, classes, subjects, text, N)
                         CoverRecipe(LoopFocus((x/weight/N).toFloat().coerceIn(.25f,.75f),
                             (y/weight/N).toFloat().coerceIn(.25f,.75f)), Bitmap.createBitmap(mask, N, N, Bitmap.Config.ARGB_8888))
                     }

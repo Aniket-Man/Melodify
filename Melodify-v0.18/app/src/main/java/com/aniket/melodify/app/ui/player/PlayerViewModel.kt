@@ -600,6 +600,28 @@ class PlayerViewModel @Inject constructor(
 
     private fun startPredictiveLoops() {
         viewModelScope.launch {
+            combine(fullPlayerState.map { state ->
+                val next = player.peekUpcomingIndices(2).mapNotNull { state.queue.getOrNull(it) }
+                    .firstOrNull { it.mediaType == com.aniket.melodify.app.playback.MediaType.SONG }
+                next?.artworkUrl?.takeIf { state.isPlaying && !state.isBuffering && !state.isCrossfading }
+            }.distinctUntilChanged(), settingsPreferences.settings.map {
+                it.canvasEnabled && it.loopVideoSettings.prefetchEnabled && it.loopVideoSettings.engine != LoopEngineMode.CLASSIC
+            }.distinctUntilChanged()) { url, allowed -> url?.takeIf { allowed } }.distinctUntilChanged().collectLatest { url ->
+                if (url.isNullOrBlank() || android.os.Build.VERSION.SDK_INT < 33) return@collectLatest
+                delay(5_000)
+                if (!safeToPrepareLoops(appContext) || !loopResolutionMutex.tryLock()) return@collectLatest
+                try {
+                    if (ArtworkNormalizer.isRealImage(url)) {
+                        com.aniket.melodify.app.data.canvas.CoverDepth.warmCached(appContext,
+                            ArtworkNormalizer.upscaleYoutubeArtwork(url))
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { android.util.Log.d("CoverDepth", "Skipping predictive cover", e) }
+                catch (e: LinkageError) { android.util.Log.d("CoverDepth", "Predictive engine unavailable", e) }
+                finally { loopResolutionMutex.unlock() }
+            }
+        }
+        viewModelScope.launch {
             combine(
                 settingsPreferences.settings.map { it.loopVideoSettings.let { settings -> settings.cacheLimitMb to settings.preferRemovableCache } }.distinctUntilChanged(),
                 _visuals.map { it.loop?.url }.distinctUntilChanged(),

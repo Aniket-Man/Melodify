@@ -200,6 +200,10 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "selfie-multiclass.tflite" to Pair(
+        "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+        "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
+    ),
     "edge.task" to Pair(
         "https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM/resolve/c9daf43c6af40a0670c414c0173218f5c67d0ab5/edgetam_S256_m2_fp16.task",
         "96d3b494082c7a36940cab7bbd49f0a65b02969489bdf65b35bd0efcd0a8ed6a"
@@ -251,7 +255,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             val source = pinned.substringBeforeLast('|') to pinned.substringAfterLast('|')
             val out = dir.resolve(name)
             if (out.isFile && sha(out.readBytes()) == source.second) continue
-            val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx") 24 * 1024 * 1024 else 12 * 1024 * 1024
+            val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx" || name == "selfie-multiclass.tflite") 24 * 1024 * 1024 else 12 * 1024 * 1024
             var downloaded: ByteArray? = null
             for (attempt in 1..3) {
                 try {
@@ -365,8 +369,8 @@ android {
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 80
-        versionName = "5.9.0"
+        versionCode = 81
+        versionName = "5.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
@@ -603,6 +607,8 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 
     // Required even in a Compose-only app: Theme.Material3.DayNight.NoActionBar
     // (used as the AndroidManifest/splash theme parent in themes.xml) is an XML

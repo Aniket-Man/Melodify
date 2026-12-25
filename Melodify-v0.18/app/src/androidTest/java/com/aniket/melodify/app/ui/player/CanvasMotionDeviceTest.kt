@@ -59,7 +59,10 @@ class CanvasMotionDeviceTest {
         }
         if (android.os.Build.VERSION.SDK_INT < 33) return
         val mask = android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888)
-        for (y in 0 until 96) for (x in 48 until 96) mask.setPixel(x,y,android.graphics.Color.RED)
+        for (y in 0 until 96) for (x in 48 until 96) {
+            val family = when (y / 32) { 0 -> 51; 1 -> 102; else -> 153 }
+            mask.setPixel(x,y,android.graphics.Color.rgb(255,family,128))
+        }
         compose.mainClock.autoAdvance = false
         try {
             compose.setContent {
@@ -72,15 +75,44 @@ class CanvasMotionDeviceTest {
             val first = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
             compose.mainClock.advanceTimeBy(4_000)
             val middle = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
-            var changed = 0
+            val changed = IntArray(3)
             for (y in 0 until first.height step 4) for (x in 0 until first.width step 4) {
                 if (x < first.width / 2 - 4) assertEquals(first[x,y], middle[x,y])
-                else if (first[x, y] != middle[x, y]) changed++
+                else if (first[x, y] != middle[x, y]) changed[(y * 3 / first.height).coerceAtMost(2)]++
             }
-            assertTrue("The displayed cover must visibly move", changed > 30)
+            assertTrue("Each semantic animation family must visibly move", changed.all { it > 10 })
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test fun preparedAuthorizedClipActuallyRendersFromPublishedCache() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        val key = java.util.UUID.randomUUID().toString()
+        val source = File(app.cacheDir, "authorized-$key.mp4")
+        instrumentation.context.assets.open("canvas-motion-fixture.mp4").use { input ->
+            source.outputStream().use { input.copyTo(it) }
+        }
+        val store = BestPartClipStore(app)
+        val clip = runBlocking {
+            val published = requireNotNull(store.prepareAuthorized(key, Uri.fromFile(source), 0, 3000))
+            assertEquals(published, store.cached(key))
+            File(requireNotNull(published.path))
+        }
+        val visible = AtomicBoolean(false)
+        try {
+            source.delete()
+            compose.setContent {
+                SongLoopBackground(
+                    canvas = CanvasArtwork(Uri.fromFile(clip).toString(), source = CanvasSource.OFFICIAL_MV),
+                    isPlaying = true, presentationAlpha = { 1f }, pausedForTransition = false,
+                    modifier = Modifier.size(160.dp, 320.dp),
+                    onCoverage = { if (it > .95f) visible.set(true) },
+                )
+            }
+            compose.waitUntil(timeoutMillis = 30_000L) { visible.get() }
+        } finally { source.delete(); clip.delete(); File(clip.path+".access").delete() }
     }
 
     @Test fun originalCoverLayerActuallyMovesWithoutAnotherImage() {

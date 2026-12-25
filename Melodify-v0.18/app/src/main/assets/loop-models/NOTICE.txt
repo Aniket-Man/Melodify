@@ -66,3 +66,8 @@ https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082a
 
 EdgeTAM S256 FP16 MediaPipe Mask Tracker, Apache-2.0
 https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM/tree/c9daf43c6af40a0670c414c0173218f5c67d0ab5
+
+Google MediaPipe Selfie Multiclass Segmenter (256 x 256), Apache 2.0.
+Model card: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
+Original Google-hosted model, SHA-256 pinned in app/build.gradle.kts.
+License: LICENSE-apache-2.0.txt. No retraining or modified model bytes.
