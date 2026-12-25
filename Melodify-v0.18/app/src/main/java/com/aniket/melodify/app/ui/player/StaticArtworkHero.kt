@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.nativeCanvas
+import com.aniket.melodify.app.data.canvas.CoverRecipe
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,15 +69,15 @@ fun StaticArtworkHero(
     }
 
     val source = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
-    val focus = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf(LoopFocus()) }
+    val recipe = remember(displayUrl, useDepth) { androidx.compose.runtime.mutableStateOf<CoverRecipe?>(null) }
     androidx.compose.runtime.LaunchedEffect(animateCover, source.value, useDepth) {
         val bitmap = source.value ?: return@LaunchedEffect
-        if (!animateCover || !useDepth) return@LaunchedEffect
+        if (!animateCover || !useDepth || android.os.Build.VERSION.SDK_INT < 33 || recipe.value != null) return@LaunchedEffect
         kotlinx.coroutines.delay(600L)
         try {
-            focus.value = CoverDepth.focus(context.applicationContext, displayUrl, bitmap)
+            recipe.value = CoverDepth.recipe(context.applicationContext, displayUrl, bitmap)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { android.util.Log.w("CoverDepth", "Using centered motion", e) }
+        catch (e: Exception) { android.util.Log.w("CoverDepth", "Keeping original cover", e) }
     }
 
     Box(
@@ -111,7 +113,7 @@ fun StaticArtworkHero(
             contentDescription = null,
             contentScale = contentScale,
             alignment = alignment,
-            modifier = Modifier.fillMaxSize().coverMotion(animateCover, displayUrl, focus.value),
+            modifier = Modifier.fillMaxSize().selectiveCover(animateCover, source.value, recipe.value?.mask, contentScale, alignment),
         )
     }
 }
@@ -147,4 +149,81 @@ internal fun coverMotionTransform(phase: Float): CoverMotionTransform {
     val drift = ((1.0 - kotlin.math.cos(angle)) * .5).toFloat()
     return CoverMotionTransform(1f + .075f * drift,
         .014f * drift * kotlin.math.sin(angle).toFloat())
+}
+
+@Composable
+internal fun Modifier.selectiveCover(
+    active: Boolean, image: android.graphics.Bitmap?, mask: android.graphics.Bitmap?,
+    scale: ContentScale, alignment: Alignment,
+): Modifier {
+    if (!active || image == null || mask == null || android.os.Build.VERSION.SDK_INT < 33) return this
+    return motionLayer(image, mask, scale, alignment)
+}
+
+@androidx.annotation.RequiresApi(33)
+@Composable
+private fun Modifier.motionLayer(image: android.graphics.Bitmap, mask: android.graphics.Bitmap,
+    scale: ContentScale, alignment: Alignment): Modifier {
+    val shader = remember(image, mask) {
+        try {
+            android.graphics.RuntimeShader("""
+                uniform shader cover;
+                uniform shader regions;
+                uniform float2 extent;
+                uniform float2 atlas;
+                uniform float time;
+                half4 main(float2 p) {
+                    float2 uv = p / extent;
+                    half4 original = cover.eval(p);
+                    half4 m = regions.eval(uv * atlas);
+                    if (m.r < 0.015) return original;
+                    float a = time * 6.2831853;
+                    float wave = sin(a * 2.0 + uv.y * 92.0 + uv.x * 8.0);
+                    float wind = sin(a + uv.y * 9.0 + uv.x * 2.0);
+                    float2 offset = mix(float2(wind * 0.012, sin(a + uv.x * 6.0) * 0.003),
+                        float2(wave * 0.006, cos(a * 2.0 + uv.y * 76.0) * 0.003), float(m.g));
+                    float2 q = uv + offset * float(m.r);
+                    float strength = min(float(m.r), float(regions.eval(q * atlas).r));
+                    half4 color = cover.eval((uv + offset * strength) * extent);
+                    color.rgb *= half(1.0 + strength * (0.04 + float(m.b) * 0.09) * wind);
+                    return color;
+                }
+            """).apply {
+                val clamp = android.graphics.Shader.TileMode.CLAMP
+                setInputShader("cover", android.graphics.BitmapShader(image, clamp, clamp).apply {
+                    setFilterMode(android.graphics.BitmapShader.FILTER_MODE_LINEAR)
+                })
+                setInputShader("regions", android.graphics.BitmapShader(mask, clamp, clamp))
+                setFloatUniform("extent", image.width.toFloat(), image.height.toFloat())
+                setFloatUniform("atlas", mask.width.toFloat(), mask.height.toFloat())
+            }
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("CoverMotion", "Shader unavailable", e)
+            null
+        }
+    } ?: return this
+    val paint = remember(shader) { android.graphics.Paint().apply { this.shader = shader } }
+    val phase = remember(shader) { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(shader) {
+        phase.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(10000, easing = androidx.compose.animation.core.LinearEasing)))
+    }
+    return drawWithContent {
+        val canvas = drawContext.canvas.nativeCanvas
+        if (!canvas.isHardwareAccelerated || image.isRecycled || mask.isRecycled) {
+            drawContent()
+            return@drawWithContent
+        }
+        val factor = scale.computeScaleFactor(androidx.compose.ui.geometry.Size(image.width.toFloat(), image.height.toFloat()), size)
+        val target = androidx.compose.ui.unit.IntSize((image.width * factor.scaleX).toInt(), (image.height * factor.scaleY).toInt())
+        val origin = alignment.align(target, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), layoutDirection)
+        shader.setFloatUniform("time", phase.value)
+        val saved = canvas.save()
+        try {
+            canvas.clipRect(0f,0f,size.width,size.height)
+            canvas.translate(origin.x.toFloat(), origin.y.toFloat())
+            canvas.scale(factor.scaleX, factor.scaleY)
+            canvas.drawRect(0f,0f,image.width.toFloat(),image.height.toFloat(),paint)
+        } finally { canvas.restoreToCount(saved) }
+    }
 }

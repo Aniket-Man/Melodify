@@ -606,7 +606,7 @@ class SyncedVideoRepository @Inject constructor(
 
     private suspend fun hasPlayableOfficialVideo(id: String): Boolean = try {
         val bundle = getVideoBundle(id, null)
-        bundle.videoId == id && bundle.availableStreams.isNotEmpty()
+        bundle.videoId == id && com.aniket.melodify.app.data.canvas.loopVideoCandidates(bundle, 2160).isNotEmpty()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

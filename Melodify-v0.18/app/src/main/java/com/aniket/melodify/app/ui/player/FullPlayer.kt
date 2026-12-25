@@ -1268,7 +1268,7 @@ internal fun FullPlayer(
                     ) {
                         StaticArtworkHero(
                             animateCover = animateSongCover,
-                            useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
+                            useDepth = loopVideoSettings.engine != com.aniket.melodify.app.data.canvas.LoopEngineMode.CLASSIC,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
@@ -1325,7 +1325,7 @@ internal fun FullPlayer(
                     ) {
                         StaticArtworkHero(
                             animateCover = animateSongCover,
-                            useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
+                            useDepth = loopVideoSettings.engine != com.aniket.melodify.app.data.canvas.LoopEngineMode.CLASSIC,
                             name = track.title,
                             artist = track.artist,
                             embeddedUrl = track.artworkUrl,
@@ -1731,7 +1731,7 @@ internal fun FullPlayer(
                                         onEnterFullscreen = { isVideoFullscreen = true },
                                         fullBleed = canvasFullBleedEnabled,
                                         animateCover = animateSongCover,
-                                        useDepth = loopVideoSettings.engine == com.aniket.melodify.app.data.canvas.LoopEngineMode.ADVANCED,
+                                        useDepth = loopVideoSettings.engine != com.aniket.melodify.app.data.canvas.LoopEngineMode.CLASSIC,
                                         loopCoverage = songLoopCoverage,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -2155,9 +2155,18 @@ internal fun FullPlayer(
                                                         alpha = sleeveAlpha * (1f - songLoopCoverage)
                                                     },
                                             ) {
-                                                PlayerArtwork(
+                                                if (animateCoverEnabled && !showSleeveCanvas && bookActions == null &&
+                                                    track.mediaType == com.aniket.melodify.app.playback.MediaType.SONG &&
+                                                    !resolvedAmbientUrl.orEmpty().ifBlank { track.artworkUrl.orEmpty() }.isBlank() &&
+                                                    loopVideoSettings.engine != com.aniket.melodify.app.data.canvas.LoopEngineMode.CLASSIC &&
+                                                    Build.VERSION.SDK_INT >= 33) {
+                                                    StaticArtworkHero(track.title, track.artist, track.artworkUrl, resolvedAmbientUrl,
+                                                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)),
+                                                        bottomFade = 0f, alignment = Alignment.Center,
+                                                        animateCover = animateSongCover, useDepth = true)
+                                                } else PlayerArtwork(
                                                     track = track,
-                                                    modifier = Modifier.fillMaxSize().coverMotion(animateSongCover, track.artworkUrl),
+                                                    modifier = Modifier.fillMaxSize(),
                                                     corner = 22.dp,
                                                     canvas = if (showSleeveCanvas) activeCanvas else null,
                                                     isPlaying = state.isPlaying,

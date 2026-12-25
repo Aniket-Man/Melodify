@@ -582,8 +582,20 @@ class PlayerViewModel @Inject constructor(
     ): CanvasArtwork? {
         // Recheck after acquiring the generation gate: another request may have published a clip.
         cachedSongLoop(key, loopOptions, protect)?.let { return it }
-        if (!onlineVisualsAllowed || loopOptions.source == LoopVideoSource.SAVED_ONLY) return null
-        return resolveMvLoop(key, track, loopOptions)
+        if (!onlineVisualsAllowed || loopOptions.source == LoopVideoSource.SAVED_ONLY) {
+            android.util.Log.i("SongVisuals", "Local miss, online lookup disabled by network or source preference")
+            return null
+        }
+        suspend fun canvas() = withTimeoutOrNull(6000L) {
+            canvasRepository.canvasFor(track, cellularAllowed = onlineVisualsAllowed,
+                kind = com.aniket.melodify.app.data.canvas.CanvasKind.SONG_LOOP)
+        }
+        return when (loopOptions.source) {
+            LoopVideoSource.CANVAS_FIRST -> canvas() ?: resolveMvLoop(key, track, loopOptions)
+            LoopVideoSource.MUSIC_VIDEO_FIRST -> resolveMvLoop(key, track, loopOptions) ?: canvas()
+            LoopVideoSource.AUTO -> resolveMvLoop(key, track, loopOptions)
+            LoopVideoSource.SAVED_ONLY -> null
+        }
     }
 
     private fun startPredictiveLoops() {
@@ -720,12 +732,12 @@ class PlayerViewModel @Inject constructor(
                 settingsPreferences.settings.map {
                     Triple(it.canvasEnabled, it.songLoopEnabled, it.canvasOverCellular) to it.loopVideoSettings.fetchOptions
                 }.distinctUntilChanged(),
-                networkMonitor.isCellular,
-            ) { track, toggles, onCellular -> Triple(track, toggles, onCellular) }.collect { (track, toggles, onCellular) ->
+                combine(networkMonitor.isCellular, networkMonitor.isOnline) { mobile, online -> mobile to online }.distinctUntilChanged(),
+            ) { track, toggles, route -> Triple(track, toggles, route) }.collect { (track, toggles, route) ->
                 val (basic, loopOptions) = toggles
                 val (albumEnabled, loopEnabled, cellular) = basic
                 val generation = ++visualGeneration
-                val onlineVisualsAllowed = cellular || !onCellular
+                val onlineVisualsAllowed = route.second && (cellular || !route.first)
                 val key = track?.let(::visualTrackKey)
                 val previous = _visuals.value
                 val keepLoop = previous.loop?.takeIf {

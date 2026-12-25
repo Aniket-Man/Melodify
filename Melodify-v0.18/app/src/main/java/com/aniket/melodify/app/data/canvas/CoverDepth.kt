@@ -16,24 +16,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Retain only the focal point. Never store the picture or an inferred depth image. */
+internal data class CoverRecipe(val focus: LoopFocus, val mask: Bitmap)
 internal object CoverDepth {
     private const val N = 252
-    private val cache = LruCache<String, LoopFocus>(128)
+    private val cache = LruCache<String, CoverRecipe>(8)
     private val gate = Mutex()
 
-    suspend fun focus(context: Context, key: String, image: Bitmap) = withContext(Dispatchers.Default) {
+    suspend fun recipe(context: Context, key: String, image: Bitmap) = withContext(Dispatchers.Default) {
         gate.withLock {
             cache.get(key) ?: run {
                 coroutineContext.ensureActive()
-                val focus = analyze(context, image)
+                val focus = build(context, image)
                 cache.put(key, focus)
                 focus
             }
         }
     }
 
-    internal fun analyze(context: Context, image: Bitmap): LoopFocus {
+    internal fun analyze(context: Context, image: Bitmap): LoopFocus = build(context, image).focus
+
+    private fun build(context: Context, image: Bitmap): CoverRecipe {
         val n = N*N
         val pixels = IntArray(n)
         val small = Bitmap.createBitmap(N,N,Bitmap.Config.ARGB_8888)
@@ -41,6 +43,10 @@ internal object CoverDepth {
             Canvas(small).drawBitmap(image,null,Rect(0,0,N,N),Paint(Paint.FILTER_BITMAP_FLAG))
             small.getPixels(pixels,0,N,0,0,N,N)
         } finally { small.recycle() }
+        val thumbnail = Bitmap.createBitmap(pixels, N, N, Bitmap.Config.ARGB_8888)
+        val locked = try {
+            LocalLoopVision.open(context, false).use { vision -> vision.detect(thumbnail).map { it.region } }
+        } finally { thumbnail.recycle() }
         val data = FloatBuffer.allocate(n*3)
         for (i in pixels.indices) {
             val p = pixels[i]
@@ -68,8 +74,30 @@ internal object CoverDepth {
                             y += (i/N+.5)*w
                         }
                         check(weight.isFinite() && weight > 0)
-                        LoopFocus((x/weight/N).toFloat().coerceIn(.25f,.75f),
-                            (y/weight/N).toFloat().coerceIn(.25f,.75f))
+                        val peak = (0 until n).maxOf { depth.get(it) }.coerceAtLeast(.00001f)
+                        val mask = IntArray(n)
+                        fun light(i: Int) = (pixels[i] shr 8) and 255
+                        for (i in 0 until n) {
+                            val u = i % N
+                            val v = i / N
+                            val fx = u.toFloat()/N
+                            val fy = v.toFloat()/N
+                            if (u !in 6 until N-6 || v !in 6 until N-6 ||
+                                locked.any { fx in (it.left-.035f)..(it.right+.035f) && fy in (it.top-.035f)..(it.bottom+.035f) }) continue
+                            // Reserve high-contrast strokes and their immediate surroundings.
+                            var edge = 0
+                            for (dy in -3..3) for (dx in -3..3) {
+                                val j = i + dy*N + dx
+                                edge = maxOf(edge, kotlin.math.abs(light(j-1)-light(j+1)), kotlin.math.abs(light(j-N)-light(j+N)))
+                            }
+                            val detail = (1f-edge/105f).coerceIn(0f,1f)
+                            val far = (1f-depth.get(i)/peak).coerceIn(0f,1f)
+                            val blue = (pixels[i] and 255) > (pixels[i] shr 16 and 255) + 10
+                            val ripple = blue && fy > .48f
+                            mask[i] = android.graphics.Color.rgb((255*detail*far).toInt(), if (ripple) 255 else 0, light(i))
+                        }
+                        CoverRecipe(LoopFocus((x/weight/N).toFloat().coerceIn(.25f,.75f),
+                            (y/weight/N).toFloat().coerceIn(.25f,.75f)), Bitmap.createBitmap(mask, N, N, Bitmap.Config.ARGB_8888))
                     }
                 }
             }

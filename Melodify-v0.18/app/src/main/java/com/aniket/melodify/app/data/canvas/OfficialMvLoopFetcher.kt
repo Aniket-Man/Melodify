@@ -83,7 +83,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     ) ?: return@withContext null
                     currentCoroutineContext().ensureActive()
                     val streams = loopVideoCandidates(bundle, maxQuality = if (options.sourceQualityBoost) 2160 else options.quality)
-                    if (streams.isEmpty()) return@withContext null
+                    if (streams.isEmpty()) { Log.i(TAG, "No compatible indexed MP4 rendition"); return@withContext null }
                     val streamContexts = mutableMapOf<YouTubeVideoStream, StreamContext>()
                     suspend fun contextFor(stream: YouTubeVideoStream): StreamContext? {
                         if (stream.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) return null
@@ -105,7 +105,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                                 selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession)
                             } else {
                                 // Still validate the single downloaded source clip before publication.
-                                val info = contextFor(streams.first()) ?: return@coroutineScope emptyList<LoopCandidateDecision>()
+                                val info = streams.firstNotNullOfOrNull { contextFor(it) } ?: return@coroutineScope emptyList<LoopCandidateDecision>()
                                 val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
                                     bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
                                     ?: return@coroutineScope emptyList<LoopCandidateDecision>()
@@ -134,6 +134,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                             return@withContext loop
                         }
                     }
+                    Log.i(TAG, "Loop generation stopped after preview or export validation, candidates=${selections.size}")
                     null
                 } finally { visionSession.close() }
             } }
