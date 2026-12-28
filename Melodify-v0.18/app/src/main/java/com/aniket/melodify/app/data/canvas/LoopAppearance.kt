@@ -50,7 +50,7 @@ internal class LoopAppearance(private val context: Context) : java.io.Closeable 
         val env = OrtEnvironment.getEnvironment()
         val model = session ?: OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
-            env.createSession(context.assets.open("loop-models/osnet.onnx").use { it.readBytes() }, options)
+            env.createSession(mapLoopModel(context, "osnet.onnx"), options)
         }.also { session = it }
         val plane = 128*256
         val data = FloatBuffer.allocate(16*3*plane)

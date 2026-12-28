@@ -102,7 +102,7 @@ internal class NanoDetLoopPerson private constructor(private val session: OrtSes
     companion object {
         private const val SIZE = 416
         fun open(context: Context): NanoDetLoopPerson {
-            val bytes = context.assets.open("loop-models/nanodet-plus-int8.onnx").use { it.readBytes() }
+            val bytes = mapLoopModel(context, "nanodet-plus-int8.onnx")
             val session = OrtSession.SessionOptions().use { opts ->
                 opts.setIntraOpNumThreads(2)
                 opts.setInterOpNumThreads(1)

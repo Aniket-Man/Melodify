@@ -89,7 +89,7 @@ internal object CoverDepth {
         val env = OrtEnvironment.getEnvironment()
         return OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
-            val bytes = context.assets.open("loop-models/depth-small.onnx").use { it.readBytes() }
+            val bytes = mapLoopModel(context, "depth-small.onnx")
             env.createSession(bytes,options).use { model ->
                 OnnxTensor.createTensor(env,data,longArrayOf(1,3,252,252)).use { input ->
                     model.run(mapOf(model.inputNames.single() to input)).use { result ->

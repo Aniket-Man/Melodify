@@ -78,7 +78,7 @@ internal class YoloPoseLoopPerson private constructor(private val session: OrtSe
     companion object {
         private const val SIZE = 640
         fun open(context: Context): YoloPoseLoopPerson {
-            val bytes = context.assets.open("loop-models/yolo11s-pose.onnx").use { it.readBytes() }
+            val bytes = mapLoopModel(context, "yolo11s-pose.onnx")
             val session = OrtSession.SessionOptions().use { opts ->
                 opts.setIntraOpNumThreads(2)
                 opts.setInterOpNumThreads(1)

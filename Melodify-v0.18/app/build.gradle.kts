@@ -294,6 +294,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
 android {
     sourceSets.getByName("main").assets.srcDir(loopModelAssets.get().asFile)
     androidResources.noCompress += "tflite"
+    androidResources.noCompress += "onnx"
     if (candidateNativeAudiobooks) {
         sourceSets.getByName("main").java.srcDir("src/enginePrototype/java")
     } else if (testNativeAudiobooks) {
@@ -369,8 +370,8 @@ android {
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 81
-        versionName = "5.9.1"
+        versionCode = 82
+        versionName = "5.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->

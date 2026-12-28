@@ -14,6 +14,14 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LoopVisionDeviceTest {
+    @Test fun playbackModelsAreMappedDirectlyFromApk() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (name in listOf("depth-small", "osnet", "mobileclip2-s0-vision-fp16", "nanodet-plus-int8", "yolo11s-pose")) {
+            val buffer = mapLoopModel(context, "$name.onnx")
+            assertTrue(name, buffer.isDirect && buffer.isReadOnly && buffer.remaining() > 0)
+        }
+    }
+
     @Test fun packagedModelsActuallyRunOnDevice() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = Bitmap.createBitmap(320, 192, Bitmap.Config.ARGB_8888)

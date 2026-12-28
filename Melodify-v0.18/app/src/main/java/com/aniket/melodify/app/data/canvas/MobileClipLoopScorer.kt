@@ -106,7 +106,7 @@ internal class MobileClipLoopScorer private constructor(
                 check(prompts.put(row.getString("key"),values)==null)
             }
             check(prompts.keys==setOf("performance","closeup","scenic","credits","empty","blurred","test_person","test_cat"))
-            val model=context.assets.open("loop-models/mobileclip2-s0-vision-fp16.onnx").use { it.readBytes() }
+            val model=mapLoopModel(context, "mobileclip2-s0-vision-fp16.onnx")
             val session=OrtSession.SessionOptions().use { options ->
                 options.setIntraOpNumThreads(2)
                 options.setInterOpNumThreads(1)
