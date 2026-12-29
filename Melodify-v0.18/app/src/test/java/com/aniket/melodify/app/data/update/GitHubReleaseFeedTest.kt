@@ -31,7 +31,8 @@ class GitHubReleaseFeedTest {
         fun select(size: Long) = feed.select(requireNotNull(feed.parseRelease(release(asset(arm).put("size",size)))),
             manifest(item()),"com.aniket.melodify",61,listOf("arm64-v8a"),35)
         assertNotNull(select(450L * 1024 * 1024))
-        assertNull(select(512L * 1024 * 1024 + 1))
+        assertNotNull(select(1_073_741_824L))
+        assertNull(select(1_073_741_825L))
     }
 
     @Test fun selectsHighestCompatibleVersionAndDeviceAbi() {

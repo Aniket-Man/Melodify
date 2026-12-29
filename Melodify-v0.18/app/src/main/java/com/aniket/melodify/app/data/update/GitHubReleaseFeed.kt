@@ -56,7 +56,7 @@ internal class GitHubReleaseFeed(private val repo: String) {
                 minSdk !in 1..sdk || (abi != "universal" && abi !in supportedAbis)) return@mapNotNull null
             val name = item.optString("name")
             val asset = release.assets.singleOrNull {
-                it.name == name && name.endsWith(".apk", true) && it.sizeBytes <= 512L * 1024 * 1024
+                it.name == name && name.endsWith(".apk", true) && it.sizeBytes <= 1024L * 1024 * 1024
             } ?: return@mapNotNull null
             val priority = supportedAbis.indexOf(abi).takeIf { it >= 0 } ?: Int.MAX_VALUE
             ApkUpdate(code, asset) to priority
