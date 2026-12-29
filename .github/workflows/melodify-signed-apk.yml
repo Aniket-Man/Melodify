@@ -106,6 +106,11 @@ jobs:
           test "$(unzip -p "${apks[0]}" assets/loop-models/efficientdet-lite0-int8.tflite | sha256sum | cut -d' ' -f1)" = "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"
           test "$(unzip -p "${apks[0]}" assets/loop-models/blazeface-full-sparse.tflite | sha256sum | cut -d' ' -f1)" = "2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1"
           test "$(unzip -p "${apks[0]}" assets/loop-models/movenet-lightning-int8.tflite | sha256sum | cut -d' ' -f1)" = "cd7cc22fa946e5d146a7b98d496853e1923e22828d3972d579973f27f91bb105"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/transnetv2.onnx | sha256sum | cut -d' ' -f1)" = "c4d54a682bace32f25136ef83ca2c9d403e8f8193775efeb995172a0d95a8e0c"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/rtmpose.onnx | sha256sum | cut -d' ' -f1)" = "465259a2e6c0f434ec5a5097640d6a439106c423e942ddbab7c6eaa02cc00c8a"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/posec3d.onnx | sha256sum | cut -d' ' -f1)" = "8293b392cfac5a1441eae6035e7e4b5682097e34bca9c8d9d850043daff26ae8"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/pose_landmarker_heavy.task | sha256sum | cut -d' ' -f1)" = "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"
+          test "$(unzip -p "${apks[0]}" assets/loop-models/face_landmarker.task | sha256sum | cut -d' ' -f1)" = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
           test "$(unzip -p "${apks[0]}" assets/loop-models/selfie-multiclass.tflite | sha256sum | cut -d' ' -f1)" = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
           cp "${apks[0]}" dist/Melodify-release-arm64-v8a.apk
           python3 release-tools/write-update-manifest.py \
@@ -140,10 +145,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == '014e6fe5a4239613eb8928ecc52d96c5c92f6912' &&
-       github.event.head_commit.message == 'Release Melodify 5.9.2 playback memory fix' &&
-       needs.signed-apk.outputs.version_name == '5.9.2' &&
-       needs.signed-apk.outputs.version_code == '82')
+       github.event.before == '174f9d49195598d16a39cc42165ea3a0645b047d' &&
+       github.event.head_commit.message == 'Release Melodify 6.0.0 AI loop director' &&
+       needs.signed-apk.outputs.version_name == '6.0.0' &&
+       needs.signed-apk.outputs.version_code == '83')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -157,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-playback-v5.9.2")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-loop-director-v6.0.0")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -199,7 +204,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 82 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 83 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")

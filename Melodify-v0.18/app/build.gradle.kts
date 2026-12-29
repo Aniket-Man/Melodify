@@ -3,6 +3,9 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.GZIPInputStream
+import java.io.DataInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipFile
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -200,6 +203,26 @@ val candidateNativeAudiobooks = providers.gradleProperty("melodifyNativeAudioboo
 // build needs no model download, and the application never fetches executable models.
 val loopModelAssets = layout.buildDirectory.dir("generated/loopModelAssets")
 val loopModelSources = mapOf(
+    "transnetv2.onnx" to Pair(
+        "https://huggingface.co/elya5/transnetv2/resolve/e1cfcb717af91e41ffb84b5fd851505682c576ee/transnetv2.onnx",
+        "c4d54a682bace32f25136ef83ca2c9d403e8f8193775efeb995172a0d95a8e0c"
+    ),
+    "rtmpose.onnx" to Pair(
+        "https://huggingface.co/bukuroo/RTMPose-ONNX/resolve/17b0269964906abde92830696d3040d41fa4c67f/rtmpose-m-wholebody.onnx",
+        "465259a2e6c0f434ec5a5097640d6a439106c423e942ddbab7c6eaa02cc00c8a"
+    ),
+    "posec3d.onnx" to Pair(
+        "https://download.openmmlab.com/mmaction/v1.0/skeleton/posec3d/slowonly_r50_8xb32-u48-240e_k400-keypoint/slowonly_r50_8xb32-u48-240e_k400-keypoint_20230731-7f498b55.pth",
+        "8293b392cfac5a1441eae6035e7e4b5682097e34bca9c8d9d850043daff26ae8"
+    ),
+    "pose_landmarker_heavy.task" to Pair(
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
+        "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"
+    ),
+    "face_landmarker.task" to Pair(
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+    ),
     "selfie-multiclass.tflite" to Pair(
         "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
         "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
@@ -243,6 +266,8 @@ val loopModelSources = mapOf(
 )
 val prepareLoopModels = tasks.register("prepareLoopModels") {
     inputs.property("modelSources", loopModelSources.mapValues { it.value.first + "|" + it.value.second })
+    val graph = rootProject.file("tools/posec3d.graph")
+    inputs.file(graph)
     outputs.dir(loopModelAssets)
     doLast {
         val dir = outputs.files.singleFile.resolve("loop-models")
@@ -255,7 +280,7 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             val source = pinned.substringBeforeLast('|') to pinned.substringAfterLast('|')
             val out = dir.resolve(name)
             if (out.isFile && sha(out.readBytes()) == source.second) continue
-            val maxModelBytes = if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx" || name == "selfie-multiclass.tflite") 24 * 1024 * 1024 else 12 * 1024 * 1024
+            val maxModelBytes = if (name == "rtmpose.onnx") 72 * 1024 * 1024 else if (name in setOf("pose_landmarker_heavy.task", "transnetv2.onnx", "posec3d.onnx")) 32 * 1024 * 1024 else if (name == "depth-small.onnx") 30 * 1024 * 1024 else if (name == "yolo11s-pose.onnx" || name == "edge.task") 42 * 1024 * 1024 else if (name == "mobileclip2-s0-vision-fp16.onnx" || name == "selfie-multiclass.tflite") 24 * 1024 * 1024 else 12 * 1024 * 1024
             var downloaded: ByteArray? = null
             for (attempt in 1..3) {
                 try {
@@ -272,7 +297,35 @@ val prepareLoopModels = tasks.register("prepareLoopModels") {
             }
             val archive = checkNotNull(downloaded)
             require(archive.size <= maxModelBytes) { "Loop model exceeds size budget: $name" }
-            val bytes = if (name == "movenet-lightning-int8.tflite") {
+            val bytes = if (name == "posec3d.onnx") {
+                require(sha(archive) == "7f498b55d56c27a53e4dd372311089df140c0b98a7bc97700b02f9e70dc00d80")
+                val tensors = mutableMapOf<String,ByteArray>()
+                val checkpoint = File.createTempFile("k400-", ".zip", temporaryDir)
+                try {
+                    checkpoint.writeBytes(archive)
+                    ZipFile(checkpoint).use { zip ->
+                        for (entry in zip.entries()) if (entry.name.startsWith("archive/data/")) {
+                            tensors[entry.name] = zip.getInputStream(entry).use { it.readBytes() }
+                        }
+                    }
+                } finally { checkpoint.delete() }
+                val result = ByteArrayOutputStream()
+                DataInputStream(GZIPInputStream(Base64.getMimeDecoder().decode(graph.readText()).inputStream())).use { input ->
+                    while (true) {
+                        result.write(input.readNBytes(input.readInt()))
+                        var ch = input.read()
+                        if (ch < 0) break
+                        val key = StringBuilder()
+                        while (ch != 10) {
+                            require(ch in 32..126)
+                            key.append(ch.toChar())
+                            ch = input.read()
+                        }
+                        result.write(tensors.getValue(key.toString()))
+                    }
+                }
+                result.toByteArray()
+            } else if (name == "movenet-lightning-int8.tflite") {
                 // Google's versioned Kaggle archive contains exactly one model, 4.tflite.
                 // Parse only that member, never extract paths supplied by a remote tar.
                 GZIPInputStream(archive.inputStream()).use { gz ->
@@ -370,8 +423,8 @@ android {
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         buildConfigField("String", "MELODIFY_UPDATE_REPO", "\"$updateRepo\"")
-        versionCode = 82
-        versionName = "5.9.2"
+        versionCode = 83
+        versionName = "6.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
@@ -605,6 +658,7 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.work:work-multiprocess:2.10.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("com.google.mlkit:translate:17.0.3")

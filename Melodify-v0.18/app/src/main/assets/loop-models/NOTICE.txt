@@ -71,3 +71,10 @@ Google MediaPipe Selfie Multiclass Segmenter (256 x 256), Apache 2.0.
 Model card: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
 Original Google-hosted model, SHA-256 pinned in app/build.gradle.kts.
 License: LICENSE-apache-2.0.txt. No retraining or modified model bytes.
+
+Loop Director additions:
+TransNetV2 (soCzech, MIT), elya5 ONNX conversion https://huggingface.co/elya5/transnetv2
+RTMPose-M WholeBody, OpenMMLab MMPose (Apache-2.0) https://huggingface.co/bukuroo/RTMPose-ONNX
+PoseC3D SlowOnly-R50 K400, OpenMMLab MMAction2 (Apache-2.0) configs/skeleton/posec3d/slowonly_r50_8xb32-u48-240e_k400-keypoint.py
+Converted to ONNX by Melodify using tools/export_posec3d.py. No training videos are distributed.
+Google MediaPipe face_landmarker float16 v1 and pose_landmarker_heavy float16 v1, https://ai.google.dev/edge/mediapipe/solutions/vision

@@ -14,6 +14,19 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LoopPreparationTest {
+    @Test fun directorKeepsDurationAndAvoidsOverlappingOrDarkIntervals() {
+        fun window(start: Long, light: Float) = EditWindow(start,20000,.85f,.85f,List(48) {
+            EditSample(it*19999L/47,.8f,.45f,.9f,.85f,false,.5f,light)
+        })
+        for (ms in listOf(6000L,8000L,10000L,15000L,20000L)) {
+            val edit = directLoop(listOf(window(0,.5f),window(24000,.5f),window(50000,0f)),ms,500)
+            assertThat(edit.size).isIn(2..4)
+            assertThat(edit.sumOf { it.length }).isEqualTo(ms)
+            assertThat(edit.all { it.start < 50000 }).isTrue()
+            assertThat(edit.sortedBy { it.start }.zipWithNext().all { (a,b) -> a.start+a.length <= b.start }).isTrue()
+        }
+        assertThat(directLoop(listOf(window(0,0f)),8000)).isEmpty()
+    }
     @Test fun automaticClipsRequireNewProvenanceAndRejectAlternateVersions() {
         val options = LoopFetchOptions()
         val keys = options.verifiedPlaybackKeys("song")

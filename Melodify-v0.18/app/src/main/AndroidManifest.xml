@@ -287,6 +287,9 @@
             android:authorities="${applicationId}.auto.artwork"
             android:exported="true" />
 
+        <service android:name="androidx.work.multiprocess.RemoteWorkerService"
+            android:process=":loop_editor" android:exported="false" />
+
         <!-- Native background music player service -->
         <service
             android:name=".playback.MusicPlaybackService"

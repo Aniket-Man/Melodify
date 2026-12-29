@@ -66,6 +66,7 @@ class MelodifyApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        if (android.os.Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(":loop_editor")) return
         StartupTrail.mark("app.onCreate.start")
         // After Diagnostics (attachBaseContext): Sentry's crash handler chains to its recorder.
         runCatching { com.aniket.melodify.app.diagnostics.SentryReporting.start(this) }

@@ -14,6 +14,31 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LoopVisionDeviceTest {
+    @Test fun remoteDirectorRunsModelsAndExportsSilentMontage() = kotlinx.coroutines.runBlocking {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext
+        val file = java.io.File.createTempFile("director-test-", ".mp4",app.cacheDir)
+        try {
+            inst.context.assets.open("loop-analysis-visible.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            val source = DirectorSource(file,0L,0L,6000L,.9f)
+            checkNotNull(LoopEditWorker.runEdit(app,listOf(source),6000L))
+            val parts = listOf(source.copy(offset=3000,length=2000),source.copy(offset=0,length=2000))
+            val result = requireNotNull(BestPartClipStore(app).prepareAuthorized("director-fixture",android.net.Uri.fromFile(file),
+                0L,4000L,edit=parts))
+            val reader = android.media.MediaMetadataRetriever()
+            try {
+                reader.setDataSource(requireNotNull(result.path))
+                check(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 3800L..4200L)
+                check(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)!="yes")
+                for (t in listOf(200000L,2200000L)) {
+                    val bitmap = requireNotNull(reader.getFrameAtTime(t,android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                    check(bitmap.width==320 && bitmap.height==180)
+                    bitmap.recycle()
+                }
+            } finally { reader.release() }
+            Unit
+        } finally { file.delete() }
+    }
     @Test fun playbackModelsAreMappedDirectlyFromApk() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         for (name in listOf("depth-small", "osnet", "mobileclip2-s0-vision-fp16", "nanodet-plus-int8", "yolo11s-pose")) {

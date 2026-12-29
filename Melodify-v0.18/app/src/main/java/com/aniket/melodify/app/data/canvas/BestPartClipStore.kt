@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.Presentation
@@ -99,6 +100,7 @@ internal class BestPartClipStore(context: Context) {
         trackKey: String, source: Uri, startMs: Long, durationMs: Long,
         maxQuality: Int? = null,
         preserveSourceCodec: Boolean = false,
+        edit: List<DirectorSource>? = null,
         validateStaged: suspend (File) -> Boolean = { true },
         onPublished: (File) -> Unit = {},
     ): Uri? {
@@ -115,7 +117,8 @@ internal class BestPartClipStore(context: Context) {
                 }
             } ?: return@withLock null
             try {
-                val ready = withTimeout(90_000) {
+                val ready = if (edit != null) LoopEditWorker.runEdit(app,edit,boundedDuration,destination=temp) != null
+                else withTimeout(90_000) {
                     withContext(Dispatchers.Main.immediate) {
                         transcode(source, startMs, boundedDuration, temp, targetShortSide, preserveSourceCodec)
                     }
@@ -185,8 +188,20 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
+    internal suspend fun renderEdit(sources: List<DirectorSource>, temp: File): Boolean {
+        require(sources.size in 2..4)
+        val items = sources.map { s ->
+            val media = MediaItem.Builder().setUri(Uri.fromFile(s.file))
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(s.offset).setEndPositionMs(s.offset+s.length).build()).build()
+            EditedMediaItem.Builder(media).setRemoveAudio(true).build()
+        }
+        val sequence = EditedMediaItemSequence.Builder(items).build()
+        return export(temp,false) { it.start(Composition.Builder(sequence).build(),temp.absolutePath) }
+    }
+
     private suspend fun transcode(source: Uri, startMs: Long, length: Long, temp: File, targetShortSide: Int?, preserveSourceCodec: Boolean): Boolean =
-        suspendCancellableCoroutine { continuation ->
+        export(temp,preserveSourceCodec && targetShortSide == null) { transformer ->
             val item = MediaItem.Builder()
                 .setUri(source)
                 .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
@@ -199,8 +214,14 @@ internal class BestPartClipStore(context: Context) {
                     setEffects(Effects(emptyList(), listOf(Presentation.createForShortSide(targetShortSide))))
                 }
             }.build()
+            transformer.start(edited,temp.absolutePath)
+        }
+
+    private suspend fun export(temp: File, preserve: Boolean, start: (Transformer) -> Unit): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            require(!temp.exists())
             val transformer = Transformer.Builder(app)
-                .apply { if (!preserveSourceCodec || targetShortSide != null) setVideoMimeType(MimeTypes.VIDEO_H264) }
+                .apply { if (!preserve) setVideoMimeType(MimeTypes.VIDEO_H264) }
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (continuation.isActive) continuation.resume(true)
@@ -214,7 +235,7 @@ internal class BestPartClipStore(context: Context) {
                 if (Looper.myLooper() == Looper.getMainLooper()) transformer.cancel()
                 else android.os.Handler(Looper.getMainLooper()).post { transformer.cancel() }
             }
-            if (continuation.isActive) transformer.start(edited, temp.absolutePath)
+            if (continuation.isActive) start(transformer)
         }
 
     private companion object {

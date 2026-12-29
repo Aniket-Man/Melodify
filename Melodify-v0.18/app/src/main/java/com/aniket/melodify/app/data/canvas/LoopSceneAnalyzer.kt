@@ -60,6 +60,7 @@ internal object LoopSceneAnalyzer {
     suspend fun inspect(file: File, startMs: Long, requestedDuration: Long?, optimize: Boolean, deep: Boolean = true,
         context: Context? = null, useAi: Boolean = true, usePose: Boolean = false,
         aiSampleLimit: Int? = null, visionSession: LoopVisionSession? = null, hardwarePreview: Boolean = false,
+        editCuts: List<Long> = emptyList(),
         captureSemantic: ((Bitmap) -> Unit)? = null): Inspection? =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
@@ -121,7 +122,7 @@ internal object LoopSceneAnalyzer {
                     val fps = if (usePose) 4 else 3
                     ((minOf(duration, 20_000L)*fps/1000).toInt()+1).coerceIn(10, aiSampleLimit?.coerceIn(10,81) ?: 81)
                 } else if (deep) 16 else MAX_SAMPLES
-                val sampleTimes = (0 until count).map { (duration - 1) * it / (count - 1) }.toSet()
+                val sampleTimes = ((0 until count).map { (duration - 1) * it / (count - 1) } + editCuts.flatMap { listOf(it-50,it) }).filter { it in 0 until duration }.toSet()
                 val semanticTimes = if (captureSemantic != null) listOf(count/4,count/2,count*3/4)
                     .map { (duration-1)*it/(count-1) }.toSet() else emptySet()
                 val (startTimes, endTimes) = loopBoundaryTimes(duration, optimize, deep)
@@ -182,7 +183,7 @@ internal object LoopSceneAnalyzer {
                             .55f * histogramDistance(it.histogram, result.histogram) +
                                 .45f * (1f - structuralSimilarity(it.signature, result.signature))
                         }
-                        val cut = change?.let { loopShotCut(changes, it) } ?: false
+                        val cut = time in editCuts || (change?.let { loopShotCut(changes, it) } ?: false)
                         val ranked = appearance?.rank(bitmap, observations, cut) ?: observations
                         val subject = tracker.update(ranked, cut, time)
                         val mask = masks?.follow(bitmap, time, cut, tracker.selectedTrackId, tracker.observedLead, ranked.size >= 3)
@@ -254,7 +255,7 @@ internal object LoopSceneAnalyzer {
 
     /** Check the actual staged export, using the winning framing path rather than
      * reopening any AI models. The clip is still invisible to cache lookups. */
-    suspend fun validateExport(file: File, plan: LoopFramingPlan, seamless: Boolean): Boolean =
+    suspend fun validateExport(file: File, plan: LoopFramingPlan, seamless: Boolean, joins: List<Long> = emptyList()): Boolean =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val reader = MediaMetadataRetriever()
             try {
@@ -272,7 +273,9 @@ internal object LoopSceneAnalyzer {
                 val dw = (w*scale).roundToInt().coerceAtLeast(8)
                 val dh = (h*scale).roundToInt().coerceAtLeast(8)
                 val last = duration-1
-                val times = if (seamless) listOf(0L,100L,last-100L,last) else listOf(0L,last)
+                if (joins.isNotEmpty() && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes") return@withContext false
+                val edges = joins.flatMap { listOf(it-65,it+65) }
+                val times = ((if (seamless) listOf(0L,100L,last-100L,last) else listOf(0L,last))+edges).distinct().sorted()
                 val frames = mutableMapOf<Long, VisionFrame>()
                 for (time in times) {
                     currentCoroutineContext().ensureActive()
@@ -282,6 +285,7 @@ internal object LoopSceneAnalyzer {
                     if (bitmap == null) return@withContext false
                     frames[time] = try { thumbnail(bitmap) } finally { bitmap.recycle() }
                 }
+                if (edges.any { !measureVision(frames.getValue(it),null,LoopFocus()).visible }) return@withContext false
                 if (!seamless) return@withContext true
                 fun boundary(time: Long, near: Long): LoopBoundaryFrame {
                     val f = frames.getValue(time)
