@@ -36,6 +36,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -120,13 +122,13 @@ class OfficialMvLoopFetcher @Inject constructor(
                         }
                     }
                     if (shots.isNotEmpty()) {
+                        selections.firstOrNull()?.let { storeDecision(decisionKey,it) }
                         val stream = streams.first()
                         val edited = try {
                             contextFor(stream)?.let { buildEdit(cacheKey,it,shots,options,visionSession) }
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { Log.w(TAG,"Edit failed, keeping continuous candidate",e); null }
                         if (edited != null) {
-                            selections.firstOrNull()?.let { storeDecision(decisionKey,it) }
                             Log.i(TAG,"Published ${shots.size} cuts in ${android.os.SystemClock.elapsedRealtime()-started} ms")
                             return@withContext edited
                         }
@@ -226,30 +228,38 @@ class OfficialMvLoopFetcher @Inject constructor(
                 LoopSearchMode.BALANCED -> 30_000L
                 LoopSearchMode.CINEMATIC -> 45_000L
             }
-            withTimeoutOrNull(screeningMs) {
-                for (anchor in anchors) {
-                    currentCoroutineContext().ensureActive()
-                    val plan = planFmp4Clip(ctx.index, anchor.startMs, options.durationMs) ?: continue
-                    if (plan.selectedRange.length > remaining) continue
-                    remaining -= plan.selectedRange.length
-                    val clip = downloadWindow(ctx, plan, previewRanges) ?: continue
-                    var retained = false
-                    try {
-                        val analysis = LoopSceneAnalyzer.inspect(clip.file, clip.startMs, options.durationMs,
-                            options.seamless, deep = false, context = appContext, useAi = ai,
-                            aiSampleLimit = 10, visionSession = visionSession, hardwarePreview = options.experimentalHardwareAnalysis) ?: continue
-                        val decision = evaluate(anchor, analysis, useEvidence = false) ?: continue
-                        val early = evaluate(anchor, analysis) ?: continue
-                        if (decision.score > (winner?.score ?: -1f)) winner = decision
-                        if (ai || options.searchMode != LoopSearchMode.FAST) {
-                            finalists += Finalist(clip,anchor,decision,early)
-                            retained = true
+            // Rendezvous delivery lets the next range download overlap inference without
+            // parallel mutation of the range cache or accumulation of queued files.
+            val staged = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
+            try {
+                withTimeoutOrNull(screeningMs) {
+                    flow {
+                        for (anchor in anchors) {
+                            currentCoroutineContext().ensureActive()
+                            val plan = planFmp4Clip(ctx.index,anchor.startMs,options.durationMs) ?: continue
+                            if (plan.selectedRange.length > remaining) continue
+                            remaining -= plan.selectedRange.length
+                            val clip = downloadWindow(ctx,plan,previewRanges) ?: continue
+                            staged.add(clip.file)
+                            emit(anchor to clip)
                         }
-                    } finally {
-                        if (!retained) withContext(NonCancellable + Dispatchers.IO) { clip.file.delete() }
+                    }.buffer(0).collect { (anchor,clip) ->
+                        try {
+                            val analysis = LoopSceneAnalyzer.inspect(clip.file,clip.startMs,options.durationMs,
+                                options.seamless,deep=false,context=appContext,useAi=ai,
+                                aiSampleLimit=10,visionSession=visionSession,hardwarePreview=options.experimentalHardwareAnalysis)
+                                ?: return@collect
+                            val decision = evaluate(anchor,analysis,useEvidence=false) ?: return@collect
+                            val early = evaluate(anchor,analysis) ?: return@collect
+                            if (decision.score > (winner?.score ?: -1f)) winner = decision
+                            if (ai || options.searchMode != LoopSearchMode.FAST) {
+                                finalists += Finalist(clip,anchor,decision,early)
+                                staged.remove(clip.file)
+                            }
+                        } finally { if (staged.remove(clip.file)) clip.file.delete() }
                     }
                 }
-            }
+            } finally { staged.forEach { it.delete() } }
             // Let AI vote before shortlist exclusion, but never mix failed model
             // scores with successful inference scores. Files remain bounded by preview bytes.
             val completeEarlyAi = ai && finalists.isNotEmpty() && finalists.all { it.early.aiRanked }
@@ -432,15 +442,30 @@ class OfficialMvLoopFetcher @Inject constructor(
             if (shot.start+shot.length > ctx.index.totalDurationMs) return null
             planFmp4Clip(ctx.index,shot.start,shot.length,budget) ?: return null
         }
-        if (plans.sumOf { it.selectedRange.length } > budget) return null
+        val orderedRanges = plans.map { it.selectedRange }.sortedBy { it.start }
+        var covered = -1L
+        var required = 0L
+        for (range in orderedRanges) {
+            required += (range.endInclusive-maxOf(covered,range.start-1)).coerceAtLeast(0L)
+            covered = maxOf(covered,range.endInclusive)
+        }
+        if (required > budget) return null
         val cache = LoopPreviewRangeCache(8*1024*1024)
         val parts = mutableListOf<DirectorSource>()
         try {
-            for ((index,plan) in plans.withIndex()) {
-                val clip = downloadWindow(ctx,plan,cache) ?: return null
+            // Adjacent GOPs often overlap. Read in byte order, then restore the creative order.
+            val files = mutableMapOf<ByteRange,DirectorSource>()
+            for (index in plans.indices.sortedBy { plans[it].selectedRange.start }) {
+                val plan = plans[index]
                 val shot = shots[index]
+                val existing = files[plan.selectedRange]
+                val clip = if (existing == null) downloadWindow(ctx,plan,cache) ?: return null
+                    else DownloadedClip(existing.file,existing.offset+shot.start-existing.start)
+
                 parts += DirectorSource(clip.file,clip.startMs,shot.start,shot.length,1f)
+                files[plan.selectedRange] = parts.last()
             }
+            parts.sortBy { part -> shots.indexOfFirst { it.start == part.start } }
             val side = minOf(ctx.stream.width ?: 0,ctx.stream.height ?: 0)
             val advanced = options.engine == LoopEngineMode.ADVANCED
             var accepted: LoopFramingPlan? = null

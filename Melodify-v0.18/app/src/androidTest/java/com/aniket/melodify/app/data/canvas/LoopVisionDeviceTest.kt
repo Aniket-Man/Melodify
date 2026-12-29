@@ -19,9 +19,10 @@ class LoopVisionDeviceTest {
         val app = inst.targetContext
         val file = java.io.File.createTempFile("director-test-", ".mp4",app.cacheDir)
         try {
-            inst.context.assets.open("loop-analysis-visible.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            inst.context.assets.open("director-sequence.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
             val source = DirectorSource(file,0L,0L,6000L,.9f)
-            checkNotNull(LoopEditWorker.runEdit(app,listOf(source),6000L))
+            val ordered = checkNotNull(LoopEditWorker.runEdit(app,listOf(source,source.copy(start=12000)),6000L))
+            check(ordered.size==2 && ordered.sumOf { it.length }==6000L)
             val parts = listOf(source.copy(offset=3000,length=2000),source.copy(offset=0,length=2000))
             val result = requireNotNull(BestPartClipStore(app).prepareAuthorized("director-fixture",android.net.Uri.fromFile(file),
                 0L,4000L,edit=parts))
@@ -33,6 +34,8 @@ class LoopVisionDeviceTest {
                 for (t in listOf(200000L,2200000L)) {
                     val bitmap = requireNotNull(reader.getFrameAtTime(t,android.media.MediaMetadataRetriever.OPTION_CLOSEST))
                     check(bitmap.width==320 && bitmap.height==180)
+                    val color = bitmap.getPixel(32,32)
+                    check(if (t<2000000) Color.red(color)>Color.blue(color)+100 else Color.blue(color)>Color.red(color)+100)
                     bitmap.recycle()
                 }
             } finally { reader.release() }
@@ -41,7 +44,7 @@ class LoopVisionDeviceTest {
     }
     @Test fun playbackModelsAreMappedDirectlyFromApk() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        for (name in listOf("depth-small", "osnet", "mobileclip2-s0-vision-fp16", "nanodet-plus-int8", "yolo11s-pose")) {
+        for (name in listOf("depth-small", "osnet", "mobileclip2-s0-vision-fp16", "nanodet-plus-int8", "yolo11s-pose", "transnetv2", "rtmpose", "posec3d")) {
             val buffer = mapLoopModel(context, "$name.onnx")
             assertTrue(name, buffer.isDirect && buffer.isReadOnly && buffer.remaining() > 0)
         }

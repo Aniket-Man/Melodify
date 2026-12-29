@@ -27,6 +27,13 @@ class GitHubReleaseFeedTest {
 
     private fun manifest(vararg items: JSONObject) = JSONObject().put("schema", 1).put("apks", JSONArray(items.toList()))
 
+    @Test fun supportsBundledVisionModelsWithBoundedDownloads() {
+        fun select(size: Long) = feed.select(requireNotNull(feed.parseRelease(release(asset(arm).put("size",size)))),
+            manifest(item()),"com.aniket.melodify",61,listOf("arm64-v8a"),35)
+        assertNotNull(select(450L * 1024 * 1024))
+        assertNull(select(512L * 1024 * 1024 + 1))
+    }
+
     @Test fun selectsHighestCompatibleVersionAndDeviceAbi() {
         val release = requireNotNull(feed.parseRelease(release(asset(arm), asset(x86), asset("melodify-update.json"))))
         assertNotNull(feed.manifestAsset(release))

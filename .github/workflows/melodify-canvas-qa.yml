@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.ScoreVideoCandidateTest' --tests '*.VideoCandidateMatchTest' --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --tests '*.LoopMusicStructureTest' --tests '*.CinematicVisionTest' --tests '*.LoopCompositionTest' --tests '*.HybridLoopCompositionTest' --tests '*.LoopPreparationTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.StreamingQualityPolicyTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtargetAbis=arm64-v8a --tests '*.ScoreVideoCandidateTest' --tests '*.VideoCandidateMatchTest' --tests '*.CanvasMatchingTest' --tests '*.SpotifyCanvasQueryTest' --tests '*.ArtworkSleeveSizeTest' --tests '*.SongLoopPolicyTest' --tests '*.LoopFramingGeometryTest' --tests '*.LoopVideoPreferenceTest' --tests '*.LoopCandidateSelectionTest' --tests '*.LoopMusicStructureTest' --tests '*.CinematicVisionTest' --tests '*.LoopCompositionTest' --tests '*.HybridLoopCompositionTest' --tests '*.LoopPreparationTest' --tests '*.GitHubReleaseFeedTest' --tests '*.Fmp4ClipPlannerTest' --tests '*.StreamingQualityPolicyTest' --tests '*.YouTubeStandardFallbackTest' --tests '*.ReadAlongMarkerTest' --tests '*.PdfPreparationPolicyTest' --no-daemon --stacktrace
   visible-motion:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -53,6 +53,7 @@ jobs:
           # NASA public-domain astronaut fixture via scikit-image v0.22.0.
           curl --fail --location --retry 3 --max-time 60 https://raw.githubusercontent.com/scikit-image/scikit-image/v0.22.0/skimage/data/astronaut.png -o app/src/androidTest/assets/loop-person-fixture.png
           test "$(git hash-object app/src/androidTest/assets/loop-person-fixture.png)" = "834cda0012478c5edc8d43bade96d315dedeaab4"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 6 -vf "drawbox=x=0:y=0:w=64:h=64:color=blue:t=fill:enable='lt(t,3)',drawbox=x=0:y=0:w=64:h=64:color=red:t=fill:enable='gte(t,3)'" -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/director-sequence.mp4
           chmod +x gradlew
       - name: Allow KVM for Android emulator
         run: |
