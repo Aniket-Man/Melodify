@@ -281,7 +281,11 @@ class CanvasMotionDeviceTest {
         } finally { clip.delete(); File(clip.path+".frame-v5").delete() }
     }
 
-    @Test fun oversizedGroupDoesNotLetterboxTheActualTextureView() {
+    @Test fun oversizedGroupDoesNotLetterboxTheActualTextureView() = verifyWideGroup(false)
+
+    @Test fun detectedFacesStayInsideActualTextureWithVideoBackdrop() = verifyWideGroup(true)
+
+    private fun verifyWideGroup(detected: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clip = File.createTempFile("wide-group-", ".mp4", instrumentation.targetContext.cacheDir)
         instrumentation.context.assets.open("canvas-motion-landscape.mp4").use { input ->
@@ -292,8 +296,8 @@ class CanvasMotionDeviceTest {
         val group = LoopRegion(.05f,.2f,.95f,.6f)
         val primary = LoopRegion(.15f,.2f,.30f,.6f)
         val plan = LoopFramingPlan(3000,listOf(
-            LoopFocusSample(0,primary.center,group,primary),
-            LoopFocusSample(3000,primary.center,group,primary)))
+            LoopFocusSample(0,primary.center,group,primary,faces=if (detected) group else null),
+            LoopFocusSample(3000,primary.center,group,primary,faces=if (detected) group else null)))
         fun texture(view: View): TextureView? {
             if (view is TextureView) return view
             if (view is ViewGroup) for (n in 0 until view.childCount) {
@@ -318,6 +322,13 @@ class CanvasMotionDeviceTest {
                 val matrix = view.getTransform(Matrix())
                 val mapped = RectF(0f,0f,view.width.toFloat(),view.height.toFloat())
                 matrix.mapRect(mapped)
+                if (detected) {
+                    assertTrue(mapped.left+mapped.width()*group.left >= -.01f)
+                    assertTrue(mapped.left+mapped.width()*group.right <= view.width+.01f)
+                    assertTrue(mapped.height() < view.height)
+                    assertTrue((view.parent as View).background != null)
+                    return@runOnIdle
+                }
                 assertTrue(mapped.left <= .01f && mapped.top <= .01f)
                 assertTrue(mapped.right >= view.width-.01f && mapped.bottom >= view.height-.01f)
                 val clipBounds = view.clipBounds

@@ -20,6 +20,15 @@ import kotlin.math.roundToInt
 
 /** Bounded offline frame analysis using one shared decode for vision and framing. */
 internal object LoopSceneAnalyzer {
+    @Volatile private var measuredAspect = 0f
+    fun reportViewport(width: Int,height: Int) {
+        if (width>0 && height>0) measuredAspect = width.toFloat()/height
+    }
+    private fun viewport(context: Context?): Float {
+        val metrics = context?.resources?.displayMetrics
+        return measuredAspect.takeIf { it>0 } ?: metrics?.takeIf { it.heightPixels>0 && it.widthPixels>0 }
+            ?.let { it.widthPixels.toFloat()/it.heightPixels } ?: (9f/16f)
+    }
     private const val MAX_SAMPLES = 10
     private const val SIZE = 80
     private const val CACHE_VERSION = 9
@@ -198,7 +207,7 @@ internal object LoopSceneAnalyzer {
                             previousFocus = if (mask != null && body != null && mask.overlap(body) >= .45f) {
                                 LoopFocus(anchor.x*.85f + mask.center.x*.15f, anchor.y)
                             } else anchor
-                            samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut)
+                            samples += LoopFocusSample(time, previousFocus, subject, tracker.primary, cut, tracker.faces)
                         }
                         change?.let { score ->
                             changes += score
@@ -219,7 +228,8 @@ internal object LoopSceneAnalyzer {
                 val content = stableContentBounds(bounds)
                 val path = LoopFramingPlan(duration,framingSamples,content=content)
                 val aspect = w.toFloat()/h
-                val portrait = thumbnails.mapValues { (time,frame) -> portraitSignature(frame,path,time,aspect) }
+                val viewportAspect = viewport(context)
+                val portrait = thumbnails.mapValues { (time,frame) -> portraitSignature(frame,path,time,aspect,viewportAspect) }
                 fun boundaryFrames(times: List<Long>, outgoing: Boolean) = times.mapNotNull { t ->
                     signatures[t]?.let { sig ->
                         val neighbor = inwardLoopNeighbor(t,duration,outgoing)
@@ -255,7 +265,7 @@ internal object LoopSceneAnalyzer {
 
     /** Check the actual staged export, using the winning framing path rather than
      * reopening any AI models. The clip is still invisible to cache lookups. */
-    suspend fun validateExport(file: File, plan: LoopFramingPlan, seamless: Boolean, joins: List<Long> = emptyList()): Boolean =
+    suspend fun validateExport(file: File, plan: LoopFramingPlan, seamless: Boolean, joins: List<Long> = emptyList(), context: Context? = null): Boolean =
         analysisGate.withLock { withContext(Dispatchers.IO) {
             val reader = MediaMetadataRetriever()
             try {
@@ -293,7 +303,7 @@ internal object LoopSceneAnalyzer {
                     val measure = measureVision(f,null,LoopFocus())
                     val neighbor = measureVision(n,null,LoopFocus())
                     fun portrait(sample: VisionFrame, at: Long) =
-                        portraitSignature(sample,plan,at.coerceAtMost(plan.durationMs-1),w.toFloat()/h)
+                        portraitSignature(sample,plan,at.coerceAtMost(plan.durationMs-1),w.toFloat()/h,viewport(context))
                     return LoopBoundaryFrame(time,measure.signature,neighbor.signature,measure.histogram,
                         portrait(f,time),portrait(n,near),abs(time-near))
                 }
@@ -318,7 +328,7 @@ internal object LoopSceneAnalyzer {
                 fun region(r: LoopRegion?) = r?.let { "|${it.left}|${it.top}|${it.right}|${it.bottom}" } ?: "||||"
                 temp.writeText(buildString {
                     appendLine("${file.length()}|${file.lastModified()}|${plan.durationMs}|${plan.usable}|${plan.score}${region(plan.content)}")
-                    plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}${region(it.subject)}${region(it.primary)}|${it.shotCut}") }
+                    plan.samples.forEach { appendLine("${it.timeMs}|${it.focus.x}|${it.focus.y}${region(it.subject)}${region(it.primary)}|${it.shotCut}${region(it.faces)}") }
                 })
                 temp.renameTo(cache)
             } finally { temp.delete() }
@@ -333,9 +343,11 @@ internal object LoopSceneAnalyzer {
         fun region(parts: List<String>, offset: Int): LoopRegion? =
             if (parts.size < offset+4 || parts.subList(offset,offset+4).any { it.toFloatOrNull() == null }) null else LoopRegion(parts[offset].toFloat(),parts[offset+1].toFloat(),
                 parts[offset+2].toFloat(),parts[offset+3].toFloat()).takeIf { it.valid() }
+        // Older AI sidecars cannot distinguish face boxes from full-body rectangles.
+        if (mode in setOf("hybrid","advanced") && lines.getOrNull(1)?.count { it=='|' } != 15) return null
         LoopFramingPlan(header[2].toLong(), lines.drop(1).filter(String::isNotBlank).map {
             val p = it.split('|')
-            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()),region(p,3),region(p,7),p.getOrNull(11)?.toBooleanStrictOrNull() ?: false)
+            LoopFocusSample(p[0].toLong(), LoopFocus(p[1].toFloat(), p[2].toFloat()),region(p,3),region(p,7),p.getOrNull(11)?.toBooleanStrictOrNull() ?: false,region(p,12))
         }, header[3].toBooleanStrict(), header[4].toFloat(),region(header,5) ?: LoopRegion(), mode)
     }.getOrNull()
 
@@ -355,7 +367,7 @@ internal object LoopSceneAnalyzer {
                     ((point.y-1.6f*d)/rgb.height).coerceIn(0f,1f),
                     ((point.x+1.35f*d)/rgb.width).coerceIn(0f,1f),
                     ((point.y+2.1f*d)/rgb.height).coerceIn(0f,1f))
-                LoopSubject(region,face.confidence()).takeIf { region.valid() }
+                LoopSubject(region,face.confidence(),face=region).takeIf { region.valid() }
             }
         } finally { rgb.recycle() }
     }.getOrDefault(emptyList())

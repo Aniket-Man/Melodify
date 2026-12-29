@@ -131,11 +131,12 @@ fun CanvasArtworkPlayer(
         if (settings == null) { view.clipBounds = null; return view.updateScaleMatrix(videoAspect, latestMode, latestPinTop) }
         val plan = latestLoopPlan.takeIf { activeUrl == latestCanvas.url }
         val position = exoPlayer.currentPosition
-        val focus = plan?.focusAt(position) ?: LoopFocus()
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
         val content = plan?.content ?: com.aniket.melodify.app.data.canvas.LoopRegion()
-        val transform = calculateLoopTransform(view.width.toFloat(), view.height.toFloat(), videoAspect, settings, focus,
-            content, plan?.protectedAt(position),sourceSize.width.toFloat(),sourceSize.height.toFloat(),
-            plan?.protectedWindows.orEmpty(), plan?.primaryAt(position), plan?.primaryWindows.orEmpty())
+        val transform = plan?.transformAt(position,w,h,videoAspect,settings,
+            sourceSize.width.toFloat(),sourceSize.height.toFloat())
+            ?: calculateLoopTransform(w,h,videoAspect,settings)
             ?: return false
         view.setTransform(Matrix().apply {
             setScale(transform.scaleX, transform.scaleY)
@@ -146,6 +147,8 @@ fun CanvasArtworkPlayer(
         val top = (view.height*transform.scaleY*content.top+transform.translateY).toInt().coerceIn(0,view.height)
         val right = kotlin.math.ceil(view.width*transform.scaleX*content.right+transform.translateX).toInt().coerceIn(left,view.width)
         val bottom = kotlin.math.ceil(view.height*transform.scaleY*content.bottom+transform.translateY).toInt().coerceIn(top,view.height)
+        (view.parent as? MaskContainerView)?.extendEdges(view, activeUrl,
+            settings.framing == LoopFramingMode.SMART && (right-left < view.width-1 || bottom-top < view.height-1))
         view.clipBounds = if (left==0 && top==0 && right==view.width && bottom==view.height) null
             else android.graphics.Rect(left,top,right,bottom)
         return true
@@ -467,6 +470,28 @@ private fun TextureView.applyApi31BottomFade(
 }
 
 private class MaskContainerView(context: Context) : FrameLayout(context) {
+    private var stamp = 0L
+    private var source: String? = null
+    private val tiny by lazy { android.graphics.Bitmap.createBitmap(12,12,android.graphics.Bitmap.Config.ARGB_8888) }
+    private val soft by lazy { android.graphics.drawable.BitmapDrawable(resources,tiny).apply { setFilterBitmap(true) } }
+    fun extendEdges(view: TextureView,url: String?,enabled: Boolean) {
+        if (!enabled || source != url) {
+            background = null
+            source = url
+            stamp = 0L
+        }
+        if (!enabled || !view.isAvailable) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now-stamp >= 160L) {
+            stamp = now
+            // Low-pass the decoded texture, without another video decoder.
+            if (runCatching { view.getBitmap(tiny) }.getOrNull() != null) {
+                background = soft
+                invalidate()
+            }
+        }
+        background?.alpha = (view.alpha*155).toInt().coerceIn(0,155)
+    }
     var fadeRatio: Float = 0f
         set(value) {
             val normalized = value.coerceIn(0f, 1f)
@@ -578,7 +603,7 @@ internal fun SongLoopBackground(
     val config = if (analyze && settings.framing == LoopFramingMode.SMART && plan?.usable == false && settings.fallback == LoopVideoFallback.FIT) {
         settings.copy(framing = LoopFramingMode.ORIGINAL)
     } else settings
-    androidx.compose.foundation.layout.Box(modifier) {
+    androidx.compose.foundation.layout.Box(modifier.onSizeChanged { LoopSceneAnalyzer.reportViewport(it.width,it.height) }) {
         // The underlay is deliberately opaque at full coverage even in Original mode;
         // a fitted clip must not expose a second moving video in its margins.
         androidx.compose.foundation.layout.Box(

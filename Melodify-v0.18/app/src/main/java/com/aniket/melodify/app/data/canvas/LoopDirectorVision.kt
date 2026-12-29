@@ -52,6 +52,7 @@ internal object LoopDirectorVision {
     private data class Point(val x: Float, val y: Float, val confidence: Float)
     private class Frame(val bitmap: Bitmap, val target: LoopRegion) {
         var face = 0f
+        var clippedFace = false
         var body = 0f
         var luma = 0f
         var contrast = 0f
@@ -129,6 +130,7 @@ internal object LoopDirectorVision {
                 val span = abs(points[33].x()-points[263].x()).coerceAtLeast(.001f)
                 val yaw = abs(nose.x()-(points[33].x()+points[263].x())*.5f)/span
                 val border = points.count { it.x() !in 0.01f..0.99f || it.y() !in 0.01f..0.99f }.toFloat()/points.size
+                if (border > .08f && abs(nose.x()-center.x) < .20f) frame.clippedFace = true
                 (1f-yaw*.65f-border*3-abs(nose.x()-center.x)*1.6f-abs(points[33].y()-points[263].y())).coerceIn(0f,1f)
             } ?: 0f
         } finally { image.close() }
@@ -260,7 +262,7 @@ internal object LoopDirectorVision {
                             return if ((j*99/(N-1)+1..src).any { cuts[it].cut }) f else frames[j]
                         }
                         EditSample((s.length-1)*src/99,reference(3).face,motion,
-                            .7f*visible+.3f*reference(6).body,(f.contrast*5).coerceIn(0f,1f),cut,f.target.center.x,f.luma)
+                            .7f*visible+.3f*reference(6).body,(f.contrast*5).coerceIn(0f,1f),cut,f.target.center.x,f.luma,reference(3).clippedFace)
                     }
                     EditWindow(s.start,s.length,s.score,activity,samples)
                 }

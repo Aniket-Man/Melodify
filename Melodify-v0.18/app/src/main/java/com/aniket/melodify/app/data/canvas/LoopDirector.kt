@@ -6,6 +6,7 @@ internal data class EditShot(val start: Long, val length: Long)
 internal data class EditSample(
     val at: Long, val face: Float, val movement: Float, val visibility: Float,
     val quality: Float, val cut: Boolean, val x: Float, val luma: Float,
+    val clippedFace: Boolean = false,
 )
 internal data class EditWindow(val start: Long, val duration: Long, val rank: Float,
     val dance: Float, val samples: List<EditSample>)
@@ -36,7 +37,7 @@ internal fun directLoop(windows: List<EditWindow>, duration: Long, beat: Long = 
             possible.distinct().mapNotNull { start ->
                 if (start < 0 || start+length > w.duration) return@mapNotNull null
                 val frames = w.samples.filter { it.at in start until start+length }
-                if (frames.size < 3 || frames.any { it.luma < .025f || !it.quality.isFinite() }) return@mapNotNull null
+                if (frames.size < 3 || frames.any { it.clippedFace || it.luma < .025f || !it.quality.isFinite() }) return@mapNotNull null
                 val internalCuts = frames.drop(1).count { it.cut }
                 if (internalCuts > 1 || frames.drop(1).any { it.cut && minOf(it.at-start,start+length-it.at)<450 }) return@mapNotNull null
                 val score = frames.map { f ->

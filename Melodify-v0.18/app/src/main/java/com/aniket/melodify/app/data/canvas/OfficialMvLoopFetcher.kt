@@ -480,7 +480,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     if (!path.usable || path.analysisMode !in setOf("advanced","hybrid") ||
                         result.metrics.visibleRatio < .90f || path.durationMs+200 < options.durationMs ||
                         (options.seamless && (!result.boundary.motionMeasured || result.metrics.seam < .15f))) return@prepareAuthorized false
-                    if (!LoopSceneAnalyzer.validateExport(file,path,options.seamless,joins)) return@prepareAuthorized false
+                    if (!LoopSceneAnalyzer.validateExport(file,path,options.seamless,joins,appContext)) return@prepareAuthorized false
                     accepted = path
                     true
                 }, onPublished={ file ->
@@ -510,7 +510,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                 preserveSourceCodec = true,
                 validateStaged = { file ->
                     (shortSide <= 0 || keepsResolution(file,shortSide)) &&
-                        LoopSceneAnalyzer.validateExport(file,framing,options.seamless)
+                        LoopSceneAnalyzer.validateExport(file,framing,options.seamless,context=appContext)
                 },
                 onPublished = { file ->
                     LoopSceneAnalyzer.save(file, framing, context = appContext,

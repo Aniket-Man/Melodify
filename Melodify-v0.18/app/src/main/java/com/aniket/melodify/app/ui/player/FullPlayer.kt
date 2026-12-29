@@ -227,6 +227,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
@@ -999,6 +1000,7 @@ internal fun FullPlayer(
         },
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { com.aniket.melodify.app.data.canvas.LoopSceneAnalyzer.reportViewport(it.width,it.height) }
             .graphicsLayer {
                 translationY = shownDismissY.coerceAtLeast(0f)
                 val playerHeight = size.height.coerceAtLeast(1f)

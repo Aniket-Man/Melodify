@@ -5,6 +5,26 @@ import org.junit.Test
 import kotlin.math.abs
 
 class LoopFramingGeometryTest {
+    @Test fun facesStayInsideTallScreensWithoutStretchOrZoomPumping() {
+        val near = LoopRegion(.48f,.2f,.89f,.78f)
+        val pair = LoopRegion(.11f,.15f,.94f,.66f)
+        val small = LoopRegion(.4f,.2f,.5f,.45f)
+        val plan = LoopFramingPlan(3000, listOf(
+            LoopFocusSample(0,near.center,faces=near),LoopFocusSample(900,pair.center,faces=pair),
+            LoopFocusSample(1800,small.center,shotCut=true,faces=small)))
+        for (height in listOf(1920f,2400f,2520f)) {
+            val settings = LoopVideoSettings(zoom=1.6f)
+            val t = plan.transformAt(900,1080f,height,16f/9,settings)!!
+            assertThat(t.scaleY).isLessThan(1f)
+            assertThat(t.scaleY).isEqualTo(plan.transformAt(0,1080f,height,16f/9,settings)!!.scaleY)
+            assertThat(abs(1080*t.scaleX/(height*t.scaleY)-16f/9)).isLessThan(.0001f)
+            assertThat(t.translateX+1080*t.scaleX*pair.left).isAtLeast(0f)
+            assertThat(t.translateX+1080*t.scaleX*pair.right).isAtMost(1080f)
+            assertThat(plan.transformAt(1800,1080f,height,16f/9,settings)!!.scaleY).isAtLeast(1f)
+            assertThat(plan.transformAt(900,1080f,height,16f/9,settings.copy(framing=LoopFramingMode.FILL))!!.scaleY).isAtLeast(1f)
+        }
+    }
+
     @Test fun defaultQualityAndSettingsRoundTrip() {
         assertThat(LoopVideoSettings().quality).isEqualTo(720)
         val chosen = LoopVideoSettings(LoopFramingMode.MANUAL, 1080, 1.4f, -.3f, .4f, .6f,

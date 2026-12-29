@@ -79,12 +79,15 @@ internal class LoopSubjectTracker {
     internal val selectedTrackId: Int? get() = leadId
     internal var observedLead: LoopSubject? = null
         private set
+    var faces: LoopRegion? = null
+        private set
     var primary: LoopRegion? = null
         private set
     var focus: LoopFocus? = null
         private set
 
     fun update(subjects: List<LoopSubject>, cut: Boolean, timeMs: Long? = null): LoopRegion? {
+        faces = null
         val nextTime = timeMs ?: clockMs + 250L
         if (cut || nextTime < clockMs) { tracks = emptyList(); leadId = null; clearChallenge() }
         clockMs = nextTime
@@ -182,6 +185,10 @@ internal class LoopSubjectTracker {
         focus = chosen.point()
         val coLeads = tracks.filter { it.missed == 0 && it.strength() >= chosen.strength()*.78f &&
             it.body.height >= chosen.body.height*.72f && it.strength() >= (best?.strength() ?: chosen.strength())*.76f }
-        return (coLeads + chosen).distinctBy { it.id }.map { it.protected() }.reduce(LoopRegion::union)
+        val leads = (coLeads + chosen).distinctBy { it.id }
+        faces = chosen.face?.let { lead ->
+            leads.filter { it.id != chosen.id }.maxByOrNull { it.strength() }?.face?.let(lead::union) ?: lead
+        }
+        return leads.map { it.protected() }.reduce(LoopRegion::union)
     }
 }

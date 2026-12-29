@@ -5,7 +5,7 @@ import kotlin.math.exp
 
 data class LoopFocus(val x: Float = .5f, val y: Float = .5f)
 data class LoopFocusSample(val timeMs: Long, val focus: LoopFocus, val subject: LoopRegion? = null,
-    val primary: LoopRegion? = null, val shotCut: Boolean = false)
+    val primary: LoopRegion? = null, val shotCut: Boolean = false, val faces: LoopRegion? = null)
 
 data class LoopFramingPlan(
     val durationMs: Long,
@@ -15,6 +15,39 @@ data class LoopFramingPlan(
     val content: LoopRegion = LoopRegion(),
     val analysisMode: String = "classic",
 ) {
+    // Hold one scale per shot. Protect the union of adjacent observations between samples.
+    private val guards = arrayOfNulls<LoopRegion>(samples.size)
+    private val extents = arrayOfNulls<LoopRegion>(samples.size)
+    init {
+        var first = 0
+        while (first < samples.size) {
+            var end = first+1
+            while (end < samples.size && !samples[end].shotCut) end++
+            var w = 0f
+            var h = 0f
+            for (i in first until end) {
+                val a = samples[i].faces
+                val b = if (i+1<end) samples[i+1].faces else null
+                val box = (if (a!=null && b!=null) a.union(b) else a ?: b) ?: continue
+                if (!box.valid()) continue
+                val pad = LoopRegion(maxOf(0f,box.left-box.width*.07f),maxOf(0f,box.top-box.height*.16f),
+                    minOf(1f,box.right+box.width*.07f),minOf(1f,box.bottom+box.height*.10f))
+                guards[i] = pad
+                w = maxOf(w,pad.width)
+                h = maxOf(h,pad.height)
+            }
+            if (w>0 && h>0) for (i in first until end) extents[i] = LoopRegion(0f,0f,w,h)
+            first = end
+        }
+    }
+    internal fun transformAt(time: Long, width: Float, height: Float, aspect: Float, settings: LoopVideoSettings,
+        sourceWidth: Float = 0f, sourceHeight: Float = 0f): LoopTextureTransform? {
+        val index = samples.indexOfLast { it.timeMs <= time }.coerceAtLeast(0)
+        return calculateLoopTransform(width,height,aspect,settings,focusAt(time),content,protectedAt(time),
+            sourceWidth,sourceHeight,protectedWindows,primaryAt(time),primaryWindows,
+            guards.getOrNull(index),extents.getOrNull(index))
+    }
+
     fun focusAt(positionMs: Long): LoopFocus {
         if (samples.isEmpty()) return LoopFocus()
         val time = positionMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
@@ -84,12 +117,16 @@ fun calculateLoopTransform(
     allProtected: List<LoopRegion> = emptyList(),
     primary: LoopRegion? = null,
     allPrimary: List<LoopRegion> = emptyList(),
+    faceGuard: LoopRegion? = null,
+    shotExtent: LoopRegion? = null,
 ): LoopTextureTransform? {
     if (!width.isFinite() || !height.isFinite() || !videoAspect.isFinite() ||
         width <= 0f || height <= 0f || videoAspect <= 0f) return null
     val s = settings.normalized()
-    val region = content.takeIf { it.valid() } ?: LoopRegion()
     val smart = s.framing == LoopFramingMode.SMART && s.trackSubject
+    val guard = faceGuard?.takeIf { smart && it.valid() }
+    val active = content.takeIf { it.valid() } ?: LoopRegion()
+    val region = guard?.let(active::union) ?: active
     val contentAspect = videoAspect * region.width / region.height
     val ratio = contentAspect / (width / height)
     if (!ratio.isFinite() || ratio <= 0f) return null
@@ -104,12 +141,14 @@ fun calculateLoopTransform(
     // nearby co-leads. Keep safe zoom global to avoid scale pumping at cuts.
     val safety = if (smart) (groups + primaries).filter { it.valid() } else emptyList()
     val usableSubject = subject?.takeIf(::fits)
-    val targetRegion = if (smart) usableSubject ?: primary?.takeIf { it.valid() } ?: subject?.takeIf { it.valid() } else null
+    val targetRegion = if (smart) guard ?: usableSubject ?: primary?.takeIf { it.valid() } ?: subject?.takeIf { it.valid() } else null
     val fit = s.framing == LoopFramingMode.ORIGINAL
     val pixels = if (sourceWidth.isFinite() && sourceHeight.isFinite() && sourceWidth > 0f && sourceHeight > 0f)
         minOf(naturalW*sourceWidth/width, naturalH*sourceHeight/height) else s.zoom
     val groupCap = (safety + listOfNotNull(targetRegion)).minOfOrNull { minOf(naturalW/it.width, naturalH/it.height) } ?: s.zoom
-    val zoom = if (fit) 1f else if (smart) minOf(s.zoom, pixels.coerceAtLeast(1f), groupCap.coerceAtLeast(1f)) else s.zoom
+    val limit = (shotExtent ?: guard)?.takeIf { smart && it.valid() }
+    val safeScale = limit?.let { minOf(naturalW/it.width,naturalH/it.height,1f) } ?: 1f
+    val zoom = if (safeScale < 1f) safeScale else if (fit) 1f else if (smart) minOf(s.zoom, pixels.coerceAtLeast(1f), groupCap.coerceAtLeast(1f)) else s.zoom
     val sx = (if (fit) minOf(1f, ratio) else coverX) * zoom / region.width
     val sy = (if (fit) minOf(1f, 1f/ratio) else coverY) * zoom / region.height
     fun offset(size: Float, scale: Float, lo: Float, hi: Float, f: Float,

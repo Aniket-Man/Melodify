@@ -148,11 +148,10 @@ internal fun measureVision(frame: VisionFrame, old: VisionFrame?, previous: Loop
 
 /** Sample exactly the visible canonical Smart portrait viewport, not the
  * source center. Actual playback still calculates its real device dimensions. */
-internal fun portraitSignature(frame: VisionFrame, plan: LoopFramingPlan, time: Long, aspect: Float): FloatArray {
-    val width=180f; val height=320f
-    val t=calculateLoopTransform(width,height,aspect,LoopVideoSettings(),plan.focusAt(time),plan.content,
-        plan.protectedAt(time), primary=plan.primaryAt(time),
-        allProtected=plan.protectedWindows, allPrimary=plan.primaryWindows)
+internal fun portraitSignature(frame: VisionFrame, plan: LoopFramingPlan, time: Long, aspect: Float, viewportAspect: Float = 9f/16f): FloatArray {
+    val height=320f
+    val width=height*viewportAspect
+    val t=plan.transformAt(time,width,height,aspect,LoopVideoSettings())
         ?: return FloatArray(256)
     return FloatArray(256) { i ->
         val x=(((i%16+.5f)*width/16f-t.translateX)/(t.scaleX*width)*frame.width).toInt().coerceIn(0,frame.width-1)
