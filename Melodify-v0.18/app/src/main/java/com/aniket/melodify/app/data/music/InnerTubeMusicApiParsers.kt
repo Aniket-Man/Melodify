@@ -555,6 +555,22 @@ internal fun InnerTubeMusicApi.directWatchVideoId(renderer: JsonObject): String?
                 ?.obj("navigationEndpoint")?.obj("watchEndpoint")?.string("videoId")
             ?: renderer.obj("doubleTapCommand")?.obj("watchEndpoint")?.string("videoId")
 
+// Only the row's playback endpoints count. Menu and related-video entries can name a different take.
+internal fun officialWatchRow(row: JsonObject, id: String, titleRuns: JsonArray?): Boolean {
+    if (id.isBlank()) return false
+    fun official(nav: JsonObject?): Boolean {
+        val watch = nav?.obj("watchEndpoint") ?: return false
+        return watch.string("videoId") == id &&
+            watch.obj("watchEndpointMusicSupportedConfigs")?.obj("watchEndpointMusicConfig")
+                ?.string("musicVideoType") == "MUSIC_VIDEO_TYPE_OMV"
+    }
+    fun overlay(key: String) = official(row.obj(key)?.obj("musicItemThumbnailOverlayRenderer")
+        ?.obj("content")?.obj("musicPlayButtonRenderer")?.obj("playNavigationEndpoint"))
+    return official(row.obj("navigationEndpoint")) || official(row.obj("onTap")) ||
+        official(row.obj("doubleTapCommand")) || overlay("overlay") || overlay("thumbnailOverlay") ||
+        titleRuns.orEmpty().any { official(it.obj("navigationEndpoint")) }
+}
+
 internal fun InnerTubeMusicApi.parseCardShelfSong(renderer: JsonObject): YouTubeMusicTrack? {
         val videoId = directWatchVideoId(renderer)
             ?: renderer.obj("title")?.array("runs")?.firstOrNull()?.asObject()
@@ -572,17 +588,8 @@ internal fun InnerTubeMusicApi.parseCardShelfSong(renderer: JsonObject): YouTube
         val (album, albumBrowseId) = extractAlbumMeta(subRuns)
         val duration = subRuns.mapNotNull { it.string("text") }.firstNotNullOfOrNull(::parseDuration)
         val artwork = extractThumbnailsUrl(renderer)
-        val watchEndpoints = listOf(
-            renderer.obj("navigationEndpoint")?.obj("watchEndpoint"),
-            titleRuns?.firstOrNull()?.asObject()?.obj("navigationEndpoint")?.obj("watchEndpoint"),
-        )
-        val official = watchEndpoints.any { endpoint ->
-            endpoint?.string("videoId") == videoId &&
-                endpoint?.obj("watchEndpointMusicSupportedConfigs")?.obj("watchEndpointMusicConfig")
-                    ?.string("musicVideoType") == "MUSIC_VIDEO_TYPE_OMV"
-        }
         return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId,
-            officialMusicVideo = official)
+            officialMusicVideo = officialWatchRow(renderer,videoId,titleRuns))
     }
 
 internal fun InnerTubeMusicApi.parseTwoRowSong(renderer: JsonObject): YouTubeMusicTrack? {
@@ -607,7 +614,8 @@ internal fun InnerTubeMusicApi.parseTwoRowSong(renderer: JsonObject): YouTubeMus
                 ?.lastOrNull()?.asObject()?.string("url")?.let {
                     if (it.startsWith("//")) "https:$it" else it
                 }?.highResolutionArtwork()
-        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId)
+        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId,
+            officialMusicVideo = officialWatchRow(renderer,videoId,titleRuns))
     }
 
 internal fun InnerTubeMusicApi.parsePlaylistVideoRenderer(renderer: JsonObject): YouTubeMusicTrack? {
@@ -743,7 +751,8 @@ internal fun InnerTubeMusicApi.parseSong(renderer: JsonObject): YouTubeMusicTrac
         val duration = allDetailRuns.mapNotNull { it.string("text") }.firstNotNullOfOrNull(::parseDuration)
             ?: renderer.string("lengthSeconds")?.toIntOrNull()
         val artwork = extractThumbnailsUrl(renderer)
-        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId)
+        return YouTubeMusicTrack(videoId, title, artist, album, artwork, duration, albumBrowseId,
+            officialMusicVideo = officialWatchRow(renderer,videoId,titleRuns))
     }
 
 /** Extracts `(albumTitle, albumBrowseId)` from detail text runs carrying an `MPRE*` browse endpoint. */

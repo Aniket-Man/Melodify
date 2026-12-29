@@ -106,19 +106,20 @@ class OfficialMvLoopFetcher @Inject constructor(
                             val previewCtx = preview?.let { contextFor(it) }
                             val heat = heatJob.await()
                             val music = musicJob.await()
-                            if (previewCtx != null) {
+                            val ranked = if (previewCtx == null) emptyList() else {
                                 selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession) { directed ->
                                     shots = directed
                                     if (directed.isNotEmpty()) saveTimeline(editKey,directed)
                                 }
-                            } else {
-                                // Still validate the single downloaded source clip before publication.
-                                val info = streams.firstNotNullOfOrNull { contextFor(it) } ?: return@coroutineScope emptyList<LoopCandidateDecision>()
-                                val anchor = chooseLoopAnchors(heat, lyrics, info.index.totalDurationMs,
-                                    bundle.introOffsetMs, options.durationMs, options.searchMode, music).firstOrNull()
-                                    ?: return@coroutineScope emptyList<LoopCandidateDecision>()
-                                listOf(LoopCandidateDecision(anchor.startMs, options.durationMs, 0f))
                             }
+                            if (ranked.isNotEmpty()) return@coroutineScope ranked
+                            // A failed preview is not evidence that the requested rendition is unusable.
+                            // buildWinner still validates the source, framing, seam and final export.
+                            Log.i(TAG, "No ranked preview, checking verified source directly")
+                            val info = streams.firstNotNullOfOrNull { contextFor(it) }
+                                ?: return@coroutineScope emptyList<LoopCandidateDecision>()
+                            directLoopCandidates(heat, lyrics, info.index.totalDurationMs,
+                                bundle.introOffsetMs, options, music)
                         }
                     }
                     if (shots.isNotEmpty()) {

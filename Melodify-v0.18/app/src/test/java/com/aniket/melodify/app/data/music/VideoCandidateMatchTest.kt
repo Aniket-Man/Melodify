@@ -5,6 +5,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoCandidateMatchTest {
+    @Test fun officialFlagRequiresTheSameIdAndADirectPlaybackEndpoint() {
+        val nav = """{"watchEndpoint":{"videoId":"mv","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}"""
+        fun row(value: String) = kotlinx.serialization.json.Json.parseToJsonElement(value) as kotlinx.serialization.json.JsonObject
+        val overlay = """{"overlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":$nav}}}}}"""
+        assertTrue(officialWatchRow(row(overlay),"mv",null))
+        assertFalse(officialWatchRow(row(overlay),"audio",null))
+        assertFalse(officialWatchRow(row(overlay.replace("_OMV","_ATV")),"mv",null))
+        assertFalse(officialWatchRow(row("""{"menu":$nav}"""),"mv",null))
+        val runs = kotlinx.serialization.json.JsonArray(listOf(row("""{"navigationEndpoint":$nav}""")))
+        assertTrue(officialWatchRow(row("{}"),"mv",runs))
+        assertFalse(officialWatchRow(row("{}"),"audio",runs))
+    }
+
 
     private fun matches(
         title: String,

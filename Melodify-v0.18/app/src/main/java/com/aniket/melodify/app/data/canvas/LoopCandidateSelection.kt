@@ -238,3 +238,8 @@ internal fun needsLoopSemanticComparison(base: List<LoopCandidateDecision>): Boo
     val ranked=base.sortedByDescending { it.score }
     return ranked.zipWithNext().take(2).any { (a,b) -> a.score-b.score <= .080001f }
 }
+
+internal fun directLoopCandidates(heat: Heatmap?, lyrics: List<BestPartLyric>, totalMs: Long,
+    introMs: Long, options: LoopFetchOptions, music: List<LoopMusicHint>): List<LoopCandidateDecision> =
+    chooseLoopAnchors(heat, lyrics, totalMs, introMs, options.durationMs, options.searchMode, music)
+        .take(2).map { LoopCandidateDecision(it.startMs, options.durationMs, 0f) }

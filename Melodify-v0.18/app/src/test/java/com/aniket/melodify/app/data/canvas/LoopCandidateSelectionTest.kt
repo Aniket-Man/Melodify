@@ -6,6 +6,14 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class LoopCandidateSelectionTest {
+    @Test fun missingPreviewsStillGiveTwoBoundedSourceChecks() {
+        val options = LoopFetchOptions(durationSeconds = 8)
+        val attempts = directLoopCandidates(null, emptyList(), 180000, 0, options, emptyList())
+        assertThat(attempts.map { it.startMs }.distinct()).hasSize(2)
+        assertThat(attempts.all { !it.aiRanked && it.score == 0f && it.startMs in 0..172000L && it.durationMs == 8000L }).isTrue()
+        assertThat(directLoopCandidates(null, emptyList(), 5000, 0, options, emptyList())).isEmpty()
+    }
+
     @Test fun candidateLimitsAndDiversity() {
         for (mode in LoopSearchMode.entries) {
             val result = chooseLoopAnchors(null, emptyList(), 240_000, 0, 20_000, mode)
