@@ -647,26 +647,27 @@ class SyncedVideoRepository @Inject constructor(
         ).map(String::trim).filter(String::isNotBlank).distinct()
     }
 
-    private fun cleanTrackTitle(title: String): String {
-        return title
-            .replace(Regex("""\s*\(feat\..*?\)""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\(with.*?\)""", RegexOption.IGNORE_CASE), "")
-            // Video titles rarely repeat (From "Film"). Version clauses stay: they mean another rendition.
-            .replace(Regex("""\s*[(\[]\s*from\s+[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\[feat\..*?\]""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*-\s*remaster(?:ed)?(?:\s*\d{4})?""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\(official\s*(?:music\s*)?video\)""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\[official\s*(?:music\s*)?video\]""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\(official\s*audio\)""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\[official\s*audio\]""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\(visualizer\)""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\[visualizer\]""", RegexOption.IGNORE_CASE), "")
-            .trim()
-    }
+}
+
+internal fun cleanTrackTitle(title: String): String {
+    return title
+        .replace(Regex("""\s*\(feat\..*?\)""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\(with.*?\)""", RegexOption.IGNORE_CASE), "")
+        // Video titles rarely repeat (From "Film"). Version clauses stay: they mean another rendition.
+        .replace(Regex("""\s*[(\[]\s*from\s+[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\[feat\..*?\]""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*-\s*remaster(?:ed)?(?:\s*\d{4})?""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\(official\s*(?:music\s*)?video\)""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\[official\s*(?:music\s*)?video\]""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\(official\s*audio\)""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\[official\s*audio\]""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\(visualizer\)""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s*\[visualizer\]""", RegexOption.IGNORE_CASE), "")
+        .trim()
 }
 
 private val alternateVersion = Regex(
-    """\b(remix|rmx|mash[ -]?up|fan[ -]?(made|edit)|edit(ed)?|slowed|reverb|sped[ -]?up|nightcore|cover|lyrics?|lyrical|visuali[sz]er|karaoke|reaction|audio|topic|teaser|trailer|live|concert|performance|shorts?|bts|behind[ -]the[ -]scenes)\b""",
+    """\b(remix|rmx|mash[ -]?up|fan[ -]?(made|edit)|edit(ed)?|slowed|reverb|sped[ -]?up|nightcore|cover|lyrics?|lyrical|visuali[sz]er|karaoke|reaction|audio|topic|promo|teaser|trailer|live|concert|performance|shorts?|bts|behind[ -]the[ -]scenes)\b""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -695,7 +696,7 @@ internal fun acceptsOfficialSearch(
     val artistInTitle = artists.any { it in compact(title) }
     if (officialMusicVideo) return artistChannel || artists.any { it in uploader } || artistInTitle
     if (!verifiedUploader) return false
-    val label = LABEL_CHANNELS.any { uploader == it || uploader == it + "official" ||
+    val label = uploader == "thinkmusicindia" || LABEL_CHANNELS.any { uploader == it || uploader == it + "official" ||
         (it.length >= 5 && uploader.startsWith(it)) }
     val explicitVideo = listOf("official music video", "official video", "music video", "video song", "full video")
         .any { it in normalizedTitle }

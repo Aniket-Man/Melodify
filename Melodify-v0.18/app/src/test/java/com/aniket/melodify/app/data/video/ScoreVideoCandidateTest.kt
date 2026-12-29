@@ -6,6 +6,22 @@ import com.aniket.melodify.app.data.music.videoCodecPreference
 import org.junit.Test
 
 class ScoreVideoCandidateTest {
+    @Test fun aeroplaneAcceptsVerifiedThinkMusicVideoButRejectsCopiesAndPromo() {
+        val song = cleanTrackTitle("Aeroplane (From \"Think Indie\")")
+        assertThat(song).isEqualTo("Aeroplane")
+        val video = "Paal Dabba - Aeroplane (Music Video) | Ananya | Rahul Ashok Kumar | Think Indie"
+        fun accepts(title: String = video, channel: String = "Think Music India", verified: Boolean = true) =
+            acceptsOfficialSearch(title, channel, 183, song, "Paal Dabba", 180000L, false, verified)
+        assertThat(accepts()).isTrue()
+        assertThat(scoreVideoCandidate(video,"Think Music India",183,song,"Paal Dabba",180000L))
+            .isAtLeast(MIN_VIDEO_CANDIDATE_SCORE)
+        assertThat(accepts(verified = false)).isFalse()
+        assertThat(accepts(channel = "Think Music India Fans")).isFalse()
+        assertThat(accepts("$video Promo")).isFalse()
+        assertThat(accepts("$video Remix")).isFalse()
+        assertThat(accepts("Other Artist - Aeroplane (Music Video)")).isFalse()
+    }
+
     @Test fun automaticSearchRequiresProviderEvidenceAndSameRecording() {
         fun accepts(title: String, channel: String, seconds: Int? = 180,
                     native: Boolean = false, verified: Boolean = false, duration: Long? = 180_000L) =
