@@ -757,6 +757,8 @@ dependencies {
 
     // Unit Testing dependencies
     testImplementation("junit:junit:4.13.2")
+    // JVM release-feed tests need functional JSON objects instead of Android framework stubs.
+    testImplementation("org.json:json:20240303")
     testImplementation("com.google.truth:truth:1.4.5")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("io.mockk:mockk:1.13.10")
