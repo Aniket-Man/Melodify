@@ -86,6 +86,40 @@ class CanvasMotionDeviceTest {
         }
     }
 
+    @Test fun driftAtmosphereAndLightRespectProtectedRegions() {
+        val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until 96) for (x in 0 until 96) {
+            bitmap.setPixel(x, y, if ((x / 8 + y / 8) % 2 == 0) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val mask = android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until 96) for (x in 48 until 96) {
+            val family = if (y < 48) 204 else 255
+            mask.setPixel(x,y,android.graphics.Color.rgb(255,family,128))
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                Box(Modifier.size(160.dp).clipToBounds().testTag("original-cover")) {
+                    Image(bitmap.asImageBitmap(), contentDescription = null,
+                        modifier = Modifier.fillMaxSize().selectiveCover(true, bitmap, mask, androidx.compose.ui.layout.ContentScale.Fit, androidx.compose.ui.Alignment.Center))
+                }
+            }
+            compose.mainClock.advanceTimeBy(32)
+            val first = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
+            compose.mainClock.advanceTimeBy(2_400)
+            val middle = compose.onNodeWithTag("original-cover").captureToImage().toPixelMap()
+            val changed = IntArray(2)
+            for (y in 0 until first.height step 4) for (x in 0 until first.width step 4) {
+                if (x < first.width / 2 - 4) assertEquals(first[x,y], middle[x,y])
+                else if (first[x, y] != middle[x, y]) changed[(y * 2 / first.height).coerceAtMost(1)]++
+            }
+            assertTrue("Each semantic animation family must visibly move", changed.all { it > 10 })
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun preparedAuthorizedClipActuallyRendersFromPublishedCache() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext

@@ -152,6 +152,17 @@ class LoopVisionDeviceTest {
         assertTrue(atlas.any { Color.green(it) == CoverRegions.WATER || Color.green(it) == CoverRegions.ATMOSPHERE })
     }
 
+    @Test fun depthContoursSteerTheMotionMap() {
+        val n = 64
+        val pixels = IntArray(n*n) { Color.rgb(120,160,220) }
+        fun map(sign: Float) = CoverRegions.direct(pixels,FloatArray(n*n) { 100f + sign*(it%n) },
+            ByteArray(n*n),emptyList(),emptyList(),n)[32*n+32]
+        val rising = map(1f)
+        val falling = map(-1f)
+        assertTrue(Color.green(rising)==CoverRegions.ATMOSPHERE && Color.green(falling)==CoverRegions.ATMOSPHERE)
+        assertTrue(Color.blue(rising)<100 && Color.blue(falling)>155)
+    }
+
     @Test fun realOcrProtectsTitleOnGeneratedCover() {
         val cover = Bitmap.createBitmap(504,504,Bitmap.Config.ARGB_8888)
         try {

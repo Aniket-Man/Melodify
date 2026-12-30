@@ -20,7 +20,7 @@ internal class CoverRecipeStore(root: File, private val budget: Long = 16L*1024*
         if (!path.isFile) return null
         return try {
             val recipe = DataInputStream(AtomicFile(path).openRead()).use { input ->
-                check(input.readInt() == 2)
+                check(input.readInt() == 3)
                 val x = input.readFloat()
                 val y = input.readFloat()
                 check(x in .25f.. .75f && y in .25f.. .75f)
@@ -48,7 +48,7 @@ internal class CoverRecipeStore(root: File, private val budget: Long = 16L*1024*
             val stream = atomic.startWrite()
             try {
                 val out = DataOutputStream(stream)
-                out.writeInt(2)
+                out.writeInt(3)
                 out.writeFloat(recipe.focus.x)
                 out.writeFloat(recipe.focus.y)
                 check(recipe.mask.compress(Bitmap.CompressFormat.PNG, 100, out))

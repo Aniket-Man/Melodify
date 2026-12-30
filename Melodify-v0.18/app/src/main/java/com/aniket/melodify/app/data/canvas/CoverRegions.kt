@@ -21,7 +21,7 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Analyze the actual cover once. Atlas channels are raw data: strength, motion family, lighting. */
+/** Analyze the actual cover once. Atlas channels are raw data: strength, motion family, local flow direction. */
 internal object CoverRegions {
     const val HAIR = 51
     const val CLOTH = 102
@@ -116,12 +116,12 @@ internal object CoverRegions {
             val edge = maxOf(horizontal, vertical)
             if (edge > 105) continue
             val kind = when {
-                label == 1 && body != null -> HAIR
-                label == 4 && body != null -> CLOTH
+                label == 1 -> HAIR
+                label == 4 -> CLOTH
                 label != 0 || body != null -> 0
                 b > r+18 && g > r+5 && fy > .43f && horizontal > vertical*1.35f+4 -> WATER
                 (b > r+12 || g > r+15) && far > .35f && edge < 45 -> ATMOSPHERE
-                far > .55f && edge < 20 && light(p) > 55 -> LIGHT
+                edge < 28 && light(p) > 48 && (far > .40f || span <= .00002f) -> LIGHT
                 else -> 0
             }
             if (kind == 0) continue
@@ -151,7 +151,13 @@ internal object CoverRegions {
                 if (categories[i+dy*n+dx] != kind) distance = minOf(distance,maxOf(abs(dx),abs(dy)))
             }
             val strength = amplitude[i] * ((distance-1)/4f).coerceIn(0f,1f)
-            if (strength > .025f) out[i] = Color.rgb((strength*255).roundToInt(),kind,light(pixels[i]))
+            if (strength <= .025f) continue
+            // Approximate a tangent to depth contours, nudged by broad luminance gradients.
+            val dx = (depth[i+4]-depth[i-4])/span
+            val dy = (depth[i+4*n]-depth[i-4*n])/span
+            val texture = (light(pixels[i+4*n])-light(pixels[i-4*n]))/255f
+            val bend = (-dx/(abs(dx)+abs(dy)+.12f)+texture*.35f).coerceIn(-1f,1f)
+            out[i] = Color.rgb((strength*255).roundToInt(),kind,((bend+1f)*127.5f).roundToInt())
         }
         return out
     }

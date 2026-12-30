@@ -167,43 +167,7 @@ private fun Modifier.motionLayer(image: android.graphics.Bitmap, mask: android.g
     scale: ContentScale, alignment: Alignment): Modifier {
     val shader = remember(image, mask) {
         try {
-            android.graphics.RuntimeShader("""
-                uniform shader cover;
-                uniform shader regions;
-                uniform float2 extent;
-                uniform float2 atlas;
-                uniform float time;
-                half4 main(float2 p) {
-                    float2 uv = p / extent;
-                    half4 original = cover.eval(p);
-                    half4 m = regions.eval(uv * atlas);
-                    if (m.r < 0.015) return original;
-                    float a = time * 6.2831853;
-                    float family = floor(float(m.g) * 5.0 + 0.5);
-                    float wind = sin(a + uv.y * 13.0 + uv.x * 4.0);
-                    float wave = sin(a * 2.0 + uv.y * 92.0 + uv.x * 8.0);
-                    float2 offset = float2(wind * 0.010, sin(a + uv.x * 6.0) * 0.002);
-                    if (family == 1.0) {
-                        offset = float2(wind * 0.014, sin(a * 2.0 + uv.y * 20.0) * 0.003);
-                    } else if (family == 2.0) {
-                        offset = float2(sin(a + uv.y * 18.0) * 0.007, wind * 0.010);
-                    } else if (family == 3.0) {
-                        offset = float2(wave * 0.011, cos(a * 2.0 + uv.y * 76.0) * 0.004);
-                    } else if (family == 4.0) {
-                        offset = float2(sin(a + uv.y * 4.0) * 0.018, cos(a + uv.x * 5.0) * 0.006);
-                    } else if (family == 5.0) {
-                        offset = float2(0.0);
-                    }
-                    float2 q = uv + offset * float(m.r);
-                    half4 neighbor = regions.eval(q * atlas);
-                    if (abs(float(neighbor.g) - float(m.g)) > 0.09) return original;
-                    float strength = min(float(m.r), float(neighbor.r));
-                    half4 color = cover.eval((uv + offset * strength) * extent);
-                    float glow = family == 5.0 ? 0.10 : (family == 3.0 || family == 4.0 ? 0.055 : 0.018);
-                    color.rgb *= half(1.0 + strength * glow * sin(a + uv.x * 6.0 + uv.y * 4.0));
-                    return color;
-                }
-            """).apply {
+            android.graphics.RuntimeShader(DRIFT_COVER_SHADER).apply {
                 val clamp = android.graphics.Shader.TileMode.CLAMP
                 setInputShader("cover", android.graphics.BitmapShader(image, clamp, clamp).apply {
                     setFilterMode(android.graphics.BitmapShader.FILTER_MODE_LINEAR)
