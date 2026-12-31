@@ -149,6 +149,56 @@ internal class BestPartClipStore(context: Context) {
         }
     }
 
+    /** Render a private preview from the already cached, silent video only. */
+    internal suspend fun previewStudio(original: File, shots: List<EditShot>): File? =
+        withContext(Dispatchers.IO) {
+            require(original.parentFile in availableFolders() && original.isFile)
+            require(shots.size in 2..6 && shots.sumOf { it.length } in 3000L..20000L)
+            val input = File.createTempFile("studio-", ".mp4",app.cacheDir)
+            val output = File(internalFolder,"${java.util.UUID.randomUUID()}.partial.mp4")
+            var done = false
+            try {
+                internalFolder.mkdirs()
+                original.copyTo(input,overwrite=true)
+                val parts = shots.map { DirectorSource(input,it.start,it.start,it.length,1f) }
+                val duration = shots.sumOf { it.length }
+                if (LoopEditWorker.runEdit(app,parts,duration,destination=output)==null ||
+                    output.length() !in 1L..MAX_CLIP_BYTES) return@withContext null
+                val reader = MediaMetadataRetriever()
+                try {
+                    reader.setDataSource(output.path)
+                    val actual = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        ?: return@withContext null
+                    if (kotlin.math.abs(actual-duration)>250L ||
+                        reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes") return@withContext null
+                } finally { reader.release() }
+                done = true
+                output
+            } finally {
+                input.delete()
+                if (!done) output.delete()
+            }
+        }
+
+    internal suspend fun publishStudio(original: File, preview: File, shots: List<EditShot>): File =
+        withContext(Dispatchers.IO) {
+            val prefix = original.name.substringBefore('-')
+            require(prefix.matches(Regex("[0-9a-f]{64}")) && original.parentFile in availableFolders())
+            require(preview.parentFile == internalFolder && preview.name.endsWith(".partial.mp4"))
+            val target = File(internalFolder,"$prefix-merged${shots.size}-${java.util.UUID.randomUUID()}.mp4")
+            synchronized(filesGuard) {
+                check(original.exists() && preview.isFile)
+                check(preview.renameTo(target))
+                target.setLastModified(System.currentTimeMillis())
+                runCatching {
+                    File(target.path+".studio").writeText("Custom edit · previous loop times\n"+
+                        shots.joinToString("\n") { "${it.start}|${it.length}" })
+                }
+                trim(target)
+                target
+            }
+        }
+
     private fun matchingClips(trackKey: String): List<File> {
         val prefix = "${digest(trackKey)}-"
         return availableFolders().flatMap { folder -> folder.listFiles { f ->

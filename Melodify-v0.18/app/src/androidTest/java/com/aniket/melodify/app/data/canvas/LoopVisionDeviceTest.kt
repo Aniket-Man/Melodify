@@ -40,6 +40,23 @@ class LoopVisionDeviceTest {
                     bitmap.recycle()
                 }
             } finally { reader.release() }
+            val store = BestPartClipStore(app)
+            val original = java.io.File(requireNotNull(result.path))
+            val shots = List(6) { EditShot(if (it%2==0) 2000L else 0L,1300L) }
+            val preview = requireNotNull(store.previewStudio(original,shots))
+            val saved = store.publishStudio(original,preview,shots)
+            check(saved.name.contains("-merged6-"))
+            check(store.cached("director-fixture")?.path == saved.path)
+            val verify = android.media.MediaMetadataRetriever()
+            try {
+                verify.setDataSource(saved.path)
+                shots.indices.forEach { index ->
+                    val frame = requireNotNull(verify.getFrameAtTime((index*1300L+500L)*1000,android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                    val c = frame.getPixel(32,32)
+                    check(if (index%2==0) Color.blue(c)>Color.red(c)+100 else Color.red(c)>Color.blue(c)+100)
+                    frame.recycle()
+                }
+            } finally { verify.release() }
             Unit
         } finally { file.delete() }
     }

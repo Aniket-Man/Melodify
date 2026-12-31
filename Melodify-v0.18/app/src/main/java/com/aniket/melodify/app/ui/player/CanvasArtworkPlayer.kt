@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
@@ -639,12 +640,15 @@ internal fun SongLoopBackground(
             val count = remember(canvas.url) {
                 Regex("-merged([2-6])-").find(file?.name.orEmpty())?.groupValues?.get(1)
             }
-            if (show) androidx.compose.material3.Text(
-                text = count?.let { "AI edit · $it clips merged" } ?: "Single clip",
+            var studio by remember(canvas.url) { mutableStateOf(false) }
+            if (studio && file != null) LoopStudio(file) { studio=false }
+            if (!studio) androidx.compose.material3.Text(
+                text = if (show) (count?.let { "$it clips merged" } ?: "Single clip") + " · Loop Studio" else "Loop Studio",
                 color = androidx.compose.ui.graphics.Color.White,
                 modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
                     .padding(top = 96.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),
-                        androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal=12.dp,vertical=5.dp)
+                        androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).clickable(enabled=file!=null) { studio=true }
+                    .padding(horizontal=12.dp,vertical=7.dp)
             )
         }
     }
