@@ -24,7 +24,7 @@ data class LoopFetchOptions(
         if (sourceQualityBoost) "|boost" else ""
     fun classicalCacheKey(trackKey: String) = legacyCacheKey(trackKey).replaceFirst("mv-v5|","mv-v6|") + hardwareSuffix()
     fun cacheKey(trackKey: String) = classicalCacheKey(trackKey) +
-        (if (engine == LoopEngineMode.CLASSIC) "" else "|director-v9|$engine")
+        (if (engine == LoopEngineMode.CLASSIC) "" else "|director-v10|$engine")
     /** Local hits must be considered before any provider or regeneration, including prior compatible engine revisions. */
     internal fun localCacheKeys(trackKey: String): List<String> = buildList {
         add("user|$trackKey")
@@ -49,12 +49,12 @@ data class LoopFetchOptions(
         add("user|$trackKey")
         if (source == LoopVideoSource.SAVED_ONLY) add(trackKey) else {
             add(cacheKey(trackKey) + "|official-v8")
-            if (engine != LoopEngineMode.CLASSIC) add(classicalCacheKey(trackKey) + "|official-v8")
+            if (engine != LoopEngineMode.CLASSIC) add(cacheKey(trackKey) + "|continuous-v1|official-v8")
         }
     }
 
     private fun hardwareSuffix() = if (experimentalHardwareAnalysis) "|hardware-preview-v1" else ""
-    fun analysisKey(trackKey: String, videoId: String) = "decision-v9|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
+    fun analysisKey(trackKey: String, videoId: String) = "decision-v10|$durationSeconds|$searchMode|$seamless|$beatAware|$engine|$trackKey|$videoId" + hardwareSuffix()
 }
 
 data class LoopVideoSettings(

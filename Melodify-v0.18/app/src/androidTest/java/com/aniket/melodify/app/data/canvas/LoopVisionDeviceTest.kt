@@ -28,6 +28,7 @@ class LoopVisionDeviceTest {
                 0L,4000L,edit=parts))
             val reader = android.media.MediaMetadataRetriever()
             try {
+                check(requireNotNull(result.path).contains("-merged2-"))
                 reader.setDataSource(requireNotNull(result.path))
                 check(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 3800L..4200L)
                 check(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)!="yes")

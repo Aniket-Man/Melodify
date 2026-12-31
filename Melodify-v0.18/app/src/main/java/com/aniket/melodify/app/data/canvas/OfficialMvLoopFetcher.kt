@@ -94,6 +94,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val decisionKey = options.analysisKey(trackKey, bundle.videoId) + "|offset=" + bundle.introOffsetMs
                     val editKey = "timeline-v1|$decisionKey"
                     var shots = readTimeline(editKey,options.durationMs)
+                    var alternate = readTimeline("$editKey-alt",options.durationMs)
                     val started = android.os.SystemClock.elapsedRealtime()
                     val cached = cachedDecision(decisionKey, options.durationMs)
                     val selections = if (cached != null && (shots.isNotEmpty() || options.engine == LoopEngineMode.CLASSIC)) listOf(cached) else {
@@ -107,9 +108,13 @@ class OfficialMvLoopFetcher @Inject constructor(
                             val heat = heatJob.await()
                             val music = musicJob.await()
                             val ranked = if (previewCtx == null) emptyList() else {
-                                selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession) { directed ->
+                                selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession) { directed, backup ->
+                                    alternate = backup
                                     shots = directed
-                                    if (directed.isNotEmpty()) saveTimeline(editKey,directed)
+                                    if (directed.isNotEmpty()) {
+                                        saveTimeline(editKey,directed)
+                                        saveTimeline("$editKey-alt",backup)
+                                    }
                                 }
                             }
                             if (ranked.isNotEmpty()) return@coroutineScope ranked
@@ -124,14 +129,21 @@ class OfficialMvLoopFetcher @Inject constructor(
                     }
                     if (shots.isNotEmpty()) {
                         selections.firstOrNull()?.let { storeDecision(decisionKey,it) }
-                        val stream = streams.first()
-                        val edited = try {
-                            contextFor(stream)?.let { buildEdit(cacheKey,it,shots,options,visionSession) }
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { Log.w(TAG,"Edit failed, keeping continuous candidate",e); null }
-                        if (edited != null) {
-                            Log.i(TAG,"Published ${shots.size} cuts in ${android.os.SystemClock.elapsedRealtime()-started} ms")
-                            return@withContext edited
+                        val attempts = listOfNotNull(
+                            streams.first() to shots,
+                            alternate.takeIf { it.isNotEmpty() }?.let { streams.first() to it },
+                            streams.drop(1).firstOrNull { it.height != streams.first().height }?.let { it to shots }
+                        )
+                        for ((stream,plan) in attempts) {
+                            currentCoroutineContext().ensureActive()
+                            val edited = try {
+                                contextFor(stream)?.let { buildEdit(cacheKey,it,plan,options,visionSession) }
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { Log.w(TAG,"Edit failed at ${stream.height}p",e); null }
+                            if (edited != null) {
+                                Log.i(TAG,"Merged ${plan.size} shots in ${android.os.SystemClock.elapsedRealtime()-started} ms")
+                                return@withContext edited
+                            }
                         }
                     }
                     // Prefer requested source resolution, and try one independently
@@ -141,7 +153,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                         val loop = try {
                             val ctx = contextFor(stream) ?: continue
                             val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
-                                else options.classicalCacheKey(trackKey) + "|official-v8"
+                                else options.cacheKey(trackKey) + "|continuous-v1|official-v8"
                             buildWinner(outputKey, ctx, selected, options, visionSession)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -188,7 +200,7 @@ class OfficialMvLoopFetcher @Inject constructor(
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
         options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>, visionSession: LoopVisionSession,
-        onTimeline: (List<EditShot>) -> Unit,
+        onTimeline: (List<EditShot>, List<EditShot>) -> Unit,
     ): List<LoopCandidateDecision> {
         val previewRanges = LoopPreviewRangeCache()
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
@@ -309,7 +321,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                 }
             }
             val fullyCompared = finalists.isNotEmpty() && inspected == finalists.size
-            if (fullyCompared && refined.isEmpty()) return emptyList()
+
             // Apply semantic evidence only once all comparable finalists have passed existing geometry/seam checks.
             // An independent budget cannot steal earlier candidate-analysis time; incomplete inference is neutral.
             val semanticStarted = android.os.SystemClock.elapsedRealtime()
@@ -339,16 +351,39 @@ class OfficialMvLoopFetcher @Inject constructor(
             }
             val ordered = (listOfNotNull(primary) + comparable.sortedByDescending { it.score })
                 .distinctBy { it.startMs }.take(2)
-            if (ai && fullyCompared && ordered.size >= 2 && ordered.all { it.aiRanked }) {
-                val sources = ordered.mapNotNull { inputs[it.startMs]?.copy(score = it.score) }
-                if (sources.size==2) {
-                    visionSession.close()
-                    val interval = beat?.takeIf { it.nearest(sources.first().start-introOffsetMs)!=null }?.beatMs?.toLong() ?: 0L
-                    try {
-                        onTimeline(LoopEditWorker.runEdit(appContext,sources,options.durationMs,interval).orEmpty())
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { Log.w(TAG,"Director unavailable",e) }
+            if (ai) {
+                // Keep the rank comparisons homogeneous even if deep analysis ran out of time.
+                val early = finalists.filter { it.early.aiRanked }.sortedByDescending { it.early.score }.map {
+                    DirectorSource(it.clip.file,it.clip.startMs,it.anchor.startMs,options.durationMs,it.early.score)
                 }
+                val deep = ranked.sortedByDescending { it.score }.mapNotNull { inputs[it.startMs]?.copy(score=it.score) }
+                var sources = (if (deep.size >= 2 || early.size <= deep.size) deep else early).take(2)
+                var expanded: DownloadedClip? = null
+                try {
+                    val single = sources.singleOrNull()
+                    if (single != null) {
+                        val length = minOf(ctx.index.totalDurationMs,options.durationMs*3/2)
+                        val start = single.start.coerceAtMost(ctx.index.totalDurationMs-length)
+                        if (length >= options.durationMs+600) {
+                            val plan = planFmp4Clip(ctx.index,start,length)
+                            if (plan != null && plan.selectedRange.length <= budget) {
+                                val extra = downloadWindow(ctx,plan,previewRanges)
+                                expanded = extra
+                                if (extra != null) sources = listOf(DirectorSource(extra.file,extra.startMs,start,length,single.score))
+                            }
+                        }
+                    }
+                    if (sources.isNotEmpty() && (sources.size>1 || sources.first().length>options.durationMs)) {
+                        visionSession.close()
+                        val interval = beat?.takeIf { it.nearest(sources.first().start-introOffsetMs)!=null }?.beatMs?.toLong() ?: 0L
+                        var backup = emptyList<EditShot>()
+                        val cuts = LoopEditWorker.runEdit(appContext,sources,options.durationMs,interval,
+                            onAlternate={ backup=it }).orEmpty()
+                        onTimeline(cuts,backup)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w(TAG,"Director unavailable",e) }
+                finally { expanded?.file?.delete() }
             }
             return ordered
         } finally {

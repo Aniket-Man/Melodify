@@ -12,7 +12,7 @@ internal data class EditWindow(val start: Long, val duration: Long, val rank: Fl
     val dance: Float, val samples: List<EditSample>)
 
 /** Select complete intervals, scoring every join including the wrap back to frame zero. */
-internal fun directLoop(windows: List<EditWindow>, duration: Long, beat: Long = 0): List<EditShot> {
+internal fun directLoop(windows: List<EditWindow>, duration: Long, beat: Long = 0, avoid: List<EditShot> = emptyList()): List<EditShot> {
     if (duration !in 6000L..20000L) return emptyList()
     val usable = windows.filter { w ->
         w.start >= 0 && w.duration > 0 && w.samples.size >= 8 && w.rank.isFinite() &&
@@ -49,7 +49,7 @@ internal fun directLoop(windows: List<EditWindow>, duration: Long, beat: Long = 
                     .025f*(frames.first().movement+frames.last().movement)
                 if (!score.isFinite() || score < .30f) return@mapNotNull null
                 Pick(EditShot(w.start+start,length),frames.first(),frames.last(),score)
-            }.sortedByDescending { it.score }.take(20)
+            }.sortedByDescending { it.score }
         }
     }
     fun join(a: Pick,b: Pick) = abs(a.last.x-b.first.x)*.12f + abs(a.last.luma-b.first.luma)*.13f
@@ -67,7 +67,10 @@ internal fun directLoop(windows: List<EditWindow>, duration: Long, beat: Long = 
         }.sortedByDescending { it.score }.take(64)
         if (beam.isEmpty()) return emptyList()
     }
-    val best = beam.maxByOrNull { it.score-2*join(it.picks.last(),it.picks.first()) } ?: return emptyList()
+    val best = beam.filter { path ->
+        join(path.picks.last(),path.picks.first()) <= .12f &&
+            (avoid.isEmpty() || path.picks.any { p -> avoid.none { abs(it.start-p.shot.start) < 600L } })
+    }.maxByOrNull { it.score-2*join(it.picks.last(),it.picks.first()) } ?: return emptyList()
     val baseline = usable.first().samples.map { .29f*it.quality+.18f*it.visibility+
         .27f*(it.face+it.movement)*.5f+.26f*usable.first().rank }.average()
     if (best.score/count + .035f < baseline || join(best.picks.last(),best.picks.first()) > .12f) return emptyList()

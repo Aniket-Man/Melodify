@@ -14,6 +14,30 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LoopPreparationTest {
+    @Test fun oneExtendedWindowSupportsFourCutsAndAnAlternate() {
+        val window = EditWindow(40000L,30000L,.85f,.85f,List(48) {
+            EditSample(it*29999L/47,.8f,.45f,.9f,.85f,false,.5f,.5f)
+        })
+        val first = directLoop(listOf(window),20000L,500L)
+        val retry = directLoop(listOf(window),20000L,500L,first)
+        assertThat(retry).isNotEqualTo(first)
+        for (edit in listOf(first,retry)) {
+            assertThat(edit).hasSize(4)
+            assertThat(edit.sumOf { it.length }).isEqualTo(20000L)
+            assertThat(edit.all { it.start>=40000L && it.start+it.length<=70000L }).isTrue()
+            assertThat(edit.sortedBy { it.start }.zipWithNext().all { (a,b) -> a.start+a.length+200<=b.start }).isTrue()
+        }
+        val unsafe = window.copy(samples=window.samples.map { it.copy(clippedFace=true) })
+        assertThat(directLoop(listOf(unsafe),20000L)).isEmpty()
+    }
+    @Test fun staleAutomaticClipsCannotShadowNewEdits() {
+        val options = LoopFetchOptions()
+        val keys = options.verifiedPlaybackKeys("song")
+        assertThat(keys).doesNotContain(options.classicalCacheKey("song")+"|official-v8")
+        assertThat(keys.none { it.contains("director-v9") }).isTrue()
+        assertThat(keys.first()).isEqualTo("user|song")
+    }
+
     @Test fun directorKeepsDurationAndAvoidsOverlappingOrDarkIntervals() {
         fun window(start: Long, light: Float) = EditWindow(start,20000,.85f,.85f,List(48) {
             EditSample(it*19999L/47,.8f,.45f,.9f,.85f,false,.5f,light)

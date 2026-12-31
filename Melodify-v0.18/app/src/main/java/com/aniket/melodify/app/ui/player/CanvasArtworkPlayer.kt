@@ -1,6 +1,8 @@
 package com.aniket.melodify.app.ui.player
 
 import android.content.Context
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
@@ -631,6 +633,20 @@ internal fun SongLoopBackground(
                 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = (darkness * 1.65f).coerceAtMost(.98f)),
             ),
         ))
+        if (canvas.source == CanvasSource.OFFICIAL_MV && coverage > .85f) {
+            var show by remember(canvas.url) { mutableStateOf(true) }
+            LaunchedEffect(canvas.url) { kotlinx.coroutines.delay(4500L); show = false }
+            val count = remember(canvas.url) {
+                Regex("-merged([2-4])-").find(file?.name.orEmpty())?.groupValues?.get(1)
+            }
+            if (show) androidx.compose.material3.Text(
+                text = count?.let { "AI edit · $it clips merged" } ?: "Single clip",
+                color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
+                    .padding(top = 96.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha=.65f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal=12.dp,vertical=5.dp)
+            )
+        }
     }
 }
 

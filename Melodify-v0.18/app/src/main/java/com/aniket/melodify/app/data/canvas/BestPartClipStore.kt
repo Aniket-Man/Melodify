@@ -128,7 +128,8 @@ internal class BestPartClipStore(context: Context) {
                     if (temp.length() !in 1L..MAX_CLIP_BYTES || !validateStaged(temp)) return@withContext null
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     synchronized(filesGuard) {
-                        val target = File(temp.parentFile, "${digest(trackKey)}-${java.util.UUID.randomUUID()}.mp4")
+                        val marker = edit?.let { "merged${it.size}-" }.orEmpty()
+                        val target = File(temp.parentFile, "${digest(trackKey)}-$marker${java.util.UUID.randomUUID()}.mp4")
                         if (!temp.renameTo(target)) return@synchronized null
                         target.setLastModified(System.currentTimeMillis())
                         onPublished(target)
