@@ -30,8 +30,7 @@ private fun readStudio(file: File): StudioMovie {
     try {
         reader.setDataSource(file.path)
         val duration = requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION))
-            .toLong().coerceAtMost(20000L)
-        require(duration >= 3000L)
+            .toLong().also { require(it >= 2800L) }.coerceIn(3000L,20000L)
         val lines = runCatching { File(file.path+".studio").readLines() }.getOrDefault(emptyList())
         val times = lines.drop(1).mapNotNull { line ->
             val values = line.split('|').mapNotNull { it.toLongOrNull() }

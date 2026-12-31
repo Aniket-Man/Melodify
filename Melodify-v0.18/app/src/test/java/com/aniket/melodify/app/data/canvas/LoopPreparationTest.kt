@@ -14,6 +14,31 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LoopPreparationTest {
+    @Test fun fiftySyntheticTimingAndSceneProfiles() {
+        repeat(50) { seed ->
+            val duration = listOf(6000L,8000L,10000L,15000L,20000L)[seed%5]
+            val interval = 280L+seed*13L
+            val windows = List(2) { j ->
+                EditWindow(j*30000L,duration,.82f,.9f,List(48) { i ->
+                    val wave = ((seed+i*7+j*11)%17)/100f
+                    EditSample(i*(duration-1)/47,.75f+wave,.48f+wave,.86f,.83f,
+                        j==1 && i==(10+seed%24),.45f+wave,.48f+wave)
+                })
+            }
+            val edits = loopPlans(windows,duration,interval)
+            assertThat(edits).isNotEmpty()
+            for (plan in edits) {
+                assertThat(plan.sumOf { it.length }).isEqualTo(duration)
+                assertThat(plan.all { shot -> windows.any { w ->
+                    shot.start>=w.start && shot.start+shot.length<=w.start+w.duration
+                } }).isTrue()
+                assertThat(plan.sortedBy { it.start }.zipWithNext().all { (a,b) ->
+                    a.start+a.length+200<=b.start
+                }).isTrue()
+            }
+        }
+    }
+
     @Test fun progressivePlansKeepDurationAndRejectUnsafeShots() {
         fun window(at: Long, duration: Long) = EditWindow(at,duration,.8f,.8f,List(48) {
             EditSample(it*(duration-1)/47,.8f,.5f,.9f,.8f,false,.5f,.5f)

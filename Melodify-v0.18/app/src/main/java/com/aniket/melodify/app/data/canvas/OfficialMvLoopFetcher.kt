@@ -140,15 +140,23 @@ class OfficialMvLoopFetcher @Inject constructor(
                             attempts.add(it to (smaller.lastOrNull() ?: shots))
                         }
                         val editingStarted = android.os.SystemClock.elapsedRealtime()
+                        val ranges = LoopPreviewRangeCache(8*1024*1024)
+                        val lowerRanges by lazy { LoopPreviewRangeCache(8*1024*1024) }
                         for ((stream,plan) in attempts) {
-                            if (android.os.SystemClock.elapsedRealtime()-editingStarted > 90000L) {
+                            val timeLeft = 90000L-(android.os.SystemClock.elapsedRealtime()-editingStarted)
+                            if (timeLeft <= 0L) {
                                 reason = "Edit time limit"
                                 break
                             }
                             reason = "Export or source unavailable"
                             currentCoroutineContext().ensureActive()
                             val edited = try {
-                                contextFor(stream)?.let { buildEdit(cacheKey,it,plan,options,visionSession) { failure -> reason = failure } }
+                                withTimeoutOrNull(timeLeft) {
+                                    contextFor(stream)?.let {
+                                        buildEdit(cacheKey,it,plan,options,visionSession,
+                                            if (stream==streams.first()) ranges else lowerRanges) { failure -> reason = failure }
+                                    }
+                                }
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { Log.w(TAG,"Edit failed at ${stream.height}p",e); null }
                             if (edited != null) {
@@ -503,7 +511,8 @@ class OfficialMvLoopFetcher @Inject constructor(
     }
 
     private suspend fun buildEdit(key: String, ctx: StreamContext, shots: List<EditShot>,
-        options: LoopFetchOptions, session: LoopVisionSession, report: (String) -> Unit): Uri? {
+        options: LoopFetchOptions, session: LoopVisionSession,
+        cache: LoopPreviewRangeCache, report: (String) -> Unit): Uri? {
         val budget = sourceBudget(ctx.stream)
         val plans = shots.map { shot ->
             if (shot.start+shot.length > ctx.index.totalDurationMs) return null
@@ -520,7 +529,6 @@ class OfficialMvLoopFetcher @Inject constructor(
             report("Source exceeds data budget")
             return null
         }
-        val cache = LoopPreviewRangeCache(8*1024*1024)
         val parts = mutableListOf<DirectorSource>()
         try {
             // Adjacent GOPs often overlap. Read in byte order, then restore the creative order.

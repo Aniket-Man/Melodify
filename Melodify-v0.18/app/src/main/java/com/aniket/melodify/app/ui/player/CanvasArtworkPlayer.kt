@@ -634,14 +634,14 @@ internal fun SongLoopBackground(
                 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = (darkness * 1.65f).coerceAtMost(.98f)),
             ),
         ))
+        var studio by remember(canvas.url) { mutableStateOf(false) }
+        if (studio && file != null) LoopStudio(file) { studio=false }
         if (canvas.source == CanvasSource.OFFICIAL_MV && coverage > .85f) {
             var show by remember(canvas.url) { mutableStateOf(true) }
             LaunchedEffect(canvas.url) { kotlinx.coroutines.delay(4500L); show = false }
             val count = remember(canvas.url) {
                 Regex("-merged([2-6])-").find(file?.name.orEmpty())?.groupValues?.get(1)
             }
-            var studio by remember(canvas.url) { mutableStateOf(false) }
-            if (studio && file != null) LoopStudio(file) { studio=false }
             if (!studio) androidx.compose.material3.Text(
                 text = if (show) (count?.let { "$it clips merged" } ?: "Single clip") + " · Loop Studio" else "Loop Studio",
                 color = androidx.compose.ui.graphics.Color.White,

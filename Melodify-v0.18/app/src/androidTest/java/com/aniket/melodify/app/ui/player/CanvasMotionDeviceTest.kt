@@ -17,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -146,6 +149,13 @@ class CanvasMotionDeviceTest {
                 )
             }
             compose.waitUntil(timeoutMillis = 30_000L) { visible.get() }
+            compose.onNodeWithText("Loop Studio",substring=true).performClick()
+            compose.waitUntil(timeoutMillis=15000L) {
+                compose.onAllNodesWithText("Regenerate").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Regenerate").performClick()
+            compose.onNodeWithText("Reset").performClick()
+            compose.onNodeWithText("Close").performClick()
         } finally { source.delete(); clip.delete(); File(clip.path+".access").delete() }
     }
 
