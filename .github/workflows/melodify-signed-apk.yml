@@ -145,10 +145,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish != 'none') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
        github.event.repository.private == false &&
-       github.event.before == 'e7aa50d19e3058f99f27a43836b4350c7080ae02' &&
-       github.event.head_commit.message == 'Release Melodify 6.1.1 automatic loop editing' &&
-       needs.signed-apk.outputs.version_name == '6.1.1' &&
-       needs.signed-apk.outputs.version_code == '88')
+       github.event.before == 'd5d8d278442132745d4569f60780c24a39dabf28' &&
+       github.event.head_commit.message == 'Release Melodify 6.2.0 Loop Studio' &&
+       needs.signed-apk.outputs.version_name == '6.2.0' &&
+       needs.signed-apk.outputs.version_code == '89')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -162,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/melodify-canvas-qa.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" \
-            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-auto-edit-v6.1.1")'
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success" and .head_branch == "qa-loop-studio-v11")'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -204,7 +204,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS.txt)
           jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .abi == "arm64-v8a")' dist/melodify-update.json
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 88 and .abi == "arm64-v8a")' dist/melodify-update.json
+            jq -e 'any(.apks[]; .packageName == "com.aniket.melodify.player" and .versionCode == 89 and .abi == "arm64-v8a")' dist/melodify-update.json
             grep -Fiq 'certificate SHA-256 digest: 53359640e3cba5b4db66bdb24a82ffa4538c8daa5e1a3989af42221920c55441' dist/signature.txt
           fi
           ASSETS=("dist"/*.apk "dist/melodify-update.json" "dist/SHA256SUMS.txt" "dist/signature.txt")
