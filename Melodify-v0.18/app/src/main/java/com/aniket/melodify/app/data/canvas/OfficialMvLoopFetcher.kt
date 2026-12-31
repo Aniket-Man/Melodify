@@ -94,6 +94,8 @@ class OfficialMvLoopFetcher @Inject constructor(
                     val decisionKey = options.analysisKey(trackKey, bundle.videoId) + "|offset=" + bundle.introOffsetMs
                     val editKey = "timeline-v1|$decisionKey"
                     var shots = readTimeline(editKey,options.durationMs)
+                    var reason = if (options.engine == LoopEngineMode.CLASSIC) "Classic mode" else "No usable preview"
+                    var smaller = (5 downTo 2).filter { it < shots.size }.map { readTimeline("$editKey-$it",options.durationMs) }.filter { it.isNotEmpty() }
                     var alternate = readTimeline("$editKey-alt",options.durationMs)
                     val started = android.os.SystemClock.elapsedRealtime()
                     val cached = cachedDecision(decisionKey, options.durationMs)
@@ -108,12 +110,15 @@ class OfficialMvLoopFetcher @Inject constructor(
                             val heat = heatJob.await()
                             val music = musicJob.await()
                             val ranked = if (previewCtx == null) emptyList() else {
-                                selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession) { directed, backup ->
+                                selectPreview(previewCtx, bundle.introOffsetMs, heat, lyrics, options, track, music, visionSession) { directed, backup, retries, status ->
+                                    reason = status
+                                    smaller = retries
                                     alternate = backup
                                     shots = directed
                                     if (directed.isNotEmpty()) {
                                         saveTimeline(editKey,directed)
                                         saveTimeline("$editKey-alt",backup)
+                                        for (n in 2 until directed.size) saveTimeline("$editKey-$n", retries.firstOrNull { it.size == n }.orEmpty())
                                     }
                                 }
                             }
@@ -129,21 +134,30 @@ class OfficialMvLoopFetcher @Inject constructor(
                     }
                     if (shots.isNotEmpty()) {
                         selections.firstOrNull()?.let { storeDecision(decisionKey,it) }
-                        val attempts = listOfNotNull(
-                            streams.first() to shots,
-                            alternate.takeIf { it.isNotEmpty() }?.let { streams.first() to it },
-                            streams.drop(1).firstOrNull { it.height != streams.first().height }?.let { it to shots }
-                        )
+                        val plans = (listOf(shots) + smaller + listOf(alternate)).filter { it.isNotEmpty() }.distinct()
+                        val attempts = plans.map { streams.first() to it }.toMutableList()
+                        streams.drop(1).firstOrNull { it.height != streams.first().height }?.let {
+                            attempts.add(it to (smaller.lastOrNull() ?: shots))
+                        }
+                        val editingStarted = android.os.SystemClock.elapsedRealtime()
                         for ((stream,plan) in attempts) {
+                            if (android.os.SystemClock.elapsedRealtime()-editingStarted > 90000L) {
+                                reason = "Edit time limit"
+                                break
+                            }
+                            reason = "Export or source unavailable"
                             currentCoroutineContext().ensureActive()
                             val edited = try {
-                                contextFor(stream)?.let { buildEdit(cacheKey,it,plan,options,visionSession) }
+                                contextFor(stream)?.let { buildEdit(cacheKey,it,plan,options,visionSession) { failure -> reason = failure } }
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { Log.w(TAG,"Edit failed at ${stream.height}p",e); null }
                             if (edited != null) {
                                 Log.i(TAG,"Merged ${plan.size} shots in ${android.os.SystemClock.elapsedRealtime()-started} ms")
+                                edited.path?.let { writeStudio(File(it), "Automatic edit", plan) }
+                                saveTimeline(editKey,plan)
                                 return@withContext edited
                             }
+                            Log.i(TAG,"Rejected ${plan.size} shots at ${stream.height}p: $reason")
                         }
                     }
                     // Prefer requested source resolution, and try one independently
@@ -152,7 +166,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                         currentCoroutineContext().ensureActive()
                         val loop = try {
                             val ctx = contextFor(stream) ?: continue
-                            val outputKey = if (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked) cacheKey
+                            val outputKey = if (options.engine == LoopEngineMode.CLASSIC) cacheKey
                                 else options.cacheKey(trackKey) + "|continuous-v1|official-v8"
                             buildWinner(outputKey, ctx, selected, options, visionSession)
                         } catch (cancelled: CancellationException) {
@@ -164,6 +178,8 @@ class OfficialMvLoopFetcher @Inject constructor(
                         if (loop != null) {
                             if (selected.score > 0f && (options.engine == LoopEngineMode.CLASSIC || selected.aiRanked))
                                 storeDecision(decisionKey, selected)
+                            loop.path?.let { writeStudio(File(it),reason,listOf(EditShot(selected.startMs,selected.durationMs))) }
+                            Log.i(TAG,"Single clip: $reason")
                             return@withContext loop
                         }
                     }
@@ -200,7 +216,7 @@ class OfficialMvLoopFetcher @Inject constructor(
     private suspend fun selectPreview(
         ctx: StreamContext, introOffsetMs: Long, heat: Heatmap?, lyrics: List<BestPartLyric>,
         options: LoopFetchOptions, track: PlayableTrack, music: List<LoopMusicHint>, visionSession: LoopVisionSession,
-        onTimeline: (List<EditShot>, List<EditShot>) -> Unit,
+        onTimeline: (List<EditShot>, List<EditShot>, List<List<EditShot>>, String) -> Unit,
     ): List<LoopCandidateDecision> {
         val previewRanges = LoopPreviewRangeCache()
         val initial = chooseLoopAnchors(heat, lyrics, ctx.index.totalDurationMs, introOffsetMs,
@@ -213,7 +229,8 @@ class OfficialMvLoopFetcher @Inject constructor(
         }.distinctBy { it.startMs }
         // Keep a bounded shortlist of already-downloaded low-resolution previews.
         val ai = options.engine != LoopEngineMode.CLASSIC
-        val shortlist = if (ai && options.searchMode == LoopSearchMode.CINEMATIC) 3 else 2
+        val shortlist = if (!ai || options.searchMode == LoopSearchMode.FAST) 2
+            else if (options.searchMode == LoopSearchMode.CINEMATIC) 4 else 3
         val budget = when (options.searchMode) {
             LoopSearchMode.FAST -> 8L
             LoopSearchMode.BALANCED -> 16L
@@ -357,7 +374,7 @@ class OfficialMvLoopFetcher @Inject constructor(
                     DirectorSource(it.clip.file,it.clip.startMs,it.anchor.startMs,options.durationMs,it.early.score)
                 }
                 val deep = ranked.sortedByDescending { it.score }.mapNotNull { inputs[it.startMs]?.copy(score=it.score) }
-                var sources = (if (deep.size >= 2 || early.size <= deep.size) deep else early).take(2)
+                var sources = (deep + early).distinctBy { it.file }.take(shortlist)
                 var expanded: DownloadedClip? = null
                 try {
                     val single = sources.singleOrNull()
@@ -377,12 +394,20 @@ class OfficialMvLoopFetcher @Inject constructor(
                         visionSession.close()
                         val interval = beat?.takeIf { it.nearest(sources.first().start-introOffsetMs)!=null }?.beatMs?.toLong() ?: 0L
                         var backup = emptyList<EditShot>()
+                        var retries = emptyList<List<EditShot>>()
                         val cuts = LoopEditWorker.runEdit(appContext,sources,options.durationMs,interval,
-                            onAlternate={ backup=it }).orEmpty()
-                        onTimeline(cuts,backup)
+                            onSmaller={ retries=it },onAlternate={ backup=it })
+                        onTimeline(cuts.orEmpty(),backup,retries,when {
+                            cuts == null -> "Analysis failed or timed out"
+                            cuts.isEmpty() -> "No safe combination of shots"
+                            else -> "Edit unavailable"
+                        })
+                    } else {
+                        onTimeline(emptyList(),emptyList(),emptyList(),"Insufficient preview footage")
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { Log.w(TAG,"Director unavailable",e) }
+                catch (e: Exception) { Log.w(TAG,"Director unavailable",e)
+                    onTimeline(emptyList(),emptyList(),emptyList(),"Scene analysis unavailable") }
                 finally { expanded?.file?.delete() }
             }
             return ordered
@@ -454,7 +479,7 @@ class OfficialMvLoopFetcher @Inject constructor(
             val (start,length) = line.split('|').map { it.toLong() }
             require(start in 0L..28800000L && length in 1000L..duration)
             EditShot(start,length)
-        }.also { require(it.size in 2..4 && it.sumOf { shot -> shot.length } == duration) }
+        }.also { require(it.size in 2..6 && it.sumOf { shot -> shot.length } == duration) }
     }.getOrDefault(emptyList())
 
     private fun saveTimeline(key: String, shots: List<EditShot>) {
@@ -471,8 +496,14 @@ class OfficialMvLoopFetcher @Inject constructor(
         }
     }
 
+    private fun writeStudio(file: File, reason: String, shots: List<EditShot>) {
+        runCatching {
+            File(file.path+".studio").writeText(reason+"\n"+shots.joinToString("\n") { "${it.start}|${it.length}" })
+        }.onFailure { Log.w(TAG,"Failed to save editing notes",it) }
+    }
+
     private suspend fun buildEdit(key: String, ctx: StreamContext, shots: List<EditShot>,
-        options: LoopFetchOptions, session: LoopVisionSession): Uri? {
+        options: LoopFetchOptions, session: LoopVisionSession, report: (String) -> Unit): Uri? {
         val budget = sourceBudget(ctx.stream)
         val plans = shots.map { shot ->
             if (shot.start+shot.length > ctx.index.totalDurationMs) return null
@@ -485,7 +516,10 @@ class OfficialMvLoopFetcher @Inject constructor(
             required += (range.endInclusive-maxOf(covered,range.start-1)).coerceAtLeast(0L)
             covered = maxOf(covered,range.endInclusive)
         }
-        if (required > budget) return null
+        if (required > budget) {
+            report("Source exceeds data budget")
+            return null
+        }
         val cache = LoopPreviewRangeCache(8*1024*1024)
         val parts = mutableListOf<DirectorSource>()
         try {
@@ -508,13 +542,17 @@ class OfficialMvLoopFetcher @Inject constructor(
             val joins = shots.dropLast(1).runningFold(0L) { time,shot -> time+shot.length }.drop(1)
             val uri = clips.prepareAuthorized(key,Uri.fromFile(parts.first().file),0,options.durationMs,
                 edit=parts,validateStaged={ file ->
+                    report("Resolution changed")
                     if (side>0 && !keepsResolution(file,side)) return@prepareAuthorized false
+                    report("Final scene analysis failed")
                     val result = LoopSceneAnalyzer.inspect(file,0,options.durationMs,false,context=appContext,
                         useAi=true,usePose=advanced,visionSession=session,editCuts=joins) ?: return@prepareAuthorized false
                     val path = result.framing
+                    report("Framing, visibility or seam rejected")
                     if (!path.usable || path.analysisMode !in setOf("advanced","hybrid") ||
                         result.metrics.visibleRatio < .90f || path.durationMs+200 < options.durationMs ||
                         (options.seamless && (!result.boundary.motionMeasured || result.metrics.seam < .15f))) return@prepareAuthorized false
+                    report("Final playback check failed")
                     if (!LoopSceneAnalyzer.validateExport(file,path,options.seamless,joins,appContext)) return@prepareAuthorized false
                     accepted = path
                     true

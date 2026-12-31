@@ -190,7 +190,7 @@ internal class BestPartClipStore(context: Context) {
     }
 
     internal suspend fun renderEdit(sources: List<DirectorSource>, temp: File): Boolean {
-        require(sources.size in 2..4)
+        require(sources.size in 2..6)
         val items = sources.map { s ->
             val media = MediaItem.Builder().setUri(Uri.fromFile(s.file))
                 .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
@@ -272,6 +272,7 @@ private fun loopLastAccess(file: File): Long =
 private fun deleteGeneratedLoopFile(file: File): Boolean {
     if (!file.delete()) return false
     File(file.path + ".access").delete()
+    File(file.path + ".studio").delete()
     file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".frame-v") }?.forEach { it.delete() }
     return true
 }

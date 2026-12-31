@@ -637,7 +637,7 @@ internal fun SongLoopBackground(
             var show by remember(canvas.url) { mutableStateOf(true) }
             LaunchedEffect(canvas.url) { kotlinx.coroutines.delay(4500L); show = false }
             val count = remember(canvas.url) {
-                Regex("-merged([2-4])-").find(file?.name.orEmpty())?.groupValues?.get(1)
+                Regex("-merged([2-6])-").find(file?.name.orEmpty())?.groupValues?.get(1)
             }
             if (show) androidx.compose.material3.Text(
                 text = count?.let { "AI edit · $it clips merged" } ?: "Single clip",

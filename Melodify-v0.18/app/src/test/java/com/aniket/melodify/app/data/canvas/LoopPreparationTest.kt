@@ -14,6 +14,23 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LoopPreparationTest {
+    @Test fun progressivePlansKeepDurationAndRejectUnsafeShots() {
+        fun window(at: Long, duration: Long) = EditWindow(at,duration,.8f,.8f,List(48) {
+            EditSample(it*(duration-1)/47,.8f,.5f,.9f,.8f,false,.5f,.5f)
+        })
+        val windows = listOf(window(0,20000),window(30000,20000))
+        val plans = loopPlans(windows,20000L,500L)
+        assertThat(plans.map { it.size }).containsExactly(6,5,4,3,2).inOrder()
+        for (plan in plans) {
+            assertThat(plan.sumOf { it.length }).isEqualTo(20000L)
+            assertThat(plan.all { it.length%500L==0L }).isTrue()
+            assertThat(plan.sortedBy { it.start }.zipWithNext().all { (a,b) -> a.start+a.length+200<=b.start }).isTrue()
+        }
+        val tight = listOf(window(0,10000),window(30000,10000))
+        assertThat(directLoop(tight,20000L,500L)).hasSize(2)
+        assertThat(loopPlans(tight.map { w -> w.copy(samples=w.samples.map { it.copy(clippedFace=true) }) },20000L)).isEmpty()
+    }
+
     @Test fun oneExtendedWindowSupportsFourCutsAndAnAlternate() {
         val window = EditWindow(40000L,30000L,.85f,.85f,List(48) {
             EditSample(it*29999L/47,.8f,.45f,.9f,.85f,false,.5f,.5f)

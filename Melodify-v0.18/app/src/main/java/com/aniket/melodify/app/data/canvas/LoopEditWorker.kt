@@ -29,7 +29,7 @@ class LoopEditWorker(context: Context, params: WorkerParameters) : RemoteCorouti
             val lengths = requireNotNull(inputData.getLongArray("lengths"))
             val starts = requireNotNull(inputData.getLongArray("starts"))
             val scores = requireNotNull(inputData.getFloatArray("scores"))
-            require(paths.size in 1..4)
+            require(paths.size in 1..6)
             val sources = paths.mapIndexed { i,path ->
                 val file = File(path)
                 require(file.isFile && file.canonicalFile.parentFile == applicationContext.cacheDir.canonicalFile)
@@ -54,11 +54,15 @@ class LoopEditWorker(context: Context, params: WorkerParameters) : RemoteCorouti
                 if (ok) Result.success() else Result.failure()
             } else {
                 val windows = LoopDirectorVision.inspect(applicationContext,sources)
-                val shots = directLoop(windows,inputData.getLong("duration",0),inputData.getLong("beat",0))
+                val plans = loopPlans(windows,inputData.getLong("duration",0),inputData.getLong("beat",0))
+                val shots = plans.firstOrNull().orEmpty()
                 Log.i("LoopDirector","analyzed=${windows.size} shots=${shots.size} ms=${android.os.SystemClock.elapsedRealtime()-started}")
                 val alternate = if (shots.isEmpty()) emptyList() else directLoop(windows,
-                    inputData.getLong("duration",0),inputData.getLong("beat",0),shots)
+                    inputData.getLong("duration",0),inputData.getLong("beat",0),shots,shots.size)
                 Result.success(Data.Builder()
+                    .apply { plans.drop(1).forEach { plan ->
+                        putLongArray("plan${plan.size}",plan.flatMap { listOf(it.start,it.length) }.toLongArray())
+                    } }
                     .putLongArray("alternate",alternate.flatMap { listOf(it.start,it.length) }.toLongArray())
                     .putLongArray("edit",shots.flatMap { listOf(it.start,it.length) }.toLongArray()).build())
             }
@@ -70,7 +74,8 @@ class LoopEditWorker(context: Context, params: WorkerParameters) : RemoteCorouti
     companion object {
         private val gate = Mutex()
         internal suspend fun runEdit(context: Context, sources: List<DirectorSource>, duration: Long,
-            beat: Long = 0, destination: File? = null, onAlternate: (List<EditShot>) -> Unit = {}): List<EditShot>? {
+            beat: Long = 0, destination: File? = null, onSmaller: (List<List<EditShot>>) -> Unit = {},
+            onAlternate: (List<EditShot>) -> Unit = {}): List<EditShot>? {
             val data = Data.Builder()
                 .putString(RemoteListenableWorker.ARGUMENT_PACKAGE_NAME,context.packageName)
                 .putString(RemoteListenableWorker.ARGUMENT_CLASS_NAME,RemoteWorkerService::class.java.name)
@@ -97,6 +102,9 @@ class LoopEditWorker(context: Context, params: WorkerParameters) : RemoteCorouti
                 done = true
                 if (info.state != WorkInfo.State.SUCCEEDED) return null
                 if (destination != null) return emptyList()
+                onSmaller((5 downTo 2).mapNotNull { n ->
+                    info.outputData.getLongArray("plan$n")?.asList()?.chunked(2)?.map { EditShot(it[0],it[1]) }
+                })
                 info.outputData.getLongArray("alternate")?.asList()?.chunked(2)?.map { EditShot(it[0],it[1]) }?.let(onAlternate)
                 info.outputData.getLongArray("edit")?.asList()?.chunked(2)?.map { EditShot(it[0],it[1]) }
             } finally {

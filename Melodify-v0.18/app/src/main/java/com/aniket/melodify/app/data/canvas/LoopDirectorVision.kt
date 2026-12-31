@@ -211,7 +211,9 @@ internal object LoopDirectorVision {
     }
 
     suspend fun inspect(context: Context, sources: List<DirectorSource>): List<EditWindow> {
-        require(sources.size in 1..2)
+        require(sources.size in 1..4)
+        // Bound decoded memory and native model lifetime even on long cinematic searches.
+        if (sources.size > 2) return sources.chunked(2).flatMap { inspect(context,it) }
         val batches = sources.map { mutableListOf<Frame>() }
         try {
             sources.forEachIndexed { i,s -> decode(s,batches[i]) }
